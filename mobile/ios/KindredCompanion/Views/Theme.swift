@@ -80,34 +80,59 @@ struct ShareSheet: UIViewControllerRepresentable {
 @MainActor
 final class MeasuredAvatarButton: UIButton {
     var frameChanged: ((CGRect) -> Void)?
-    let status = UIImageView()
-    static let badgeSize: CGFloat = 18
+    /// The waiting/working badge is drawn into the avatar image. The rail's Liquid
+    /// Glass recolours separate subviews to the label colour, which turned an
+    /// overlaid badge into a solid disc; original-rendering images keep their colours.
+    private(set) var badgeKind: String?
+    private var avatarImage: UIImage?
     override init(frame: CGRect) {
         super.init(frame: frame)
-        // A small chip with a centred glyph. Scaling the symbol to the whole frame
-        // turned clock.fill into an unreadable solid disc on the avatar.
-        status.contentMode = .center; status.tintColor = .label
-        status.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 8, weight: .bold)
-        status.backgroundColor = .tertiarySystemBackground; status.layer.cornerRadius = Self.badgeSize / 2
-        // A ring in the bar's own background cuts the chip out of the avatar edge.
-        status.layer.borderWidth = 2; status.layer.borderColor = UIColor.systemBackground.cgColor
-        status.isUserInteractionEnabled = false; status.isAccessibilityElement = false
-        status.isHidden = true; addSubview(status)
-        // CGColor does not follow light/dark changes on its own.
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (button: MeasuredAvatarButton, _: UITraitCollection) in
-            button.status.layer.borderColor = UIColor.systemBackground.resolvedColor(with: button.traitCollection).cgColor
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitDisplayScale.self]) { (button: MeasuredAvatarButton, _: UITraitCollection) in
+            button.refreshImage()
         }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
     private var collaborationState: NativeCollaborationStatus?
+    func setAvatar(_ image: UIImage?) {
+        avatarImage = image
+        refreshImage()
+    }
     func apply(collaboration: NativeCollaborationStatus?, interrupt: @escaping (String) -> Void) {
         guard collaborationState != collaboration else { return }
         collaborationState = collaboration
         accessibilityValue = collaboration?.label
         accessibilityHint = collaboration == nil ? nil : "Touch and hold for collaboration controls"
         menu = collaboration?.menu(interrupt: interrupt)
-        status.image = collaboration.flatMap { UIImage(systemName: $0.kind == "working" ? "arrow.triangle.branch" : "hourglass") }
-        status.isHidden = collaboration == nil
+        badgeKind = collaboration?.kind
+        refreshImage()
+    }
+    private func refreshImage() {
+        guard configuration != nil else { return }
+        configuration?.image = Self.badged(avatarImage, kind: badgeKind, traits: traitCollection)
+    }
+    /// Composites a small chip with a readable glyph onto the avatar's bottom-right corner.
+    static func badged(_ avatar: UIImage?, kind: String?, traits: UITraitCollection) -> UIImage? {
+        guard let avatar, let kind else { return avatar }
+        let dark = traits.userInterfaceStyle == .dark
+        let size = avatar.size, diameter: CGFloat = 15, ring: CGFloat = 1.5
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = avatar.scale > 0 ? avatar.scale : traits.displayScale
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            avatar.draw(in: CGRect(origin: .zero, size: size))
+            let chip = CGRect(x: size.width - diameter, y: size.height - diameter, width: diameter, height: diameter)
+            // The ring matches the rail so the chip reads as cut out of the avatar.
+            (dark ? UIColor(white: 0.08, alpha: 1) : UIColor(white: 0.97, alpha: 1)).setFill()
+            UIBezierPath(ovalIn: chip).fill()
+            (dark ? UIColor(white: 0.30, alpha: 1) : UIColor(white: 0.82, alpha: 1)).setFill()
+            UIBezierPath(ovalIn: chip.insetBy(dx: ring, dy: ring)).fill()
+            let glyph = UIImage(systemName: kind == "working" ? "arrow.triangle.branch" : "hourglass",
+                                withConfiguration: UIImage.SymbolConfiguration(pointSize: 7.5, weight: .bold))?
+                .withTintColor(dark ? .white : .black, renderingMode: .alwaysOriginal)
+            if let glyph {
+                glyph.draw(in: CGRect(x: chip.midX - glyph.size.width / 2, y: chip.midY - glyph.size.height / 2,
+                                      width: glyph.size.width, height: glyph.size.height))
+            }
+        }.withRenderingMode(.alwaysOriginal)
     }
     private var frameScheduled = false
     private func publishFrame() {
@@ -124,8 +149,6 @@ final class MeasuredAvatarButton: UIButton {
     }
     override func layoutSubviews() {
         super.layoutSubviews()
-        let size = Self.badgeSize
-        status.frame = CGRect(x: bounds.maxX - size - 1, y: bounds.maxY - size - 1, width: size, height: size)
         publishFrame()
     }
     override func didMoveToWindow() {

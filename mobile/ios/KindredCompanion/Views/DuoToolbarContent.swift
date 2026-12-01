@@ -185,7 +185,7 @@ private final class RailScrollView: UIScrollView {
         }
         for (index, item) in items.enumerated() {
             let b = buttons[index]
-            b.configuration?.image = item.image
+            if let avatar = b as? MeasuredAvatarButton { avatar.setAvatar(item.image) } else { b.configuration?.image = item.image }
             b.configuration?.title = item.text
             b.isEnabled = item.enabled
             b.accessibilityLabel = item.title
