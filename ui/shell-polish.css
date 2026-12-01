@@ -128,6 +128,8 @@ html:not([data-mobile]) .group-conversation .conversation-header > #bot-details:
 /* Leave room for the right pane without changing the native iOS header. */
 html:not([data-mobile]):not([data-kindred-ios]) .conversation-header > #bot-details{transition:padding-right .13s ease-out;}
 html:not([data-mobile]):not([data-kindred-ios]) .shell:has(>:is(#details-panel,#computer-panel):not([hidden])) .conversation-header{z-index:2;}
+/* The header drops below overlay panes while one is open; keep the frost under the nametag. */
+html:not([data-mobile]):not([data-kindred-ios]) .shell:has(>:is(#details-panel,#computer-panel):not([hidden])) .chat-top-frost{z-index:1;}
 
 html[data-motion=off]:not([data-mobile]):not([data-kindred-ios]) .conversation-header > #bot-details{transition:none;}
 @media(prefers-reduced-motion:reduce){html:not([data-mobile]):not([data-kindred-ios]) .conversation-header > #bot-details{transition:none;}}
