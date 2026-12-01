@@ -81,12 +81,22 @@ struct ShareSheet: UIViewControllerRepresentable {
 final class MeasuredAvatarButton: UIButton {
     var frameChanged: ((CGRect) -> Void)?
     let status = UIImageView()
+    static let badgeSize: CGFloat = 18
     override init(frame: CGRect) {
         super.init(frame: frame)
-        status.contentMode = .scaleAspectFit; status.tintColor = .label
-        status.backgroundColor = .secondarySystemBackground; status.layer.cornerRadius = 7
+        // A small chip with a centred glyph. Scaling the symbol to the whole frame
+        // turned clock.fill into an unreadable solid disc on the avatar.
+        status.contentMode = .center; status.tintColor = .label
+        status.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 8, weight: .bold)
+        status.backgroundColor = .tertiarySystemBackground; status.layer.cornerRadius = Self.badgeSize / 2
+        // A ring in the bar's own background cuts the chip out of the avatar edge.
+        status.layer.borderWidth = 2; status.layer.borderColor = UIColor.systemBackground.cgColor
         status.isUserInteractionEnabled = false; status.isAccessibilityElement = false
         status.isHidden = true; addSubview(status)
+        // CGColor does not follow light/dark changes on its own.
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (button: MeasuredAvatarButton, _: UITraitCollection) in
+            button.status.layer.borderColor = UIColor.systemBackground.resolvedColor(with: button.traitCollection).cgColor
+        }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
     private var collaborationState: NativeCollaborationStatus?
@@ -96,7 +106,7 @@ final class MeasuredAvatarButton: UIButton {
         accessibilityValue = collaboration?.label
         accessibilityHint = collaboration == nil ? nil : "Touch and hold for collaboration controls"
         menu = collaboration?.menu(interrupt: interrupt)
-        status.image = collaboration.flatMap { UIImage(systemName: $0.kind == "working" ? "arrow.triangle.branch" : "clock.fill") }
+        status.image = collaboration.flatMap { UIImage(systemName: $0.kind == "working" ? "arrow.triangle.branch" : "hourglass") }
         status.isHidden = collaboration == nil
     }
     private var frameScheduled = false
@@ -114,7 +124,8 @@ final class MeasuredAvatarButton: UIButton {
     }
     override func layoutSubviews() {
         super.layoutSubviews()
-        status.frame = CGRect(x:bounds.maxX-17,y:bounds.maxY-17,width:14,height:14)
+        let size = Self.badgeSize
+        status.frame = CGRect(x: bounds.maxX - size - 1, y: bounds.maxY - size - 1, width: size, height: size)
         publishFrame()
     }
     override func didMoveToWindow() {
