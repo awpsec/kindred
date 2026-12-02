@@ -2,13 +2,18 @@ import UIKit
 
 /// Liquid Glass motion for UIKit chrome that follows the retained web layout.
 ///
-/// System glass never fades slowly through a grey, half-transparent state. It
-/// grows in on a spring with a short opacity ramp and shrinks away the same
-/// way. Only presentation layers animate here, so the page can keep writing
-/// exact frames every display frame without fighting a model transform.
+/// Glass must never sit at partial opacity: a translucent glass layer drops
+/// its refraction and reads as a grey, see-through disc with bare glyphs on
+/// top. So glass appears at full opacity and grows in on a spring, and leaves
+/// by shrinking at full opacity, vanishing only on the last frames. Only
+/// presentation layers animate here, so the page can keep writing exact frames
+/// every display frame without fighting a model transform.
 @MainActor
 enum GlassMotion {
     static var reduced: Bool { UIAccessibility.isReduceMotionEnabled }
+
+    /// Scale glass starts from when it appears and shrinks to when it leaves.
+    static let collapsedScale: CGFloat = 0.6
 
     /// Spring used when glass moves or resizes between two layouts.
     static func move(_ changes: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) {
@@ -28,7 +33,7 @@ enum GlassMotion {
         let layer = view.layer
         guard view.alpha != target else { completion?(); return }
         let presented = layer.presentation()
-        let startOpacity = presented?.opacity ?? Float(view.alpha)
+        let visible = (presented?.opacity ?? Float(view.alpha)) > 0.5
         let currentScale = (presented?.value(forKeyPath: "transform.scale") as? CGFloat) ?? 1
         view.alpha = target
         guard animated, view.window != nil else {
@@ -37,22 +42,37 @@ enum GlassMotion {
         }
         CATransaction.begin()
         CATransaction.setCompletionBlock(completion)
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = startOpacity
-        fade.toValue = Float(target)
-        fade.duration = reduced ? 0.15 : shown ? 0.16 : 0.14
-        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        layer.add(fade, forKey: "glass.opacity")
         if reduced {
+            // Reduced motion: no scaling, a brief cross-fade only.
             layer.removeAnimation(forKey: "glass.scale")
-        } else {
-            let scale = CASpringAnimation(perceptualDuration: shown ? 0.42 : 0.28, bounce: shown ? 0.24 : 0)
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = presented?.opacity ?? Float(1 - target)
+            fade.toValue = Float(target)
+            fade.duration = 0.12
+            layer.add(fade, forKey: "glass.opacity")
+        } else if shown {
+            // Full opacity from the first frame; the glass grows into place.
+            layer.removeAnimation(forKey: "glass.opacity")
+            let scale = CASpringAnimation(perceptualDuration: 0.4, bounce: 0.22)
             scale.keyPath = "transform.scale"
-            scale.fromValue = shown && startOpacity < 0.02 ? 0.72 : currentScale
-            scale.toValue = shown ? 1 : 0.82
-            scale.duration = shown ? scale.settlingDuration : 0.2
-            // Hiding ends invisible, so the scale may snap back once it ends.
+            scale.fromValue = visible ? currentScale : collapsedScale
+            scale.toValue = 1
+            scale.duration = scale.settlingDuration
             layer.add(scale, forKey: "glass.scale")
+        } else {
+            // Shrink at full opacity and disappear only on the final frames.
+            let duration = 0.18
+            let scale = CABasicAnimation(keyPath: "transform.scale")
+            scale.fromValue = currentScale
+            scale.toValue = collapsedScale
+            scale.duration = duration
+            scale.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            let hold = CAKeyframeAnimation(keyPath: "opacity")
+            hold.values = [visible ? Float(1) : 0, visible ? Float(1) : 0, Float(0)]
+            hold.keyTimes = [0, 0.8, 1]
+            hold.duration = duration
+            layer.add(scale, forKey: "glass.scale")
+            layer.add(hold, forKey: "glass.opacity")
         }
         CATransaction.commit()
     }

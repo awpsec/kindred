@@ -8,6 +8,9 @@ private final class GlassChromeButton: UIButton {
     let badge = UILabel()
     let status = UILabel()
     var identity = false
+    /// The page control this glass currently stands for. A button can be
+    /// handed to a new control that takes over its slot.
+    var controlID = ""
     var imageInset: CGFloat = 8
     var imageGap: CGFloat = 8
     var titleFrame: CGRect?
@@ -125,7 +128,7 @@ final class NativeGlassControls: UIView {
     private var opacities: [String: CGFloat] = [:]
     private var ready: Set<String> = []
     /// Controls the page removed, kept on screen only while they shrink away.
-    private var leaving: [UIView] = []
+    private var leaving: [(id: String, view: UIView)] = []
     private(set) var document: String?
     var activate: ((String, String) -> Void)?
     var activateCollaboration: ((String, String) -> Void)?
@@ -150,7 +153,7 @@ final class NativeGlassControls: UIView {
         voiceTray?.removeFromSuperview(); voiceTray = nil; voiceReady = false
         document = nil
         buttons.values.forEach { $0.removeFromSuperview() }; buttons.removeAll()
-        leaving.forEach { $0.removeFromSuperview() }; leaving.removeAll()
+        leaving.forEach { $0.view.removeFromSuperview() }; leaving.removeAll()
         contentKeys.removeAll(); opacities.removeAll(); ready.removeAll()
     }
 
@@ -213,24 +216,39 @@ final class NativeGlassControls: UIView {
         }
         let ids = Set(controls.map(\.id))
         for id in Set(buttons.keys).subtracting(ids) {
-            if let button = buttons.removeValue(forKey: id) { retire(button) }
+            if let button = buttons.removeValue(forKey: id) { retire(button, id: id) }
             contentKeys[id] = nil; opacities[id] = nil; ready.remove(id)
         }
         for item in controls {
             let button: UIButton
+            var carried = false
             if let existing = buttons[item.id] { button = existing }
-            else {
-                button = GlassChromeButton(type: .system)
+            else if let adopted = adopt(item, in: webView, taken: ids) {
+                // One piece of glass carries over: the glyph changes in place
+                // instead of two controls overlapping while one leaves.
+                button = adopted
                 button.accessibilityIdentifier = "kindred-glass-" + item.id
-                button.addAction(UIAction { [weak self, weak button] _ in
-                    guard let self, self.document == document, self.buttons[item.id] === button else { return }
-                    self.activate?(item.id, document)
+                (button as? GlassChromeButton)?.controlID = item.id
+                button.isUserInteractionEnabled = true; button.accessibilityElementsHidden = false
+                buttons[item.id] = button; ready.insert(item.id); carried = true
+            } else {
+                let fresh = GlassChromeButton(type: .system)
+                fresh.controlID = item.id
+                // Starts invisible so its first reveal grows in.
+                fresh.alpha = 0
+                fresh.accessibilityIdentifier = "kindred-glass-" + item.id
+                fresh.addAction(UIAction { [weak self, weak fresh] _ in
+                    guard let self, let fresh, self.document == document,
+                          self.buttons[fresh.controlID] === fresh else { return }
+                    self.activate?(fresh.controlID, document)
                 }, for: .primaryActionTriggered)
+                button = fresh
                 buttons[item.id] = button; addSubview(button)
             }
             let key = [item.title,item.symbol,item.shape ?? "",item.color,String(Double(item.fontSize)),item.collaboration?.key ?? "",String(item.collaboration?.canInterrupt ?? false)]
             if contentKeys[item.id] != key {
                 var configuration = UIButton.Configuration.glass()
+                configuration.symbolContentTransition = UISymbolContentTransition(.replace)
                 configuration.cornerStyle = .capsule
                 configuration.baseForegroundColor = .label
                 configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: item.id == "identity" ? 8 : 10, bottom: 4, trailing: 10)
@@ -264,7 +282,8 @@ final class NativeGlassControls: UIView {
             button.accessibilityElementsHidden = !item.interactive
             button.isUserInteractionEnabled = item.interactive
             opacities[item.id] = item.opacity
-            Self.place(button, convert(item.frame, from: webView))
+            let frame = convert(item.frame, from: webView)
+            if carried { GlassMotion.move { Self.place(button, frame) } } else { Self.place(button, frame) }
             GlassMotion.transition(button, shown: ready.contains(item.id) && Self.shows(item.opacity), animated: ready.contains(item.id))
             button.isHidden = !button.frame.intersects(bounds)
             if let button = button as? GlassChromeButton {
@@ -291,15 +310,36 @@ final class NativeGlassControls: UIView {
     }
 
     /// Removes a control without letting it act again, shrinking it away first.
-    private func retire(_ view: UIView) {
+    private func retire(_ view: UIView, id: String = "") {
         view.isUserInteractionEnabled = false
         view.accessibilityElementsHidden = true
         guard view.alpha > 0, view.window != nil, !view.isHidden else { view.removeFromSuperview(); return }
-        leaving.append(view)
+        leaving.append((id, view))
         GlassMotion.transition(view, shown: false, animated: true) { [weak self, weak view] in
-            guard let self, let view else { return }
-            view.removeFromSuperview(); self.leaving.removeAll { $0 === view }
+            // A control that came back or was adopted while leaving stays.
+            guard let self, let view, self.leaving.contains(where: { $0.view === view }) else { return }
+            view.removeFromSuperview(); self.leaving.removeAll { $0.view === view }
         }
+    }
+
+    /// Glass that is still leaving comes back when the page shows the same
+    /// control again, or is handed to a new control that lands in its slot,
+    /// for example a back button replacing a menu button.
+    private func adopt(_ item: NativeGlassControl, in webView: WKWebView, taken: Set<String>) -> UIButton? {
+        let target = convert(item.frame, from: webView)
+        let index = leaving.firstIndex { $0.id == item.id }
+            ?? leaving.firstIndex { entry in
+                guard !taken.contains(entry.id), entry.view is GlassChromeButton else { return false }
+                let frame = CGRect(origin: CGPoint(x: entry.view.center.x - entry.view.bounds.width / 2,
+                                                   y: entry.view.center.y - entry.view.bounds.height / 2),
+                                   size: entry.view.bounds.size)
+                return hypot(frame.midX - target.midX, frame.midY - target.midY) < 14
+                    && abs(frame.height - target.height) < 10
+            }
+        guard let index, let button = leaving[index].view as? UIButton else { return nil }
+        let previous = leaving.remove(at: index).id
+        if previous != item.id { contentKeys[item.id] = nil; button.menu = nil }
+        return button
     }
 
     func updateVoiceMeter(_ body: [String: Any]) {
