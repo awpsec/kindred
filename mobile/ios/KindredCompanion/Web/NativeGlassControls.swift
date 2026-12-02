@@ -183,7 +183,9 @@ final class NativeGlassControls: UIView {
         voiceReady = true
         if let voiceTray { GlassMotion.transition(voiceTray, shown: Self.shows(voiceTray.model?.opacity ?? 0), animated: true) }
         ready = Set(buttons.keys)
-        for (id,button) in buttons { GlassMotion.transition(button, shown: wanted[id] ?? false, animated: true, grows: id != "identity") }
+        for (id,button) in buttons {
+            GlassMotion.transition(button, shown: wanted[id] ?? false, animated: true, grows: id != "identity", delay: crowded(button) ? 0.12 : 0)
+        }
     }
 
     /// Invalid or oversized messages never replace the existing action set.
@@ -294,7 +296,8 @@ final class NativeGlassControls: UIView {
             opacities[item.id] = item.opacity; wanted[item.id] = want
             let frame = convert(item.frame, from: webView)
             if carried { GlassMotion.move { Self.place(button, frame) } } else { Self.place(button, frame) }
-            GlassMotion.transition(button, shown: ready.contains(item.id) && want, animated: ready.contains(item.id), grows: item.id != "identity")
+            GlassMotion.transition(button, shown: ready.contains(item.id) && want, animated: ready.contains(item.id), grows: item.id != "identity",
+                                   delay: crowded(button) ? 0.12 : 0)
             button.isHidden = !button.frame.intersects(bounds)
             if let button = button as? GlassChromeButton {
                 button.identity = item.id == "identity"
@@ -329,6 +332,17 @@ final class NativeGlassControls: UIView {
             // A control that came back or was adopted while leaving stays.
             guard let self, let view, self.leaving.contains(where: { $0.view === view }) else { return }
             view.removeFromSuperview(); self.leaving.removeAll { $0.view === view }
+        }
+    }
+
+    /// True while other glass is still shrinking out of this control's place,
+    /// so new glass waits instead of drawing over the leaving symbol.
+    private func crowded(_ view: UIView) -> Bool {
+        guard view.alpha == 0 else { return false }
+        let area = view.frame.insetBy(dx: 6, dy: 6)
+        let others = leaving.map(\.view) + buttons.values.filter { $0 !== view && $0.alpha == 0 }
+        return others.contains { other in
+            (other.layer.presentation()?.opacity ?? 0) > 0.01 && other.frame.intersects(area)
         }
     }
 

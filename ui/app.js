@@ -9560,7 +9560,9 @@ function restoreChatPosition(){
     const summary=chatScroll.disclosureSummary;
     const ceiling=summary?.isConnected?area.scrollTop+summary.getBoundingClientRect().top-area.getBoundingClientRect().top-8:Infinity;
     const top=Math.min(area.scrollHeight-area.clientHeight,ceiling);
+    const glide=pendingLatestGlide&&performance.now()<pendingLatestGlide.until&&top-area.scrollTop>8?pendingLatestGlide:null;
     if(Math.abs(area.scrollTop-top)>.5)area.scrollTop=top;
+    if(glide){pendingLatestGlide=null;glideToLatest(glide.distance);}
   }
   else {
     const a=chatScroll.anchor;
@@ -9735,15 +9737,19 @@ $('content').addEventListener('click',e=>{
   settleChatDisclosure();
 },true);
 
-const jumpLatest=iconButton('arrow-down','Latest messages',async()=>{const area=$('content'),distance=area.scrollHeight-area.clientHeight-area.scrollTop;followChatLatest();await renderChat(true);glideToLatest(distance);if(!window.__KINDRED_MOBILE)$('prompt').focus({preventScroll:true});});
-// The jump itself stays exact and instant; the rows that land in view carry
-// the last stretch of travel, so the move reads as a scroll, not a cut.
+const jumpLatest=iconButton('arrow-down','Latest messages',async()=>{const area=$('content');pendingLatestGlide={distance:area.scrollHeight-area.clientHeight-area.scrollTop,until:performance.now()+1500};followChatLatest();await renderChat(true);if(!window.__KINDRED_MOBILE)$('prompt').focus({preventScroll:true});});
+// The jump itself stays exact and instant. Rows that land in view settle in
+// from a dim state in the same frame as the jump (restoreChatPosition), so
+// the move reads as a transition rather than a cut. Opacity alone: a moving
+// transform would extend the scroll container's overflow, so the follow
+// position and the jump control would both read the page as not at bottom.
+var pendingLatestGlide=null;
 function glideToLatest(distance){
   const area=$('content');
   if(chatMotionReduced()||!(distance>8)||!area)return;
-  const view=area.getBoundingClientRect(),offset=Math.min(distance,area.clientHeight*.4);
-  const groups=[...area.children].filter(group=>{const r=group.getBoundingClientRect();return r.height&&r.bottom>view.top&&r.top<view.bottom+offset;});
-  const motions=groups.map(group=>trackMotion(group.animate([{transform:`translateY(${offset}px)`},{transform:'translateY(0)'}],{duration:360,easing:'cubic-bezier(.2,.8,.2,1)'}),360));
+  const view=area.getBoundingClientRect();
+  const groups=[...area.children].filter(group=>{const r=group.getBoundingClientRect();return r.height&&r.bottom>view.top&&r.top<view.bottom;});
+  const motions=groups.map(group=>trackMotion(group.animate([{opacity:.3},{opacity:1}],{duration:220,easing:'cubic-bezier(.2,.8,.2,1)'}),220));
   const stop=()=>{for(const motion of motions)motion.finish();};
   for(const type of ['wheel','touchstart','pointerdown','keydown'])area.addEventListener(type,stop,{once:true,passive:true});
 }
