@@ -174,7 +174,7 @@ final class NativeGlassControls: UIView {
         voiceReady = true
         if let voiceTray { GlassMotion.transition(voiceTray, shown: Self.shows(voiceTray.model?.opacity ?? 0), animated: true) }
         ready = Set(buttons.keys)
-        for (id,button) in buttons { GlassMotion.transition(button, shown: Self.shows(opacities[id] ?? 0), animated: true) }
+        for (id,button) in buttons { GlassMotion.transition(button, shown: Self.shows(opacities[id] ?? 0), animated: true, grows: id != "identity") }
     }
 
     /// Invalid or oversized messages never replace the existing action set.
@@ -248,7 +248,7 @@ final class NativeGlassControls: UIView {
             let key = [item.title,item.symbol,item.shape ?? "",item.color,String(Double(item.fontSize)),item.collaboration?.key ?? "",String(item.collaboration?.canInterrupt ?? false)]
             if contentKeys[item.id] != key {
                 var configuration = UIButton.Configuration.glass()
-                configuration.symbolContentTransition = UISymbolContentTransition(.replace)
+                configuration.symbolContentTransition = UISymbolContentTransition(.replace, options: .speed(2.5))
                 configuration.cornerStyle = .capsule
                 configuration.baseForegroundColor = .label
                 configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: item.id == "identity" ? 8 : 10, bottom: 4, trailing: 10)
@@ -284,7 +284,7 @@ final class NativeGlassControls: UIView {
             opacities[item.id] = item.opacity
             let frame = convert(item.frame, from: webView)
             if carried { GlassMotion.move { Self.place(button, frame) } } else { Self.place(button, frame) }
-            GlassMotion.transition(button, shown: ready.contains(item.id) && Self.shows(item.opacity), animated: ready.contains(item.id))
+            GlassMotion.transition(button, shown: ready.contains(item.id) && Self.shows(item.opacity), animated: ready.contains(item.id), grows: item.id != "identity")
             button.isHidden = !button.frame.intersects(bounds)
             if let button = button as? GlassChromeButton {
                 button.identity = item.id == "identity"

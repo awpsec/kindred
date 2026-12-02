@@ -28,7 +28,9 @@ enum GlassMotion {
 
     /// Shows or hides a glass control. The model alpha changes at once, so
     /// hit testing and accessibility follow the new state immediately.
-    static func transition(_ view: UIView, shown: Bool, animated: Bool, completion: (() -> Void)? = nil) {
+    /// `grows` is false for glass that takes over an identical web control
+    /// already on screen, which must not shrink inside it first.
+    static func transition(_ view: UIView, shown: Bool, animated: Bool, grows: Bool = true, completion: (() -> Void)? = nil) {
         let target: CGFloat = shown ? 1 : 0
         let layer = view.layer
         guard view.alpha != target else { completion?(); return }
@@ -50,18 +52,21 @@ enum GlassMotion {
             fade.toValue = Float(target)
             fade.duration = 0.12
             layer.add(fade, forKey: "glass.opacity")
+        } else if shown && !grows && !visible {
+            layer.removeAnimation(forKey: "glass.opacity"); layer.removeAnimation(forKey: "glass.scale")
         } else if shown {
             // Full opacity from the first frame; the glass grows into place.
             layer.removeAnimation(forKey: "glass.opacity")
             let scale = CASpringAnimation(perceptualDuration: 0.4, bounce: 0.22)
             scale.keyPath = "transform.scale"
-            scale.fromValue = visible ? currentScale : collapsedScale
+            scale.fromValue = visible ? currentScale : grows ? collapsedScale : 1
             scale.toValue = 1
             scale.duration = scale.settlingDuration
             layer.add(scale, forKey: "glass.scale")
         } else {
-            // Shrink at full opacity and disappear only on the final frames.
-            let duration = 0.18
+            // Shrink at full opacity and fade only over the final frames, so
+            // the leaving page's chrome never hangs over the next one.
+            let duration = 0.15
             let scale = CABasicAnimation(keyPath: "transform.scale")
             scale.fromValue = currentScale
             scale.toValue = collapsedScale
@@ -69,7 +74,7 @@ enum GlassMotion {
             scale.timingFunction = CAMediaTimingFunction(name: .easeIn)
             let hold = CAKeyframeAnimation(keyPath: "opacity")
             hold.values = [visible ? Float(1) : 0, visible ? Float(1) : 0, Float(0)]
-            hold.keyTimes = [0, 0.8, 1]
+            hold.keyTimes = [0, 0.55, 1]
             hold.duration = duration
             layer.add(scale, forKey: "glass.scale")
             layer.add(hold, forKey: "glass.opacity")
