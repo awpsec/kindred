@@ -248,7 +248,9 @@ final class WebHostView: UIView {
         if controller.view.superview !== self { addSubview(controller.view) }
         controller.view.isHidden = false
         let web = session.webView
-        let proposal = vertical ? CGSize(width: 52, height: session.presentation.toolbarLength)
+        // Unbounded along a vertical rail: the top-pinned content fills any
+        // height it is offered, so measure the capsule's own length.
+        let proposal = vertical ? CGSize(width: 52, height: CGFloat.greatestFiniteMagnitude)
                                 : CGSize(width: session.presentation.toolbarLength, height: 52)
         let size = controller.sizeThatFits(in: proposal)
         if !vertical {

@@ -731,6 +731,8 @@ html[data-kindred-ios] #composer-area>.jump-latest{
  left:calc(50% + (var(--ios-composer-keyboard-left,0px) - var(--ios-composer-keyboard-right,0px))/2);
  right:auto;top:auto;width:44px;height:44px;max-width:none;
  bottom:calc(var(--ios-chat-bottom,62px) + 8px);transition:left var(--ios-spring-duration) var(--ios-spring);
+ /* Native glass grows this control in; a web fade would only delay it. */
+ animation:none;
 }
 html[data-kindred-ios][data-motion=off] #composer-area>.jump-latest{transition:none;}
 @media(prefers-reduced-motion:reduce){html[data-kindred-ios] #composer-area>.jump-latest{transition:none;}}

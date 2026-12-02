@@ -909,7 +909,10 @@ function updateWorkLabel(label) {
   label.title=activityConnectionLost()?'The server has not confirmed new activity. The timer is paused at the last received status.':a.run_created_at?'Task elapsed: '+elapsedTime(now-a.run_created_at):'';
 }
 function clientFocused(){return document.hasFocus()||(window.__KINDRED_MOBILE_PLATFORM==='ios'&&window.__KINDRED_NATIVE_COMPOSER_FOCUSED===true);}
-const chatMotionReduced=()=>document.hidden||!clientFocused()||document.documentElement.dataset.motion==='off'||matchMedia('(prefers-reduced-motion: reduce)').matches;
+// A tap on native iOS glass leaves the web view unfocused while the app is in
+// front, so motion there follows visibility alone. Read receipts still use clientFocused.
+function motionFocused(){return clientFocused()||window.__KINDRED_MOBILE_PLATFORM==='ios';}
+const chatMotionReduced=()=>document.hidden||!motionFocused()||document.documentElement.dataset.motion==='off'||matchMedia('(prefers-reduced-motion: reduce)').matches;
 const REPLY_ARRIVAL_MS=240, PROGRESS_ARRIVAL_MS=220;
 function prepareChatPresentation(entry,runs,messages,mode) {
   entry.replyArrivals??=new Map();entry.progressArrivals??=new Map();
@@ -8779,7 +8782,7 @@ addEventListener('pageshow',e=>{invalidateNavigationRecovery();pageHidden=false;
 // Cancellation for a new interaction discards the old destination; cancellation
 // by the browser, reduced motion or backgrounding settles the current destination.
 const motionPreference=matchMedia('(prefers-reduced-motion: reduce)'),activeMotion=new Set();
-function motionAllowed() { return !document.hidden && clientFocused() && !state.general.reduced_motion && document.documentElement.dataset.motion!=='off' && !motionPreference.matches; }
+function motionAllowed() { return !document.hidden && motionFocused() && !state.general.reduced_motion && document.documentElement.dataset.motion!=='off' && !motionPreference.matches; }
 function trackMotion(animation,duration,settled=()=>{}) {
   let timer,done=false;
   const settle=complete=>{

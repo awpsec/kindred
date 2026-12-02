@@ -16,10 +16,11 @@ struct DuoRailButtons: View {
             .glassEffect(.regular.interactive(), in: .capsule)
             // The capsule grows and shrinks with its buttons like a system toolbar.
             .animation(UIAccessibility.isReduceMotionEnabled ? .easeOut(duration: 0.12) : .spring(duration: 0.38, bounce: 0.16), value: length)
-            // UIKit resizes the host to the final length at once. Pin the
-            // springing capsule to the rail's fixed edge so it grows and
-            // shrinks from there instead of drifting around its centre.
-            .frame(width: vertical ? 52 : length, height: vertical ? length : 52, alignment: vertical ? .top : .center)
+            // SwiftUI lays out a new length while UIKit still has the old host
+            // size, then the host changes a few milliseconds later. Filling
+            // the host from its top keeps a vertical capsule pinned to that
+            // edge in both layouts, so it springs from there, not its centre.
+            .frame(minHeight: 0, maxHeight: vertical ? .infinity : nil, alignment: .top)
     }
 
     private var controls: [RailItem] {
