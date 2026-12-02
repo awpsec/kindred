@@ -219,7 +219,9 @@ private final class RailScrollView: UIScrollView {
             if animated {
                 GlassMotion.move { for (index, button) in self.buttons.enumerated() { button.frame = self.slot(index) } }
             }
-            for button in added { GlassMotion.transition(button, shown: true, animated: animated) }
+            // New glass waits for removed glass to clear its slot first.
+            let delay: TimeInterval = existing.isEmpty ? 0 : 0.12
+            for button in added { GlassMotion.transition(button, shown: true, animated: animated, delay: delay) }
         }
         for (index, item) in items.enumerated() {
             let b = buttons[index]

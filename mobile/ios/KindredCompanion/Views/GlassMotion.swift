@@ -30,7 +30,10 @@ enum GlassMotion {
     /// hit testing and accessibility follow the new state immediately.
     /// `grows` is false for glass that takes over an identical web control
     /// already on screen, which must not shrink inside it first.
-    static func transition(_ view: UIView, shown: Bool, animated: Bool, grows: Bool = true, completion: (() -> Void)? = nil) {
+    /// `delay` holds an appearing control back, invisible, while glass that
+    /// shares its place finishes leaving.
+    static func transition(_ view: UIView, shown: Bool, animated: Bool, grows: Bool = true,
+                           delay: TimeInterval = 0, completion: (() -> Void)? = nil) {
         let target: CGFloat = shown ? 1 : 0
         let layer = view.layer
         guard view.alpha != target else { completion?(); return }
@@ -57,7 +60,14 @@ enum GlassMotion {
         } else if shown {
             // Full opacity from the first frame; the glass grows into place.
             layer.removeAnimation(forKey: "glass.opacity")
+            let held = !visible && delay > 0
+            if held {
+                let wait = CABasicAnimation(keyPath: "opacity")
+                wait.fromValue = Float(0); wait.toValue = Float(0); wait.duration = delay
+                layer.add(wait, forKey: "glass.opacity")
+            }
             let scale = CASpringAnimation(perceptualDuration: 0.4, bounce: 0.22)
+            if held { scale.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + delay; scale.fillMode = .backwards }
             scale.keyPath = "transform.scale"
             scale.fromValue = visible ? currentScale : grows ? collapsedScale : 1
             scale.toValue = 1

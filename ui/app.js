@@ -955,10 +955,14 @@ function ordinaryMessageArrival(message) {
     && message.sender!=='system' && !isProgressMember(message)
     && !message.approval && !message.question && !message.status_notice;
 }
+// An arrival plays once, from its first painted frame. Render work between
+// receipt and paint (notably the iOS bridge) would otherwise consume most of
+// a short entrance before it is ever seen; long-stale arrivals stay still.
+const ARRIVAL_LATE_MS=900;
 function revealReply(group,at) {
   if(at==null || chatMotionReduced())return;
-  const row=group.querySelector(':scope > .message-row'),elapsed=Date.now()-at;
-  if(!row||elapsed>=REPLY_ARRIVAL_MS||group._replyArrival)return;
+  const row=group.querySelector(':scope > .message-row'),elapsed=0;
+  if(!row||Date.now()-at>=ARRIVAL_LATE_MS||group._replyArrival)return;
   group.classList.add('reply-arriving');
   // Move only the painted row. Scroll anchors measure the group's client rect;
   // moving that wrapper makes a mid-arrival reading gesture save the temporary
@@ -971,8 +975,8 @@ function revealReply(group,at) {
 // anchors and layout height therefore stay fixed throughout the entrance.
 function revealProgressNote(group,at){
   if(at==null||chatMotionReduced()||group.hidden||group.hasAttribute('data-task-commentary'))return;
-  const row=group.querySelector(':scope > .message-row'),elapsed=Date.now()-at;
-  if(!row||elapsed>=PROGRESS_ARRIVAL_MS||group._progressArrival)return;
+  const row=group.querySelector(':scope > .message-row'),elapsed=0;
+  if(!row||Date.now()-at>=ARRIVAL_LATE_MS||group._progressArrival)return;
   const effect=row.animate([{opacity:.45,transform:'translateY(8px)'},{opacity:1,transform:'translateY(0)'}],{duration:PROGRESS_ARRIVAL_MS,easing:'cubic-bezier(.23,1,.32,1)',fill:'both',id:'progress-note-arrival'});
   effect.currentTime=elapsed;
   group._progressArrival=trackMotion(effect,PROGRESS_ARRIVAL_MS-elapsed,()=>{group._progressArrival=null;});
@@ -9731,7 +9735,18 @@ $('content').addEventListener('click',e=>{
   settleChatDisclosure();
 },true);
 
-const jumpLatest=iconButton('arrow-down','Latest messages',async()=>{followChatLatest();await renderChat(true);if(!window.__KINDRED_MOBILE)$('prompt').focus({preventScroll:true});});
+const jumpLatest=iconButton('arrow-down','Latest messages',async()=>{const area=$('content'),distance=area.scrollHeight-area.clientHeight-area.scrollTop;followChatLatest();await renderChat(true);glideToLatest(distance);if(!window.__KINDRED_MOBILE)$('prompt').focus({preventScroll:true});});
+// The jump itself stays exact and instant; the rows that land in view carry
+// the last stretch of travel, so the move reads as a scroll, not a cut.
+function glideToLatest(distance){
+  const area=$('content');
+  if(chatMotionReduced()||!(distance>8)||!area)return;
+  const view=area.getBoundingClientRect(),offset=Math.min(distance,area.clientHeight*.4);
+  const groups=[...area.children].filter(group=>{const r=group.getBoundingClientRect();return r.height&&r.bottom>view.top&&r.top<view.bottom+offset;});
+  const motions=groups.map(group=>trackMotion(group.animate([{transform:`translateY(${offset}px)`},{transform:'translateY(0)'}],{duration:360,easing:'cubic-bezier(.2,.8,.2,1)'}),360));
+  const stop=()=>{for(const motion of motions)motion.finish();};
+  for(const type of ['wheel','touchstart','pointerdown','keydown'])area.addEventListener(type,stop,{once:true,passive:true});
+}
 jumpLatest.className='jump-latest';jumpLatest.hidden=true;
 // Keep the current editor/keyboard geometry through the press. Blurring the
 // composer here can move the button between pointerdown and click on WebKit.

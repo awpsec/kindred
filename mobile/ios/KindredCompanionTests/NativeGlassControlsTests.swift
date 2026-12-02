@@ -109,10 +109,13 @@ final class NativeGlassControlsTests: XCTestCase {
         var row=control()
         _=glass.update(["document":document,"controls":[row]],in:web);glass.reveal(document:document)
         let button=try XCTUnwrap(glass.subviews.first as? UIButton)
-        for (opacity,alpha) in [(0.7,1.0),(0.51,1.0),(0.3,0.0),(0.0,0.0),(0.6,1.0)] {
+        // Small dips keep glass; a real fade-out removes it at once; a fade-in
+        // brings it back as soon as it starts; a resting value uses the midpoint.
+        for (opacity,alpha) in [(0.95,1.0),(0.7,0.0),(0.3,0.0),(0.0,0.0),(0.05,0.0),(0.2,1.0),(0.6,1.0),(0.6,1.0),(0.4,0.0),(0.4,0.0)] {
             row["opacity"]=opacity;_=glass.update(["document":document,"controls":[row]],in:web)
             XCTAssertEqual(button.alpha,CGFloat(alpha),"page opacity \(opacity) must not leave grey, half-visible glass")
         }
+        XCTAssertTrue(NativeGlassControls.shows(0.6) && !NativeGlassControls.shows(0.4),"a first or resting reading uses the midpoint")
         XCTAssertEqual(button.transform,.identity,"motion stays on the presentation layer so measured frames remain exact")
         _=glass.update(["document":document,"controls":[]],in:web)
         XCTAssertTrue(glass.subviews.isEmpty,"off-screen controls leave at once")

@@ -126,6 +126,8 @@ final class NativeGlassControls: UIView {
     private var buttons: [String: UIButton] = [:]
     private var contentKeys: [String: [String]] = [:]
     private var opacities: [String: CGFloat] = [:]
+    /// Whether each control's glass should be on screen, by fade direction.
+    private var wanted: [String: Bool] = [:]
     private var ready: Set<String> = []
     /// Controls the page removed, kept on screen only while they shrink away.
     private var leaving: [(id: String, view: UIView)] = []
@@ -154,12 +156,19 @@ final class NativeGlassControls: UIView {
         document = nil
         buttons.values.forEach { $0.removeFromSuperview() }; buttons.removeAll()
         leaving.forEach { $0.view.removeFromSuperview() }; leaving.removeAll()
-        contentKeys.removeAll(); opacities.removeAll(); ready.removeAll()
+        contentKeys.removeAll(); opacities.removeAll(); wanted.removeAll(); ready.removeAll()
     }
 
     /// The page fades its own controls over a few hundred milliseconds. Glass
-    /// follows the intent of that fade instead of every intermediate alpha.
-    static func shows(_ opacity: CGFloat) -> Bool { opacity >= 0.5 }
+    /// follows the intent of that fade instead of every intermediate alpha:
+    /// it leaves as soon as a fade-out is under way and arrives as soon as a
+    /// fade-in starts, so outgoing chrome never lingers over the next page.
+    static func shows(_ opacity: CGFloat, previous: CGFloat? = nil, shown: Bool = false) -> Bool {
+        guard let previous else { return opacity >= 0.5 }
+        if opacity < previous - 0.005 { return opacity >= 0.9 && shown }
+        if opacity > previous + 0.005 { return opacity > 0.1 || shown }
+        return opacity >= 0.5
+    }
 
     /// Writes geometry without touching the transform that motion may use.
     private static func place(_ view: UIView, _ frame: CGRect) {
@@ -174,7 +183,7 @@ final class NativeGlassControls: UIView {
         voiceReady = true
         if let voiceTray { GlassMotion.transition(voiceTray, shown: Self.shows(voiceTray.model?.opacity ?? 0), animated: true) }
         ready = Set(buttons.keys)
-        for (id,button) in buttons { GlassMotion.transition(button, shown: Self.shows(opacities[id] ?? 0), animated: true, grows: id != "identity") }
+        for (id,button) in buttons { GlassMotion.transition(button, shown: wanted[id] ?? false, animated: true, grows: id != "identity") }
     }
 
     /// Invalid or oversized messages never replace the existing action set.
@@ -217,7 +226,7 @@ final class NativeGlassControls: UIView {
         let ids = Set(controls.map(\.id))
         for id in Set(buttons.keys).subtracting(ids) {
             if let button = buttons.removeValue(forKey: id) { retire(button, id: id) }
-            contentKeys[id] = nil; opacities[id] = nil; ready.remove(id)
+            contentKeys[id] = nil; opacities[id] = nil; wanted[id] = nil; ready.remove(id)
         }
         for item in controls {
             let button: UIButton
@@ -281,10 +290,11 @@ final class NativeGlassControls: UIView {
             button.isAccessibilityElement = item.interactive
             button.accessibilityElementsHidden = !item.interactive
             button.isUserInteractionEnabled = item.interactive
-            opacities[item.id] = item.opacity
+            let want = Self.shows(item.opacity, previous: opacities[item.id], shown: wanted[item.id] ?? false)
+            opacities[item.id] = item.opacity; wanted[item.id] = want
             let frame = convert(item.frame, from: webView)
             if carried { GlassMotion.move { Self.place(button, frame) } } else { Self.place(button, frame) }
-            GlassMotion.transition(button, shown: ready.contains(item.id) && Self.shows(item.opacity), animated: ready.contains(item.id), grows: item.id != "identity")
+            GlassMotion.transition(button, shown: ready.contains(item.id) && want, animated: ready.contains(item.id), grows: item.id != "identity")
             button.isHidden = !button.frame.intersects(bounds)
             if let button = button as? GlassChromeButton {
                 button.identity = item.id == "identity"
