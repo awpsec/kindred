@@ -14,6 +14,8 @@ struct DuoRailButtons: View {
         DuoRailStrip(items: items, session: session, vertical: vertical)
             .frame(width: vertical ? 52 : length, height: vertical ? length : 52)
             .glassEffect(.regular.interactive(), in: .capsule)
+            // The capsule grows and shrinks with its buttons like a system toolbar.
+            .animation(UIAccessibility.isReduceMotionEnabled ? .easeOut(duration: 0.12) : .spring(duration: 0.38, bounce: 0.16), value: length)
     }
 
     private var controls: [RailItem] {
@@ -133,7 +135,8 @@ private struct DuoRailStrip: UIViewRepresentable {
 private final class RailScrollView: UIScrollView {
     private var items: [RailItem] = []
     private var buttons: [UIButton] = []
-    private let lens = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+    private var buttonIDs: [String] = []
+    private let lens = UIVisualEffectView(effect: nil)
     private lazy var scrub = UIPanGestureRecognizer(target: self, action: #selector(track))
     private var vertical = false
     private weak var highlightedButton: UIButton?
@@ -157,9 +160,28 @@ private final class RailScrollView: UIScrollView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
+    private func makeButton(_ item: RailItem) -> UIButton {
+        let button: UIButton = item.id == "identity" ? MeasuredAvatarButton() : UIButton(type: .system)
+        var config = UIButton.Configuration.plain()
+        config.contentInsets = .zero
+        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 20)
+        button.configuration = config
+        button.tintColor = .label
+        button.addTarget(self, action: #selector(pressed(_:)), for: [.touchDown, .touchDragEnter])
+        button.addTarget(self, action: #selector(released), for: [.touchDragExit, .touchCancel, .touchUpInside, .touchUpOutside])
+        button.addTarget(self, action: #selector(activate(_:)), for: .primaryActionTriggered)
+        return button
+    }
+
+    private func slot(_ index: Int) -> CGRect {
+        let offset = 4 + CGFloat(index) * 44
+        return CGRect(x: vertical ? 4 : offset, y: vertical ? offset : 4, width: 44, height: 44)
+    }
+
     func configure(_ next: [RailItem], vertical: Bool, session: WebSession) {
-        let changed = items.map(\.id) != next.map(\.id)
-        if changed || self.vertical != vertical || route != session.presentation.route {
+        let changed = buttonIDs != next.map(\.id)
+        let reoriented = self.vertical != vertical
+        if changed || reoriented || route != session.presentation.route {
             scrub.isEnabled = false
             highlight(nil)
             setContentOffset(.zero, animated: false)
@@ -168,20 +190,31 @@ private final class RailScrollView: UIScrollView {
         route = session.presentation.route
         items = next
         if changed {
-            buttons.forEach { $0.removeFromSuperview() }
-            buttons = items.map { item in
-                let button: UIButton = item.id == "identity" ? MeasuredAvatarButton() : UIButton(type: .system)
-                var config = UIButton.Configuration.plain()
-                config.contentInsets = .zero
-                config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 20)
-                button.configuration = config
-                button.tintColor = .label
-                button.addTarget(self, action: #selector(pressed(_:)), for: [.touchDown, .touchDragEnter])
-                button.addTarget(self, action: #selector(released), for: [.touchDragExit, .touchCancel, .touchUpInside, .touchUpOutside])
-                button.addTarget(self, action: #selector(activate(_:)), for: .primaryActionTriggered)
+            // Keep buttons that survive a route change so they slide to their
+            // new slot; new ones grow in and removed ones shrink away.
+            var existing: [String: UIButton] = [:]
+            for (id, button) in zip(buttonIDs, buttons) { existing[id] = button }
+            let animated = window != nil && !buttons.isEmpty && !reoriented
+            var added: [UIButton] = []
+            buttons = next.enumerated().map { index, item in
+                if let button = existing.removeValue(forKey: item.id) { return button }
+                let button = makeButton(item)
+                button.frame = slot(index)
+                button.alpha = 0
                 addSubview(button)
+                added.append(button)
                 return button
             }
+            buttonIDs = next.map(\.id)
+            for button in existing.values {
+                button.isUserInteractionEnabled = false
+                button.accessibilityElementsHidden = true
+                GlassMotion.transition(button, shown: false, animated: animated) { [weak button] in button?.removeFromSuperview() }
+            }
+            if animated {
+                GlassMotion.move { for (index, button) in self.buttons.enumerated() { button.frame = self.slot(index) } }
+            }
+            for button in added { GlassMotion.transition(button, shown: true, animated: animated) }
         }
         for (index, item) in items.enumerated() {
             let b = buttons[index]
@@ -210,20 +243,40 @@ private final class RailScrollView: UIScrollView {
         if panGestureRecognizer.isEnabled != overflows { panGestureRecognizer.isEnabled = overflows }
         if scrub.isEnabled == overflows { scrub.isEnabled = !overflows }
         for (index, button) in buttons.enumerated() {
-            let offset = 4 + CGFloat(index) * 44
-            button.frame = CGRect(x: vertical ? 4 : offset, y: vertical ? offset : 4, width: 44, height: 44)
+            let frame = slot(index)
+            if button.frame != frame { button.frame = frame }
         }
     }
 
+    /// The scrub lens materializes as real glass, glides between buttons on a
+    /// spring, and dematerializes on release, like the system tab bar.
     private func highlight(_ button: UIButton?) {
         guard highlightedButton !== button else { return }
-        let moving = !lens.isHidden
+        let moving = highlightedButton != nil && !lens.isHidden
         highlightedButton = button
-        lens.isHidden = button == nil
-        guard let button else { lens.layer.removeAllAnimations(); return }
-        if moving && !UIAccessibility.isReduceMotionEnabled {
-            UIView.animate(withDuration: 0.12, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]) { self.lens.frame = button.frame }
-        } else { lens.frame = button.frame }
+        let reduced = UIAccessibility.isReduceMotionEnabled
+        guard let button else {
+            guard !lens.isHidden else { return }
+            UIView.animate(withDuration: reduced ? 0.1 : 0.22, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                self.lens.effect = nil
+            } completion: { _ in
+                if self.highlightedButton == nil { self.lens.isHidden = true }
+            }
+            return
+        }
+        if moving && !reduced {
+            UIView.animate(springDuration: 0.3, bounce: 0.22, initialSpringVelocity: 0, delay: 0,
+                           options: [.beginFromCurrentState, .allowUserInteraction]) { self.lens.frame = button.frame }
+        } else {
+            lens.layer.removeAllAnimations()
+            lens.frame = button.frame
+        }
+        if lens.isHidden || lens.effect == nil {
+            lens.isHidden = false
+            UIView.animate(withDuration: reduced ? 0.1 : 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                self.lens.effect = UIGlassEffect(style: .regular)
+            }
+        }
     }
 
     @objc private func pressed(_ button: UIButton) { highlight(button) }

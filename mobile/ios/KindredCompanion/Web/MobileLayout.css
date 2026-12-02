@@ -1,3 +1,5 @@
+/* iOS motion follows the system spring: quick to arrive, a barely visible settle. */
+html[data-kindred-ios]{--ios-spring:linear(0, 0.053, 0.172, 0.315, 0.459, 0.588, 0.698, 0.786, 0.855, 0.906, 0.943, 0.968, 0.985, 0.995, 1.002, 1.005, 1.006, 1.006, 1.006, 1.005, 1.004, 1.003, 1.002, 1.002, 1.001, 1.001, 1, 1, 1);--ios-spring-duration:620ms;}
 /* The native host extends behind system chrome; UIKit supplies the size above
    its keyboard layout guide, so keyboard space is subtracted only once. */
 html[data-kindred-ios] { -webkit-text-size-adjust:100%; text-size-adjust:100%; --ios-safe-top:env(safe-area-inset-top,0px); --ios-safe-bottom:0px; }
@@ -551,7 +553,7 @@ html[data-kindred-ios][data-ios-bot-center] .computer-panel.ios-keyboard-active>
 html[data-kindred-ios][data-ios-duo=true] .conversation>.composer-area>.jump-latest {
  right:calc(10px + var(--ios-composer-keyboard-right,0px));
  max-width:calc(100% - 20px - var(--ios-composer-keyboard-left,0px) - var(--ios-composer-keyboard-right,0px));
- transition:right .28s cubic-bezier(.2,.8,.2,1),max-width .28s cubic-bezier(.2,.8,.2,1);
+ transition:right var(--ios-spring-duration) var(--ios-spring),max-width var(--ios-spring-duration) var(--ios-spring);
 }
 html[data-kindred-ios][data-ios-duo=true][data-motion=off] .conversation>.composer-area>.jump-latest { transition:none; }
 @media(prefers-reduced-motion:reduce) {
@@ -608,14 +610,14 @@ html[data-kindred-ios] dialog[data-ios-sheet][open] {
  box-sizing:border-box; position:fixed; inset:var(--ios-sheet-y) auto auto var(--ios-sheet-x)!important;
  margin:0!important; width:var(--ios-sheet-width)!important; max-width:var(--ios-sheet-width)!important;
  max-height:var(--ios-sheet-height)!important; padding:0; border-radius:24px; overflow:auto; overscroll-behavior:contain;
- animation:ios-action-sheet-in 220ms ease-out;
+ animation:ios-action-sheet-in var(--ios-spring-duration) var(--ios-spring);
 }
 html[data-kindred-ios] dialog.navigation-search[data-ios-sheet][open] { display:flex; flex-direction:column; height:var(--ios-sheet-height); overflow:hidden; animation:none; }
 html[data-kindred-ios] dialog.voice-call-options[data-ios-sheet][open] { padding:20px; }
 html[data-kindred-ios] dialog.voice-call-options[data-ios-sheet] select { min-height:44px; }
 html[data-kindred-ios] #settings-dialog[data-ios-sheet][open] {
  height:var(--ios-sheet-height); max-height:var(--ios-sheet-height); padding:0; border-radius:24px;
- overflow:hidden; animation:ios-action-sheet-in 220ms ease-out;
+ overflow:hidden; animation:ios-action-sheet-in var(--ios-spring-duration) var(--ios-spring);
 }
 html[data-kindred-ios] #settings-dialog[data-ios-sheet] :is(.ios-settings-header,.settings-nav,.settings-main) { box-sizing:border-box; min-width:0; max-width:100%; }
 html[data-kindred-ios] #settings-dialog[data-ios-sheet] #settings-content { overscroll-behavior:contain; }
@@ -655,7 +657,7 @@ html[data-kindred-ios] .bot-center-preferences>summary { display:flex; align-ite
 html[data-kindred-ios] .bot-center-preferences>summary::-webkit-details-marker { display:none; }
 html[data-kindred-ios] .bot-center-preferences>summary::before { content:''; position:static; inset:auto; margin:0; flex:none; width:7px; height:7px; background:none; mask:none; -webkit-mask:none; border:solid currentColor; border-width:1.5px 1.5px 0 0; transform:rotate(45deg); transition:transform 180ms ease-out; }
 html[data-kindred-ios] .bot-center-preferences[open]>summary::before { transform:rotate(135deg); }
-@keyframes ios-action-sheet-in { from { opacity:0; translate:0 10px; } to { opacity:1; translate:0 0; } }
+@keyframes ios-action-sheet-in { from { opacity:0; translate:0 28px; scale:.97; } 40% { opacity:1; } to { opacity:1; translate:0 0; scale:1; } }
 html[data-kindred-ios][data-motion=off] dialog[data-ios-sheet],html[data-kindred-ios][data-motion=off] dialog[data-ios-sheet] *,html[data-kindred-ios][data-motion=off] .bot-center-preferences>summary::before { animation:none; transition:none; }
 @media(prefers-reduced-motion:reduce) {
  html[data-kindred-ios] dialog[data-ios-sheet],html[data-kindred-ios] dialog[data-ios-sheet] *,html[data-kindred-ios] .bot-center-preferences>summary::before { animation:none; transition:none; }
@@ -728,7 +730,7 @@ html[data-kindred-ios][data-ios-duo=true]:not([data-ios-duo-inner=true]) .chat-t
 html[data-kindred-ios] #composer-area>.jump-latest{
  left:calc(50% + (var(--ios-composer-keyboard-left,0px) - var(--ios-composer-keyboard-right,0px))/2);
  right:auto;top:auto;width:44px;height:44px;max-width:none;
- bottom:calc(var(--ios-chat-bottom,62px) + 8px);transition:left .28s cubic-bezier(.2,.8,.2,1);
+ bottom:calc(var(--ios-chat-bottom,62px) + 8px);transition:left var(--ios-spring-duration) var(--ios-spring);
 }
 html[data-kindred-ios][data-motion=off] #composer-area>.jump-latest{transition:none;}
 @media(prefers-reduced-motion:reduce){html[data-kindred-ios] #composer-area>.jump-latest{transition:none;}}

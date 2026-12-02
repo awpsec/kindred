@@ -136,7 +136,7 @@ struct PairDeviceSheet: View {
                         Label(scanHint, systemImage: "qrcode")
                             .font(.footnote.weight(.medium))
                             .padding(.horizontal, 14).padding(.vertical, 9)
-                            .background(.ultraThinMaterial, in: Capsule())
+                            .kindredGlass(in: Capsule())
                             .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
                     Text("Scan the pairing code shown in Kindred on your computer.")

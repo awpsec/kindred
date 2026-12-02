@@ -124,6 +124,8 @@ final class NativeGlassControls: UIView {
     private var contentKeys: [String: [String]] = [:]
     private var opacities: [String: CGFloat] = [:]
     private var ready: Set<String> = []
+    /// Controls the page removed, kept on screen only while they shrink away.
+    private var leaving: [UIView] = []
     private(set) var document: String?
     var activate: ((String, String) -> Void)?
     var activateCollaboration: ((String, String) -> Void)?
@@ -148,16 +150,28 @@ final class NativeGlassControls: UIView {
         voiceTray?.removeFromSuperview(); voiceTray = nil; voiceReady = false
         document = nil
         buttons.values.forEach { $0.removeFromSuperview() }; buttons.removeAll()
+        leaving.forEach { $0.removeFromSuperview() }; leaving.removeAll()
         contentKeys.removeAll(); opacities.removeAll(); ready.removeAll()
+    }
+
+    /// The page fades its own controls over a few hundred milliseconds. Glass
+    /// follows the intent of that fade instead of every intermediate alpha.
+    static func shows(_ opacity: CGFloat) -> Bool { opacity >= 0.5 }
+
+    /// Writes geometry without touching the transform that motion may use.
+    private static func place(_ view: UIView, _ frame: CGRect) {
+        let size = CGRect(origin: .zero, size: frame.size), center = CGPoint(x: frame.midX, y: frame.midY)
+        if view.bounds != size { view.bounds = size }
+        if view.center != center { view.center = center }
     }
 
     func reveal(document: String) {
         guard self.document == document else { return }
         composer.reveal(document: document)
         voiceReady = true
-        voiceTray?.alpha = voiceTray?.model?.opacity ?? 0
+        if let voiceTray { GlassMotion.transition(voiceTray, shown: Self.shows(voiceTray.model?.opacity ?? 0), animated: true) }
         ready = Set(buttons.keys)
-        for (id,button) in buttons { button.alpha = opacities[id] ?? 0 }
+        for (id,button) in buttons { GlassMotion.transition(button, shown: Self.shows(opacities[id] ?? 0), animated: true) }
     }
 
     /// Invalid or oversized messages never replace the existing action set.
@@ -187,14 +201,20 @@ final class NativeGlassControls: UIView {
                 }
                 voiceTray = tray; addSubview(tray)
             }
-            voiceTray?.frame = convert(model.frame, from: webView)
-            voiceTray?.apply(model)
-            voiceTray?.alpha = voiceReady ? model.opacity : 0
-            voiceTray?.isHidden = !convert(model.frame, from: webView).intersects(bounds)
-        } else { voiceTray?.removeFromSuperview(); voiceTray = nil; voiceReady = false }
+            if let tray = voiceTray {
+                Self.place(tray, convert(model.frame, from: webView))
+                tray.apply(model)
+                GlassMotion.transition(tray, shown: voiceReady && Self.shows(model.opacity), animated: voiceReady)
+                tray.isHidden = !convert(model.frame, from: webView).intersects(bounds)
+            }
+        } else if let tray = voiceTray {
+            voiceTray = nil; voiceReady = false
+            retire(tray)
+        }
         let ids = Set(controls.map(\.id))
         for id in Set(buttons.keys).subtracting(ids) {
-            buttons.removeValue(forKey: id)?.removeFromSuperview(); contentKeys[id] = nil; opacities[id] = nil; ready.remove(id)
+            if let button = buttons.removeValue(forKey: id) { retire(button) }
+            contentKeys[id] = nil; opacities[id] = nil; ready.remove(id)
         }
         for item in controls {
             let button: UIButton
@@ -244,8 +264,8 @@ final class NativeGlassControls: UIView {
             button.accessibilityElementsHidden = !item.interactive
             button.isUserInteractionEnabled = item.interactive
             opacities[item.id] = item.opacity
-            button.alpha = ready.contains(item.id) ? item.opacity : 0
-            button.frame = convert(item.frame, from: webView)
+            Self.place(button, convert(item.frame, from: webView))
+            GlassMotion.transition(button, shown: ready.contains(item.id) && Self.shows(item.opacity), animated: ready.contains(item.id))
             button.isHidden = !button.frame.intersects(bounds)
             if let button = button as? GlassChromeButton {
                 button.identity = item.id == "identity"
@@ -268,6 +288,18 @@ final class NativeGlassControls: UIView {
             button.titleLabel?.alpha = item.titleOpacity
         }
         return controls.map(\.id) + (composerModel == nil ? [] : ["composer"]) + (voiceModel == nil ? [] : ["voice"])
+    }
+
+    /// Removes a control without letting it act again, shrinking it away first.
+    private func retire(_ view: UIView) {
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        guard view.alpha > 0, view.window != nil, !view.isHidden else { view.removeFromSuperview(); return }
+        leaving.append(view)
+        GlassMotion.transition(view, shown: false, animated: true) { [weak self, weak view] in
+            guard let self, let view else { return }
+            view.removeFromSuperview(); self.leaving.removeAll { $0 === view }
+        }
     }
 
     func updateVoiceMeter(_ body: [String: Any]) {

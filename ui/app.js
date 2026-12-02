@@ -1696,7 +1696,7 @@ function renderDetails() {
       "link",
     ),
     button("Skills", () => openSettings("skills"), "detail-link", "book"),
-    button("Artifacts", () => openArtifacts(), "detail-link", "file"),
+    button("Artifacts", () => openArtifacts(), "detail-link", "folder"),
   );
   const routineSection=previousRoutines?.dataset.botId===b.id?previousRoutines:node('section','bot-detail-routines');
   routineSection.dataset.botId=b.id;root.append(routineSection);
@@ -2440,7 +2440,7 @@ async function openSettings(page = "general", options={}) {
     revealed=true;
     // Reset against the real content height, not just the short loading message.
     $('settings-content').scrollTop=0;
-    if(motionAllowed())settingsMotion=trackMotion($('settings-content').animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:170,easing:'ease-out'}),170);
+    if(motionAllowed())settingsMotion=trackMotion($('settings-content').animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:170,easing:'cubic-bezier(.2,.8,.2,1)'}),170);
   };
   const ready={
     general: settingsGeneral,
@@ -3681,7 +3681,7 @@ async function settingsDesktopPermissions(){
   const placeholder=node('div','embedded-permissions-placeholder');content.append(placeholder);
   settingsMotion?.cancel();settingsMotion=null;
   // A native child view uses these bounds; keep its anchor stationary during entry.
-  if(motionAllowed())settingsMotion=trackMotion(content.animate([{opacity:0},{opacity:1}],{duration:180,easing:'ease-out'}),180);
+  if(motionAllowed())settingsMotion=trackMotion(content.animate([{opacity:0},{opacity:1}],{duration:180,easing:'cubic-bezier(.2,.8,.2,1)'}),180);
   const bounds=()=>{const r=content.getBoundingClientRect(),scale=window.devicePixelRatio||1;return {x:r.x*scale,y:r.y*scale,width:r.width*scale,height:(r.height-12)*scale};};
   let closed=false,opening=true,frame=0;
   const resize=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{if(!closed&&!opening)void nativeInvoke('position_local_access',{bounds:bounds()}).catch(e=>notice(String(e),true));});};

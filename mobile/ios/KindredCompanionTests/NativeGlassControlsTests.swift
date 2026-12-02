@@ -102,4 +102,19 @@ final class NativeGlassControlsTests: XCTestCase {
         glass.frame=web.bounds;glass.setNeedsLayout();glass.layoutIfNeeded()
         XCTAssertFalse(button.isHidden);XCTAssertEqual(button.alpha,1)
     }
+
+    func testGlassFollowsTheFadeIntentInsteadOfTranslucentIntermediateAlpha() throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Liquid Glass requires iOS 26") }
+        let web=WKWebView(frame:CGRect(x:0,y:0,width:500,height:700)),glass=NativeGlassControls(frame:web.bounds),document=UUID().uuidString
+        var row=control()
+        _=glass.update(["document":document,"controls":[row]],in:web);glass.reveal(document:document)
+        let button=try XCTUnwrap(glass.subviews.first as? UIButton)
+        for (opacity,alpha) in [(0.7,1.0),(0.51,1.0),(0.3,0.0),(0.0,0.0),(0.6,1.0)] {
+            row["opacity"]=opacity;_=glass.update(["document":document,"controls":[row]],in:web)
+            XCTAssertEqual(button.alpha,CGFloat(alpha),"page opacity \(opacity) must not leave grey, half-visible glass")
+        }
+        XCTAssertEqual(button.transform,.identity,"motion stays on the presentation layer so measured frames remain exact")
+        _=glass.update(["document":document,"controls":[]],in:web)
+        XCTAssertTrue(glass.subviews.isEmpty,"off-screen controls leave at once")
+    }
 }

@@ -309,8 +309,11 @@ final class NativeComposer: UIView, UITextViewDelegate {
         placeholder.frame=editor.frame.inset(by:model.inset)
         let suggestions=model.items.filter {$0.kind=="suggestion"}
         editor.hasSuggestions = !suggestions.isEmpty
+        let popupWasHidden=popup.isHidden
         popup.isHidden = !model.items.contains(where: { $0.inPopup }) || model.popupFrame==nil
         popup.frame=model.popupFrame.map { convert($0,from:web) } ?? .zero
+        // Suggestions grow out of the composer like a system glass menu.
+        if popupWasHidden && !popup.isHidden { popup.alpha=0;GlassMotion.transition(popup,shown:true,animated:true) }
         if model.commandPopup {
             layoutCommands(model,shell:shell,web:web)
             updateScrollIndicator();return

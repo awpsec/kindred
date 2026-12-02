@@ -38,6 +38,20 @@ struct AccountAvatar: View {
 }
 
 @MainActor
+extension View {
+    /// Liquid Glass on iOS 26 and later; the closest material before it.
+    @ViewBuilder
+    func kindredGlass<S: Shape>(in shape: S, interactive: Bool = false) -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+        } else {
+            background(.regularMaterial, in: shape)
+                .overlay(shape.stroke(Color.primary.opacity(0.08)))
+                .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        }
+    }
+}
+
 struct BannerView: View {
     let banner: Banner
     let dismiss: () -> Void
@@ -53,11 +67,9 @@ struct BannerView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
-            .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .kindredGlass(in: RoundedRectangle(cornerRadius: 20, style: .continuous), interactive: true)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 12)

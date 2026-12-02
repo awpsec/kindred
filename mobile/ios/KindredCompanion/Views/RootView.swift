@@ -72,7 +72,7 @@ struct RootView: View {
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(.easeOut(duration: reduceMotion ? 0.1 : 0.2), value: model.banner)
+        .animation(reduceMotion ? .easeOut(duration: 0.1) : .spring(duration: 0.42, bounce: 0.22), value: model.banner)
     }
 
     @ViewBuilder

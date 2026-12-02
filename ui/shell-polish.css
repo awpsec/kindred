@@ -350,3 +350,14 @@ html[data-mobile] .chat-top-frost{height:44px;}
 @media(max-width:760px){.chat-top-frost{height:44px;}}
 @media(prefers-reduced-transparency:reduce){.chat-top-frost>span{display:none;}.chat-top-frost::before{background:linear-gradient(var(--bg),transparent);}}
 @media(forced-colors:active){.chat-top-frost{display:none;}}
+
+/* Motion: every menu and popover enters with the same quick, decelerating
+   grow from its anchor. Menus that drop from a toolbar come down, not up. */
+:root{--ease-enter:cubic-bezier(.2,.8,.2,1);}
+@keyframes popover-enter{from{opacity:0;scale:.97}to{opacity:1;scale:1}}
+@keyframes menu-drop{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+.new-menu:not([hidden]){transform-origin:top center;animation:menu-drop .16s var(--ease-enter);}
+.identity-menu,.jump-latest,.toast:not([hidden]){animation-timing-function:var(--ease-enter);}
+:is(.composer-menu:not([hidden]),.message-action-menu,.command-options:not([hidden]),.mention-options:not([hidden]),.whisper-model-menu:not([hidden]),.chat-context-menu,.screen-picker-menu:not([hidden]),.artifact-add-menu:not([hidden]),.artifact-context-menu,.deliverable-menu:popover-open,.profile-menu){animation-duration:.16s;animation-timing-function:var(--ease-enter);}
+html[data-motion=off] :is(.composer-menu,.message-action-menu,.command-options,.mention-options,.whisper-model-menu,.chat-context-menu,.screen-picker-menu,.artifact-add-menu,.artifact-context-menu,.deliverable-menu,.profile-menu){animation:none;}
+@media(prefers-reduced-motion:reduce){:is(.composer-menu,.message-action-menu,.command-options,.mention-options,.whisper-model-menu,.chat-context-menu,.screen-picker-menu,.artifact-add-menu,.artifact-context-menu,.deliverable-menu,.profile-menu){animation:none!important;}}
