@@ -40,7 +40,7 @@ window.__kindredCreateNativeComposer=({documentID,schedule,allowed,beforeAction=
   const request=action=>window.webkit.messageHandlers.kindredAccounts.postMessage({action:'native-composer-focus',document:documentID,context:contextKey(),focused:action});
   editor.focus=options=>active?request(true):originalFocus(options);
   editor.blur=()=>active?request(false):originalBlur();
-  const symbol=node=>node.id==='composer-actions'?'plus':node.id==='send'?'arrow.up':node.classList.contains('voice-start')?'waveform':node.classList.contains('dictation-button')?(node.classList.contains('is-recording')?'stop.fill':'mic'):node.classList.contains('composer-image-open')?'photo':/cancel|remove|close/i.test(node.getAttribute('aria-label')||node.title||'')?'xmark':'';
+  const symbol=node=>node.id==='composer-actions'?'plus':node.id==='send'?'arrow.up':node.classList.contains('voice-start')?'waveform':node.classList.contains('dictation-button')?(node.classList.contains('is-recording')?'checkmark':'mic'):node.classList.contains('composer-image-open')?'photo':/cancel|remove|close/i.test(node.getAttribute('aria-label')||node.title||'')?'xmark':'';
   const rgb=value=>{const match=value.match(/^rgba?\(([^)]+)\)$/);if(!match)return undefined;const parts=match[1].split(/[,\s/]+/).filter(Boolean).map(Number);return parts.length>=3&&parts.slice(0,3).every(Number.isFinite)?parts.slice(0,3).map(n=>Math.max(0,Math.min(255,n))/255):undefined;};
   const actionColors=button=>{
     if(button.id!=='send'&&!button.classList.contains('voice-start'))return {};

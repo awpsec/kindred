@@ -3808,6 +3808,18 @@ html[data-motion="off"] #composer,html[data-motion="off"] .composer-reply .icon-
 #composer.dictation-recording.dictation-send #send{grid-column:5;grid-row:4;}
 @media(prefers-reduced-motion:reduce){.dictation-wave i{transition:none;}#composer.dictation-finishing .dictation-status>span{animation:none;color:var(--muted);background:none;}}
 [data-motion=off] .dictation-wave i{transition:none;}
+/* Listening reads like a voice memo: the level fills the row and fades in from the left. */
+.dictation-wave{-webkit-mask-image:linear-gradient(90deg,transparent,#000 18%);mask-image:linear-gradient(90deg,transparent,#000 18%);}
+#composer.is-dictating #prompt:empty::before,#composer.is-dictating #prompt[data-empty="true"]::before{visibility:hidden;}
+#composer .dictation-button.is-recording{background:var(--fg);color:var(--bg);}
+#composer .dictation-button.is-transcribing{background:var(--hover);color:var(--fg);opacity:1;}
+.dictation-button svg[data-glyph=working]{animation:dictation-spin .8s linear infinite;}
+@keyframes dictation-spin{to{transform:rotate(360deg);}}
+@media(prefers-reduced-motion:reduce){.dictation-button svg[data-glyph=working]{animation:none;}}
+[data-motion=off] .dictation-button svg[data-glyph=working]{animation:none;}
+html[data-mobile] #composer .dictation-button.is-recording::before{background:var(--fg);}
+html[data-mobile] #composer .dictation-button.is-recording{color:var(--bg);}
+html[data-mobile] #composer .dictation-button.is-transcribing::before{background:var(--hover);}
 
 .dictation-settings{margin-top:26px;}
 

@@ -36,7 +36,7 @@ const {server,token,profileID}=require('./fixtures/duo.cjs');
    for(let i=0;i<4;i++)assert(await perform('selection'));
    assert.equal((await page.locator('.dictation-transcript').textContent()).trim(),'');
    assert.equal(await page.evaluate(()=>nativeMessages.filter(m=>m.composer).at(-1)?.composer.text),draft?'Before after':'');
-   const stop=(await model()).composer.items.find(i=>i.symbol==='stop.fill');assert(stop);
+   const stop=(await model()).composer.items.find(i=>i.symbol==='checkmark');assert(stop);
    assert(await perform('action',{id:stop.id}));
    await emit(op,3,'final','spoken words');await emit(op,4,'stopped','spoken words');
    await page.waitForFunction(text=>!document.querySelector('.dictation-transcript')&&nativeMessages.filter(m=>m.composer).at(-1)?.composer.text===text,expected);

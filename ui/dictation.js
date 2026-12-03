@@ -48,7 +48,7 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
   // A live level meter replaces words rewriting themselves in the draft: the
   // transcript is placed once, when dictation finishes.
   const wave=document.createElement('span');wave.className='dictation-wave';wave.setAttribute('aria-hidden','true');
-  const BARS=36,bars=Array.from({length:BARS},()=>{const bar=document.createElement('i');wave.append(bar);return bar;});
+  const BARS=160,bars=Array.from({length:BARS},()=>{const bar=document.createElement('i');wave.append(bar);return bar;});
   status.append(wave,statusLabel,elapsed);
   const levels=new Float32Array(BARS);let startedWithContent=false,pendingLevel=0,levelFrame=0,lastShift=0,recordStarted=0,recordTick=null,sendAfterFinish=false;
   const levelFromRms=rms=>Math.max(0,Math.min(1,(20*Math.log10(Math.max(rms,1e-6))+52)/40));
@@ -157,17 +157,19 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
     mic.hidden=!enabled;send.hidden=recording?!sendWhileListening:iosOperation?!iosOperation.content:primary||active;composer.classList.toggle('dictation-recording',recording);composer.classList.toggle('dictation-send',sendWhileListening);composer.classList.toggle('dictation-finishing',phase==='finishing');mic.classList.toggle('is-primary',primary);mic.classList.toggle('is-recording',phase==='recording'||!!iosOperation&&phase==='finishing');
     mic.disabled=calling||phase==='starting'||phase==='finishing';send.disabled=(active&&!sendWhileListening)||!attachmentsReady||send.dataset.pending==='true';send.setAttribute('aria-disabled',String(send.disabled));
     const label=phase==='recording'?'Stop dictating':usesIOS()&&iosCapability().onDeviceAvailable!==true?'On-device dictation unavailable':'Dictate';mic.title=label;mic.setAttribute('aria-label',label);mic.setAttribute('aria-pressed',String(phase==='recording'));
-    const stopping=phase==='recording'||!!iosOperation&&phase==='finishing';
+    // Listening shows a check (finish and keep the words); transcribing shows progress.
+    const glyph=phase==='recording'||!!iosOperation&&phase==='finishing'?'done':phase==='finishing'?'working':'mic';
+    mic.classList.toggle('is-transcribing',glyph==='working');
     // Status polling must not replace the SVG between pointer-down and pointer-up.
-    if(renderedStop!==stopping){mic.replaceChildren(microphone(stopping));renderedStop=stopping;}
+    if(renderedStop!==glyph){mic.replaceChildren(microphone(glyph));renderedStop=glyph;}
     status.hidden=!active;statusLabel.textContent=phase==='starting'?'Opening microphone…':phase==='finishing'?'Transcribing…':'';statusLabel.hidden=!statusLabel.textContent;wave.hidden=!recording;elapsed.hidden=!recording;if(!recording)elapsed.textContent='';status.setAttribute('aria-label',recording?'Listening':statusLabel.textContent);cancelButton.hidden=!active;
     if(settings?.isConnected)renderSettingsStatus();
   }
   composer.addEventListener('kindred-voice-layout',render);
   function motionAllowed(){return !matchMedia('(prefers-reduced-motion: reduce)').matches&&document.documentElement.dataset.motion!=='off';}
-  function microphone(stop=false){
-    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','22');svg.setAttribute('height','22');svg.setAttribute('aria-hidden','true');
-    const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',stop?'M7 7h10v10H7z':'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5 11v1a7 7 0 0 0 14 0v-1M12 19v3M9 22h6');path.setAttribute('fill',stop?'currentColor':'none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.7');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);return svg;
+  function microphone(glyph='mic'){
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','22');svg.setAttribute('height','22');svg.setAttribute('aria-hidden','true');svg.dataset.glyph=glyph;
+    const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',glyph==='done'?'M6 12.5l4 4 8-9':glyph==='working'?'M12 4a8 8 0 1 0 8 8':'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5 11v1a7 7 0 0 0 14 0v-1M12 19v3M9 22h6');path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width',glyph==='mic'?'1.7':'2.2');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);return svg;
   }
   async function release(){
     clearTimeout(timer);timer=null;clearTimeout(liveTimer);liveTimer=null;if(processor){processor.onaudioprocess=null;processor.disconnect();}source?.disconnect();mute?.disconnect();stream?.getTracks().forEach(track=>track.stop());stream=null;processor=null;source=null;mute=null;
