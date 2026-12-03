@@ -17,7 +17,8 @@ const mic=p.getByRole('button',{name:'Dictate',exact:true}),stop=p.getByRole('bu
 const prompt=()=>p.locator('#prompt').textContent();
 const job=n=>p.waitForFunction(n=>jobs.length===n,n,{timeout:5000}).then(()=>p.evaluate(n=>jobs[n-1].samples,n));
 const resolve=(n,text)=>p.evaluate(([n,text])=>jobs[n].resolve(text),[n,text]);
-const shows=text=>p.waitForFunction(text=>document.querySelector('#prompt').textContent===text,text,{timeout:5000});
+// Words wait for Stop; while listening, compare the pending transcript held at the caret.
+const shows=text=>p.waitForFunction(text=>{const c=document.querySelector('#prompt').cloneNode(true),s=c.querySelector('.dictation-transcript');if(s&&!s.textContent&&s.dataset.pending)s.textContent=s.dataset.pending;return c.textContent===text;},text,{timeout:5000});
 const idle=()=>p.waitForFunction(()=>!document.querySelector('.dictation-button').disabled&&document.querySelector('.dictation-status').hidden,null,{timeout:25000});
 const begin=async()=>{await p.evaluate(()=>{const e=document.querySelector('#prompt');e.replaceChildren();e.dispatchEvent(new Event('input',{bubbles:true}));jobs.length=0;});await mic.click();await stop.waitFor({timeout:5000});};
 

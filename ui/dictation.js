@@ -41,10 +41,39 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
   // is excluded from later decodes. Boundaries are only placed inside verified
   // silence (every 20 ms frame below the floor), never between words.
   let utteranceStart=0,decodedStart=0,decodedEnd=0,decodedText='',pauses=[];
-  const pauseSeconds=.8,padSeconds=.3;
+  const pauseSeconds=.8,padSeconds=.3,DESKTOP_MAX_SECONDS=300;
   const mic=document.createElement('button');mic.type='button';mic.className='dictation-button';mic.hidden=true;send.before(mic);
   const status=document.createElement('span');status.className='dictation-status';status.setAttribute('role','status');status.hidden=true;mic.before(status);
-  const statusLabel=document.createElement('span'),elapsed=document.createElement('span');elapsed.setAttribute('aria-hidden','true');elapsed.hidden=true;status.append(statusLabel,elapsed);
+  const statusLabel=document.createElement('span'),elapsed=document.createElement('span');elapsed.className='dictation-elapsed';elapsed.setAttribute('aria-hidden','true');elapsed.hidden=true;
+  // A live level meter replaces words rewriting themselves in the draft: the
+  // transcript is placed once, when dictation finishes.
+  const wave=document.createElement('span');wave.className='dictation-wave';wave.setAttribute('aria-hidden','true');
+  const BARS=36,bars=Array.from({length:BARS},()=>{const bar=document.createElement('i');wave.append(bar);return bar;});
+  status.append(wave,statusLabel,elapsed);
+  const levels=new Float32Array(BARS);let startedWithContent=false,pendingLevel=0,levelFrame=0,lastShift=0,recordStarted=0,recordTick=null,sendAfterFinish=false;
+  const levelFromRms=rms=>Math.max(0,Math.min(1,(20*Math.log10(Math.max(rms,1e-6))+52)/40));
+  function pushLevel(value){pendingLevel=Math.max(pendingLevel,Math.max(0,Math.min(1,value)));if(!levelFrame&&phase==='recording')levelFrame=requestAnimationFrame(paintWave);}
+  function paintWave(now){
+    levelFrame=0;if(phase!=='recording')return;
+    // Bars advance at a steady pace so silence still reads as listening.
+    if(now-lastShift>=60){levels.copyWithin(0,1);levels[BARS-1]=pendingLevel;pendingLevel=0;lastShift=now;
+      for(let i=0;i<BARS;i++)bars[i].style.transform=`scaleY(${(.14+.86*levels[i]).toFixed(3)})`;}
+    levelFrame=requestAnimationFrame(paintWave);
+  }
+  function clearWave(){cancelAnimationFrame(levelFrame);levelFrame=0;levels.fill(0);pendingLevel=0;for(const bar of bars)bar.style.transform='';}
+  function showElapsed(){const seconds=Math.max(0,Math.floor((Date.now()-recordStarted)/1000));elapsed.textContent=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;}
+  function beginRecordingDisplay(){recordStarted=Date.now();showElapsed();clearInterval(recordTick);recordTick=setInterval(showElapsed,500);clearWave();lastShift=0;levelFrame=requestAnimationFrame(paintWave);}
+  function endRecordingDisplay(){clearInterval(recordTick);recordTick=null;cancelAnimationFrame(levelFrame);levelFrame=0;}
+  // Send while recording finishes the dictation, places it, then sends it.
+  function afterFinish(){
+    if(!sendAfterFinish)return;sendAfterFinish=false;
+    setTimeout(()=>{if(phase==='idle'&&!send.disabled&&!send.hidden)send.click();},0);
+  }
+  send.addEventListener('click',event=>{
+    if(phase!=='recording'&&!(phase==='finishing'&&sendAfterFinish))return;
+    event.preventDefault();event.stopImmediatePropagation();
+    if(phase==='recording'){sendAfterFinish=true;void stop().catch(fail);}
+  },true);
   const cancelButton=document.createElement('button');cancelButton.type='button';cancelButton.className='icon-button dictation-cancel';cancelButton.title='Cancel dictation';cancelButton.setAttribute('aria-label','Cancel dictation');cancelButton.append(icon('close'));cancelButton.hidden=true;mic.before(cancelButton);
   const save=()=>localStorage.setItem(key,JSON.stringify(preferences));
   let iosOperation=null,iosDeadline=null,iosTick=null,iosCaret=null,writingTranscript=false;
@@ -74,28 +103,32 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
     const chat=operation?.chat||chatId();
     window.webkit.messageHandlers.kindredDictation.postMessage({action,...(operation?.id?{operationID:operation.id}:{}),...(chat?{chatID:chat}:{}),documentID:operation?.document||iosCapability().documentID});return true;
   }
-  function iosWait(milliseconds){clearTimeout(iosDeadline);iosDeadline=setTimeout(()=>{if(iosOperation){if(phase==='recording'){void stop();notice('Dictation stops after 1 minute. Tap the microphone to continue.');}else{endIOS('cancel');notice(iosErrors.timeout,true);}}},milliseconds);}
+  const iosMaxSeconds=()=>{const value=Number(iosCapability()?.maxSeconds);return Number.isFinite(value)&&value>=30&&value<=3600?value:60;};
+  const limitNotice=seconds=>`Dictation stops after ${seconds>=120?Math.round(seconds/60)+' minutes':seconds>=60?'1 minute':seconds+' seconds'}. Tap the microphone to continue.`;
+  function iosWait(milliseconds){clearTimeout(iosDeadline);iosDeadline=setTimeout(()=>{if(iosOperation){if(phase==='recording'){void stop();notice(limitNotice(iosMaxSeconds()));}else{endIOS('cancel');notice(iosErrors.timeout,true);}}},milliseconds);}
   function endIOS(action,discard=false,restoreFocus=true){
     const operation=iosOperation;iosOperation=null;clearTimeout(iosDeadline);iosDeadline=null;clearInterval(iosTick);iosTick=null;
     if(operation&&action)iosMessage(action,operation);
     // Explicit Cancel removes this span; interruption commits the visible preview.
     if(discard&&session?.span?.isConnected){session.span.remove();session=null;editor.dispatchEvent(new Event('input',{bubbles:true}));}
     else if(session?.span?.isConnected)finishTranscript(false,restoreFocus&&operation?.focused===true);else session=null;
-    generation++;phase='idle';render();
+    generation++;phase='idle';endRecordingDisplay();render();afterFinish();
   }
   function iosEvent(event){
     const value=event.detail,operation=iosOperation;
     if(!operation||!value||value.operationID!==operation.id||value.documentID!==operation.document||value.chatID!==operation.chat||chatId()!==operation.chat||iosCapability()?.documentID!==operation.document)return;
     if(!Number.isSafeInteger(value.sequence)||value.sequence<=operation.sequence)return;
+    if(value.phase==='level'){if(phase==='recording'&&Number.isFinite(value.level))pushLevel(value.level);return;}
     if(!['authorizing','recording','finishing','partial','final','stopped','cancelled','error'].includes(value.phase))return;
     if(value.text!==undefined&&(typeof value.text!=='string'||new TextEncoder().encode(value.text).length>16384))return;
     operation.sequence=value.sequence;
-    if(!session?.span?.isConnected||session.span.textContent!==(session.text?session.leading+session.text+session.trailing:'')){endIOS('cancel');return;}
+    if(!session?.span?.isConnected||session.span.textContent!==shownText()){endIOS('cancel');return;}
     if(['partial','final','stopped','error','cancelled'].includes(value.phase)&&typeof value.text==='string')showTranscript(value.text||'',operation.generation);
     if(value.phase==='authorizing')phase='starting';
-    if(value.phase==='recording'){phase='recording';operation.started=Date.now();elapsed.textContent=' 0:00';iosWait(60000);clearInterval(iosTick);iosTick=setInterval(()=>{const seconds=Math.floor((Date.now()-operation.started)/1000);elapsed.textContent=` ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;},1000);}
-    if(value.phase==='finishing'){phase='finishing';iosWait(10000);if(value.errorCode==='duration-limit')notice('Dictation stops after 1 minute. Tap the microphone to continue.');}
+    if(value.phase==='recording'){phase='recording';operation.started=Date.now();iosWait(iosMaxSeconds()*1000+1000);beginRecordingDisplay();}
+    if(value.phase==='finishing'){phase='finishing';endRecordingDisplay();iosWait(10000);if(value.errorCode==='duration-limit')notice(limitNotice(iosMaxSeconds()));}
     if(['final','stopped','cancelled','error'].includes(value.phase)){
+      if(!['final','stopped'].includes(value.phase)||value.errorCode)sendAfterFinish=false;
       if(['final','stopped'].includes(value.phase)&&!session.text)notice('No speech detected. Try again.');
       if(value.phase==='cancelled'&&value.reason==='background')notice('Dictation stopped. The words so far were kept.');
       if(value.errorCode==='finalization-timeout')notice('Transcription took too long. The words already shown have been kept.',true);
@@ -113,20 +146,25 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
     if(iosOperation&&iosOperation.chat!==chatId())endIOS('cancel',true);
     if(usesIOS()&&iosChat!==chatId()){iosChat=chatId();iosMessage('context');}
     const calling=composer.classList.contains('is-voice-calling'),active=phase!=='idle',text=!!editor.value?.trim()||hasFiles(),enabled=!calling&&isEnabled()&&(usesCloud()?openrouterConfigured()&&!!cloud.model:preferences.model!=='ios'||iosAvailable()&&iosCapability().onDeviceAvailable===true),primary=enabled&&!(iosOperation?iosOperation.content:text);
-    const attachmentsReady=filesReady(),renderKey=JSON.stringify([calling,enabled,text,phase,!!inflight,!!iosOperation?.content,attachmentsReady]);
+    const attachmentsReady=filesReady(),renderKey=JSON.stringify([calling,enabled,text,phase,!!iosOperation?.content,startedWithContent,attachmentsReady]);
     if(renderKey===renderedComposerState){if(settings?.isConnected)renderSettingsStatus();return;}
     renderedComposerState=renderKey;
     composer.classList.toggle('dictation-enabled',enabled);composer.classList.toggle('ios-dictation-content',!!iosOperation?.content);composer.classList.toggle('dictation-empty',primary);composer.classList.toggle('is-dictating',active);
-    mic.hidden=!enabled;send.hidden=iosOperation?!iosOperation.content:primary||active;mic.classList.toggle('is-primary',primary);mic.classList.toggle('is-recording',phase==='recording'||!!iosOperation&&phase==='finishing');
-    mic.disabled=calling||phase==='starting'||phase==='finishing';send.disabled=active||!attachmentsReady||send.dataset.pending==='true';send.setAttribute('aria-disabled',String(send.disabled));
+    const recording=phase==='recording';
+    // Send stays in place while listening only when it was already showing, so
+    // Stop always occupies the microphone's cell.
+    const sendWhileListening=recording&&(iosOperation?iosOperation.content:startedWithContent);
+    mic.hidden=!enabled;send.hidden=recording?!sendWhileListening:iosOperation?!iosOperation.content:primary||active;composer.classList.toggle('dictation-recording',recording);composer.classList.toggle('dictation-send',sendWhileListening);composer.classList.toggle('dictation-finishing',phase==='finishing');mic.classList.toggle('is-primary',primary);mic.classList.toggle('is-recording',phase==='recording'||!!iosOperation&&phase==='finishing');
+    mic.disabled=calling||phase==='starting'||phase==='finishing';send.disabled=(active&&!sendWhileListening)||!attachmentsReady||send.dataset.pending==='true';send.setAttribute('aria-disabled',String(send.disabled));
     const label=phase==='recording'?'Stop dictating':usesIOS()&&iosCapability().onDeviceAvailable!==true?'On-device dictation unavailable':'Dictate';mic.title=label;mic.setAttribute('aria-label',label);mic.setAttribute('aria-pressed',String(phase==='recording'));
     const stopping=phase==='recording'||!!iosOperation&&phase==='finishing';
     // Status polling must not replace the SVG between pointer-down and pointer-up.
     if(renderedStop!==stopping){mic.replaceChildren(microphone(stopping));renderedStop=stopping;}
-    status.hidden=!active;statusLabel.textContent=phase==='recording'?(usesIOS()||usesCloud()?'Listening':inflight?'Listening · transcribing speech…':'Listening · live dictation'):phase==='starting'?'Opening microphone…':phase==='finishing'?(usesIOS()?'Finishing…':'Finishing transcription…'):'';elapsed.hidden=!iosOperation||phase!=='recording';cancelButton.hidden=!active;
+    status.hidden=!active;statusLabel.textContent=phase==='starting'?'Opening microphone…':phase==='finishing'?'Transcribing…':'';statusLabel.hidden=!statusLabel.textContent;wave.hidden=!recording;elapsed.hidden=!recording;if(!recording)elapsed.textContent='';status.setAttribute('aria-label',recording?'Listening':statusLabel.textContent);cancelButton.hidden=!active;
     if(settings?.isConnected)renderSettingsStatus();
   }
   composer.addEventListener('kindred-voice-layout',render);
+  function motionAllowed(){return !matchMedia('(prefers-reduced-motion: reduce)').matches&&document.documentElement.dataset.motion!=='off';}
   function microphone(stop=false){
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','22');svg.setAttribute('height','22');svg.setAttribute('aria-hidden','true');
     const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',stop?'M7 7h10v10H7z':'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5 11v1a7 7 0 0 0 14 0v-1M12 19v3M9 22h6');path.setAttribute('fill',stop?'currentColor':'none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.7');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);return svg;
@@ -138,7 +176,7 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
   async function cancel(){
     cloudRequest?.abort();cloudRequest=null;
     if(iosOperation){endIOS('cancel',true);return;}
-    generation++;phase='idle';chunks=[];samples=0;clearTimeout(liveTimer);liveTimer=null;
+    generation++;phase='idle';endRecordingDisplay();chunks=[];samples=0;clearTimeout(liveTimer);liveTimer=null;
     if(session?.span?.isConnected){session.span.remove();editor.dispatchEvent(new Event('input',{bubbles:true}));}
     session=null;inflight=null;lastDecodedSpeech=0;lastAudibleSample=0;resetSegments();
     const closing=release(),stopping=available()?deviceReply(nativeInvoke('cancel_dictation'),'Cancellation timed out.',2000).catch(()=>{}):Promise.resolve();render();await Promise.all([closing,stopping]);
@@ -153,12 +191,20 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
     const before=range.cloneRange();before.selectNodeContents(editor);before.setEnd(range.startContainer,range.startOffset);
     const after=range.cloneRange();after.selectNodeContents(editor);after.setStart(range.endContainer,range.endOffset);
     const span=document.createElement('span');span.className='dictation-transcript';span.contentEditable='false';span.dataset.dictation='true';range.insertNode(span);
-    session={generation:thisGeneration,conversation,span,leading:before.toString()&&!/\s$/.test(before.toString())?' ':'',trailing:after.toString()&&!/^\s/.test(after.toString())?' ':'',committed:'',current:'',text:''};
+    session={generation:thisGeneration,conversation,span,leading:before.toString()&&!/\s$/.test(before.toString())?' ':'',trailing:after.toString()&&!/^\s/.test(after.toString())?' ':'',committed:'',current:'',text:'',shown:''};
   }
   function showTranscript(text,thisGeneration){
     if(thisGeneration!==generation||session?.generation!==thisGeneration||session.conversation!==chatId()||!isEnabled()||!session.span.isConnected)return;
     text=(text||'').trim();if(!text||text===session.current)return;
-    session.current=text;text=session.text=[session.committed,text].filter(Boolean).join(' ');writingTranscript=true;session.span.textContent=session.leading+text+session.trailing;editor.dispatchEvent(new Event('input',{bubbles:true}));writingTranscript=false;
+    session.current=text;session.text=[session.committed,text].filter(Boolean).join(' ');
+    // While listening, words are kept aside; the draft changes once, at the end.
+    // The pending words stay on the placeholder for assistive inspection and tests.
+    if(phase!=='recording')writeTranscript();else session.span.dataset.pending=session.leading+session.text+session.trailing;
+  }
+  function shownText(){return session?.shown?session.leading+session.shown+session.trailing:'';}
+  function writeTranscript(){
+    if(!session?.span?.isConnected||!session.text||session.shown===session.text)return;
+    session.shown=session.text;writingTranscript=true;session.span.textContent=shownText();editor.dispatchEvent(new Event('input',{bubbles:true}));writingTranscript=false;
     // Follow the dictated words inside the editor, including WebKit's scrollable
     // contenteditable. Do not scroll the chat or steal the user's selection.
     const range=document.createRange();range.selectNodeContents(session.span.firstChild);range.collapse(false);
@@ -167,11 +213,23 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
     else if(end.height&&end.top<box.top)editor.scrollTop-=box.top-end.top;
   }
   function finishTranscript(showEmptyNotice=true,restoreFocus=true){
-    if(!session)return;const {span,text}=session;
+    if(!session)return;writeTranscript();const {span,text}=session;
     if(span.isConnected){
-      const node=document.createTextNode(span.textContent);span.replaceWith(node);
-      const range=document.createRange();range.setStartAfter(node);range.collapse(true);const selection=getSelection();if(restoreFocus){selection.removeAllRanges();selection.addRange(range);}
+      const arriving=!!text&&motionAllowed();
+      const node=document.createTextNode(span.textContent);
+      // The caret goes after the new words at once. Replacing the span keeps its
+      // child index, so a caret placed after the span stays after the plain text.
+      const place=target=>{if(!restoreFocus)return;const range=document.createRange();range.setStartAfter(target);range.collapse(true);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);};
+      if(arriving){
+        // The finished transcript settles in as one piece, then becomes plain draft text.
+        span.classList.add('is-arriving');place(span);
+        setTimeout(()=>{if(span.isConnected)span.replaceWith(node);},260);
+      }else{span.replaceWith(node);place(node);}
       editor.dispatchEvent(new Event('input',{bubbles:true}));if(restoreFocus)editor.focus({preventScroll:true});
+      // The composer may resize for the new text; keep its last words in view.
+      // Measure again once the arrival settles: WebKit resizes after the input event.
+      const follow=()=>{const target=span.isConnected?span:node;if(!target.isConnected)return;const range=document.createRange();range.selectNodeContents(target);range.collapse(false);const end=range.getBoundingClientRect(),box=editor.getBoundingClientRect();if(end.height&&end.bottom>box.bottom)editor.scrollTop+=end.bottom-box.bottom;};
+      requestAnimationFrame(follow);setTimeout(follow,arriving?300:120);
     }
     session=null;if(!text&&showEmptyNotice)notice('No speech detected. Try again.');
   }
@@ -249,6 +307,7 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
   }
   async function start(){
     if(composer.classList.contains('is-voice-calling')||!isEnabled()||!chatId()||phase!=='idle')return;
+    startedWithContent=!!editor.value?.trim()||hasFiles();
     const thisGeneration=++generation;phase='starting';if(!usesIOS())render();let stage='model';
     try {
       if(usesIOS()){
@@ -284,7 +343,8 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
       if(thisGeneration!==generation)return;
       source=context.createMediaStreamSource(stream);processor=context.createScriptProcessor(4096,1,1);mute=context.createGain();mute.gain.value=0;chunks=[];samples=0;rate=context.sampleRate;
       processor.onaudioprocess=event=>{
-        if(phase!=='recording')return;const data=event.inputBuffer.getChannelData(0),rate=context.sampleRate,remaining=Math.floor(rate*60)-samples;
+        if(phase!=='recording')return;const data=event.inputBuffer.getChannelData(0),rate=context.sampleRate,remaining=Math.floor(rate*DESKTOP_MAX_SECONDS)-samples;
+        let sum=0;for(let i=0;i<data.length;i++)sum+=data[i]*data[i];pushLevel(levelFromRms(Math.sqrt(sum/data.length)));
         const chunk=new Float32Array(data.subarray(0,Math.max(0,remaining)));
         // Use the worker's conservative silence floor in short frames. Keep all
         // original audio, including quiet consonants; only trim the silent tail
@@ -293,7 +353,7 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
         for(let i=0;i<chunk.length;i+=frame){const end=Math.min(chunk.length,i+frame);let energy=0;for(let j=i;j<end;j++)energy+=chunk[j]*chunk[j];if(energy/(end-i)>=0.0000004){if(lastAudibleSample&&samples+i-lastAudibleSample>=rate*pauseSeconds)pauses.push(lastAudibleSample);lastAudibleSample=samples+end;}}
         chunks.push(chunk);samples+=chunk.length;if(remaining<=data.length)void stop().catch(fail);
       };
-      source.connect(processor);processor.connect(mute);mute.connect(context.destination);lastDecodedSpeech=0;lastAudibleSample=0;resetSegments();decodeDuration=0;lastRequestAt=performance.now();beginTranscript(chatId(),thisGeneration);phase='recording';render();if(!usesCloud())scheduleLive(thisGeneration);timer=setTimeout(()=>void stop().catch(fail),60000);
+      source.connect(processor);processor.connect(mute);mute.connect(context.destination);lastDecodedSpeech=0;lastAudibleSample=0;resetSegments();decodeDuration=0;lastRequestAt=performance.now();beginTranscript(chatId(),thisGeneration);phase='recording';beginRecordingDisplay();render();if(!usesCloud())scheduleLive(thisGeneration);timer=setTimeout(()=>{notice(limitNotice(DESKTOP_MAX_SECONDS));void stop().catch(fail);},DESKTOP_MAX_SECONDS*1000);
     }catch(e){if(thisGeneration===generation){await cancel();throw new Error(e.name==='NotAllowedError'?'Microphone access was not allowed. Try again and allow it when prompted, or check microphone permissions in your device or browser settings.':['NotFoundError','OverconstrainedError'].includes(e.name)?'The selected microphone is unavailable. Choose another microphone or System Default in General settings.':stage==='audio'?'Microphone access was allowed, but the audio engine could not start. '+(window.__KINDRED_DESKTOP?.platform==='linux'?'Check the Linux GStreamer audio plugins and your output device. ':'Check your input and output devices. ')+(e.message?'Details: '+e.message.slice(0,200):'Then retry.'):e.message||'The microphone could not start.');}}
   }
   async function stop(){
@@ -305,7 +365,7 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
     // The final snapshot is taken after the in-flight result, which may have
     // committed an utterance and moved the boundary.
     const pending=inflight;
-    phase='finishing';void release();render();
+    phase='finishing';endRecordingDisplay();void release();render();
     if(usesCloud()){
       // One paid transcription per recording, after Stop. No repeated previews,
       // automatic retries, or intermediate phrases replacing earlier speech.
@@ -317,8 +377,8 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
           if(thisGeneration===generation)showTranscript(result.text,thisGeneration);
         }
         if(thisGeneration===generation)finishTranscript();
-      }catch(error){if(thisGeneration===generation){finishTranscript(false);notice(error.status===404?'Update your Kindred server to use OpenRouter dictation.':error.message||'Transcription failed. Your draft was kept.',true);}}
-      finally{if(thisGeneration===generation)await cancel();}
+      }catch(error){if(thisGeneration===generation){sendAfterFinish=false;finishTranscript(false);notice(error.status===404?'Update your Kindred server to use OpenRouter dictation.':error.message||'Transcription failed. Your draft was kept.',true);}}
+      finally{if(thisGeneration===generation){await cancel();afterFinish();}}
       return;
     }
     try{
@@ -330,9 +390,9 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
         while(thisGeneration===generation){const finalSnapshot=snapshot(true);if(!finalSnapshot)break;await transcribeSnapshot(finalSnapshot,thisGeneration);drained=true;}
         if(!drained&&previewError)throw previewError;
       })(),'Transcription took too long. The words already shown have been kept.',Math.min(120000,Math.max(20000,15000+decodeDuration*1.5*(1+Math.ceil((lastAudibleSample-utteranceStart)/(24*rate))))));
-    }catch(e){if(thisGeneration===generation)notice(e.message||'Transcription failed. The words already shown have been kept.',true);}
+    }catch(e){if(thisGeneration===generation){sendAfterFinish=false;notice(e.message||'Transcription failed. The words already shown have been kept.',true);}}
     if(thisGeneration!==generation)return;
-    try{finishTranscript(false);}finally{await cancel();}
+    try{finishTranscript(false);}finally{await cancel();afterFinish();}
   }
 
   function fail(error){notice(error.message||'Dictation could not complete.',true);render();}
@@ -340,9 +400,9 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
     if(usesIOS()&&phase==='idle'){const selection=getSelection();iosCaret={focused:document.activeElement===editor||(window.__KINDRED_MOBILE_PLATFORM==='ios'&&window.__KINDRED_NATIVE_COMPOSER_FOCUSED===true),range:selection?.rangeCount?selection.getRangeAt(0).cloneRange():null};}
     if(usesNative()||usesIOS())event.preventDefault();
   });
-  mic.onclick=()=>void (phase==='recording'?stop():start()).catch(fail);cancelButton.onclick=()=>void cancel();
+  mic.onclick=()=>void (phase==='recording'?stop():start()).catch(fail);cancelButton.onclick=()=>{sendAfterFinish=false;void cancel();};
   editor.addEventListener('input',()=>{
-    if(iosOperation&&!writingTranscript&&(!session?.span?.isConnected||session.span.textContent!==(session.text?session.leading+session.text+session.trailing:'')))endIOS('cancel',false,false);
+    if(iosOperation&&!writingTranscript&&(!session?.span?.isConnected||session.span.textContent!==shownText()))endIOS('cancel',false,false);
     render();
   });
   editor.addEventListener('beforeinput',()=>{
@@ -353,7 +413,7 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&iosOperation){endIOS('cancel');notice('Dictation stopped. The words so far were kept.');}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&usesCloud()&&phase!=='idle')void cancel();});
   composer.addEventListener('submit',event=>{if(phase!=='idle'){event.preventDefault();event.stopImmediatePropagation();}},true);
-  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&phase!=='idle'){event.preventDefault();void cancel();}});
+  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&phase!=='idle'){event.preventDefault();sendAfterFinish=false;void cancel();}});
   window.addEventListener('pagehide',()=>{void cancel();clearInterval(poll);if(available())void nativeInvoke('configure_dictation',{enabled:false,modelName:''}).catch(()=>{});});
   function renderSettingsStatus(){
     const sourceRow=settings.querySelector('.dictation-source-row'),sourcePicker=settings.querySelector('.dictation-source');
@@ -502,7 +562,11 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
       const text=document.createElement('span');text.textContent=name;const size=document.createElement('span');size.className='whisper-model-size';size.textContent=Math.round(bytes/1e6)+' MB';choose.append(text,check);
       choose.onclick=async()=>{preferences.model='local:'+id;save();close();try{await configure();}catch(e){fail(e);}};
       const download=document.createElement('button');download.type='button';download.className='whisper-download';download.append(icon('plus'));download.setAttribute('aria-label','Download '+name);
-      download.onclick=async()=>{download.disabled=true;try{native=await nativeInvoke(native.downloading===id?'cancel_dictation_download':'download_dictation_model',native.downloading===id?{}:{modelName:id});render();}catch(e){fail(e);}finally{download.disabled=false;}};
+      download.onclick=async()=>{download.disabled=true;try{
+        // Native (built-in) dictation leaves the Whisper worker off; downloading a
+        // Whisper model must still work so it can be chosen afterwards.
+        if(native.downloading!==id&&native.enabled!==true)native=await nativeInvoke('configure_dictation',{enabled:true,modelName:''});
+        native=await nativeInvoke(native.downloading===id?'cancel_dictation_download':'download_dictation_model',native.downloading===id?{}:{modelName:id});render();}catch(e){fail(e);}finally{download.disabled=false;}};
       row.append(choose,size,download);menu.append(row);
     }
     const engine=document.createElement('details');engine.className='dictation-engine';engine.hidden=true;const summary=document.createElement('summary');

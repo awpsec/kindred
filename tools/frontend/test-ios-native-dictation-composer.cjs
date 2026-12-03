@@ -31,9 +31,11 @@ const {server,token,profileID}=require('./fixtures/duo.cjs');
    const op=await page.evaluate(()=>speechCommands.filter(c=>c.action==='start').at(-1));assert(op);
    await emit(op,1,'recording');await emit(op,2,'partial','spoken words');
    const expected=draft?'Before spoken words after':'spoken words';
-   await page.waitForFunction(text=>nativeMessages.filter(m=>m.composer).at(-1)?.composer.text===text,expected);
+   // Words wait beside the draft while listening; the draft changes once, at Stop.
+   await page.waitForFunction(()=>document.querySelector('.dictation-transcript')?.dataset.pending?.trim()==='spoken words');
    for(let i=0;i<4;i++)assert(await perform('selection'));
-   assert.equal((await page.locator('.dictation-transcript').textContent()).trim(),'spoken words');
+   assert.equal((await page.locator('.dictation-transcript').textContent()).trim(),'');
+   assert.equal(await page.evaluate(()=>nativeMessages.filter(m=>m.composer).at(-1)?.composer.text),draft?'Before after':'');
    const stop=(await model()).composer.items.find(i=>i.symbol==='stop.fill');assert(stop);
    assert(await perform('action',{id:stop.id}));
    await emit(op,3,'final','spoken words');await emit(op,4,'stopped','spoken words');
@@ -41,6 +43,6 @@ const {server,token,profileID}=require('./fixtures/duo.cjs');
    assert.equal(await page.locator('#prompt').textContent(),expected);
   }
   assert.equal((await (await fetch(base+'/fixture/state')).json()).messages['dm-piper'],72);
-  assert.deepEqual(errors,[]);console.log(JSON.stringify({pass:true,nativeMicrophoneAction:true,livePartialsReachNativeModel:true,emptyAndPopulatedDrafts:true,repeatedSelectionRetainsTranscript:true,stopCommitsOnce:true,noSend:true,actualSpeechRecognition:false}));
+  assert.deepEqual(errors,[]);console.log(JSON.stringify({pass:true,nativeMicrophoneAction:true,partialsHeldUntilStop:true,emptyAndPopulatedDrafts:true,repeatedSelectionRetainsTranscript:true,stopCommitsOnce:true,noSend:true,actualSpeechRecognition:false}));
  } finally {await browser.close();server.closeAllConnections();server.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;server.close();});

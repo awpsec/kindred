@@ -6159,7 +6159,7 @@ function syncQuestionComposer(){
     $('mention-options').hidden=true;
     const disabled=!prompt.value.trim()||prompt.value.length>4000||questionPending.has(mode.q.id)||$('composer').classList.contains('is-dictating');
     if($('send').disabled!==disabled)$('send').disabled=disabled;$('send').setAttribute('aria-disabled',String(disabled));
-  }else{prompt.removeAttribute('aria-describedby');prompt.setAttribute('aria-label','Message');const disabled=$('send').dataset.pending==='true'||$('composer').classList.contains('is-dictating')||$('composer').dataset.attachmentsBlocked==='true';if($('send').disabled!==disabled)$('send').disabled=disabled;$('send').setAttribute('aria-disabled',String(disabled));}
+  }else{prompt.removeAttribute('aria-describedby');prompt.setAttribute('aria-label','Message');const disabled=$('send').dataset.pending==='true'||($('composer').classList.contains('is-dictating')&&!$('composer').classList.contains('dictation-send'))||$('composer').dataset.attachmentsBlocked==='true';if($('send').disabled!==disabled)$('send').disabled=disabled;$('send').setAttribute('aria-disabled',String(disabled));}
 }
 const questionComposerStatus=node('span');questionComposerStatus.id='question-composer-status';questionComposerStatus.setAttribute('role','status');questionComposerStatus.setAttribute('aria-live','polite');$('composer-area').append(questionComposerStatus);
 function announceQuestionComposer(text){questionComposerStatus.textContent=text;}

@@ -3794,6 +3794,20 @@ html[data-motion="off"] #composer,html[data-motion="off"] .composer-reply .icon-
 .dictation-settings select{width:100%;margin-top:12px;}
 @media(prefers-reduced-motion:reduce){.dictation-button{transition:none;}}
 [data-motion=off] .dictation-button{transition:none;}
+.dictation-status{display:flex;align-items:center;gap:8px;min-width:0;}
+.dictation-status [hidden]{display:none!important;}
+.dictation-wave{display:flex;align-items:center;justify-content:flex-end;gap:2px;flex:1 1 auto;min-width:0;height:22px;overflow:hidden;color:var(--fg);}
+.dictation-wave i{flex:none;width:3px;height:100%;border-radius:2px;background:currentColor;opacity:.78;transform:scaleY(.14);transform-origin:center;transition:transform 110ms linear;}
+.dictation-wave i:nth-last-child(-n+4){opacity:.95;}
+.dictation-elapsed{flex:none;font-variant-numeric:tabular-nums;color:var(--muted);}
+#composer.dictation-finishing .dictation-status>span:not([hidden]){background:linear-gradient(90deg,var(--muted) 0%,var(--fg) 50%,var(--muted) 100%) 0 0/200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:dictation-shimmer 1.1s linear infinite;}
+@keyframes dictation-shimmer{to{background-position:-200% 0;}}
+.dictation-transcript.is-arriving{animation:dictation-arrive 240ms cubic-bezier(.22,1,.36,1) both;}
+@keyframes dictation-arrive{from{opacity:0;filter:blur(4px);}to{opacity:1;filter:none;}}
+#composer.dictation-recording.dictation-send{grid-template-columns:30px minmax(0,1fr) 29px 30px 30px;}
+#composer.dictation-recording.dictation-send #send{grid-column:5;grid-row:4;}
+@media(prefers-reduced-motion:reduce){.dictation-wave i{transition:none;}#composer.dictation-finishing .dictation-status>span{animation:none;color:var(--muted);background:none;}}
+[data-motion=off] .dictation-wave i{transition:none;}
 
 .dictation-settings{margin-top:26px;}
 
@@ -5684,6 +5698,7 @@ html[data-mobile] #composer .dictation-button:hover {transform:none;}
 html[data-mobile] #composer .dictation-button:active {opacity:.8;}
 
 html[data-mobile] #composer.is-dictating.ios-dictation-content {grid-template-columns:44px minmax(0,1fr) 44px 44px 44px;}
+html[data-mobile] #composer.dictation-recording.dictation-send {grid-template-columns:44px minmax(0,1fr) 44px 44px 44px;}
 html[data-mobile] #composer .dictation-status {font-size:calc(13px * var(--text-scale,1));}
 html[data-mobile] #composer .dictation-cancel {
   position:relative;isolation:isolate;appearance:none;-webkit-appearance:none;
@@ -5697,7 +5712,8 @@ html[data-mobile] #composer .dictation-cancel > svg {width:20px;height:20px;poin
 
 html[data-mobile] #composer .dictation-status {display:flex;align-items:center;gap:.35em;}
 html[data-mobile] #composer .dictation-status > :first-child {min-width:0;overflow:hidden;text-overflow:ellipsis;}
-html[data-mobile] #composer .dictation-status > [aria-hidden] {flex:none;}
+html[data-mobile] #composer .dictation-status > .dictation-elapsed {flex:none;}
+html[data-mobile] #composer .dictation-status > .dictation-wave {flex:1 1 auto;min-width:0;}
 html[data-mobile] #notice .notice-action {min-height:44px;}
 
 /* Approved borderless connector receipt: real data and existing actions inline. */
