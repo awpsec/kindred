@@ -6586,6 +6586,11 @@ html[data-motion=off] .composer-file-remove{transition:none;}
 
 .bot-provider-picker {display:block;min-width:0}
 .provider-picker-trigger {display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-width:0;text-align:start}
+/* Reads as a field, like the Model and Thinking level selects beside it. */
+label .provider-picker-trigger {margin-top:6px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font-size:calc(14px * var(--text-scale, 1));box-sizing:border-box;min-height:40px}
+label .provider-picker-trigger:hover:not(:disabled) {background:var(--bg);border-color:var(--muted)}
+label .provider-picker-trigger[aria-expanded=true] {border-color:var(--muted)}
+label .provider-picker-trigger svg {transform:rotate(90deg);color:var(--muted);flex:none}
 .provider-picker-trigger span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .provider-picker-menu:popover-open {position:fixed;inset:auto;margin:0;display:flex;align-items:flex-start;max-width:calc(100vw - 16px);max-height:min(320px,45dvh);padding:4px;overflow:auto;border:1px solid var(--line);border-radius:12px;color:var(--fg);background:var(--surface);box-shadow:0 8px 32px #0003}
 .provider-picker-list {min-width:0;width:170px;max-width:42vw}

@@ -2279,9 +2279,15 @@ function modelControls(initialProvider, initialModel, initialEffort, configuring
     } catch (e) {
       if (ticket !== generation) return;
       model.disabled = false;
+      // Never leave a finished, failed load reading "Loading models…".
+      if (!wantedModel)
+        model.replaceChildren(
+          new Option(provider === "codex" ? "Provider default" : "Models unavailable", ""),
+        );
       help.textContent =
         e.message +
-        " Your saved selection is unchanged. Refresh models to try again.";
+        (wantedModel ? " Your saved selection is unchanged." : "") +
+        " Refresh models to try again.";
       help.hidden = false;
       // A saved configuration may still be edited offline; new configurations need a catalog.
       model.setCustomValidity(
@@ -3664,7 +3670,7 @@ function editSkill(skill = null) {
         ...(argumentIndex&&Number(argumentIndex.value)!==skill.import.argument_index?{argument_index:Number(argumentIndex.value)}:{}),
         ...(skill?.import&&parameters.input.value===originalParameters?{}:{parameters:parameters.input.value.trim().split(/\s+/).filter(Boolean).map(value=>{
           const match=value.match(/^(\[)?([a-z][a-z0-9_-]*)(\.\.\.)?(\])?$/);
-          if(!match||!!match[1]!==!!match[4])throw Error('Use parameter names such as domain, [notes], or message...');
+          if(!match||!!match[1]!==!!match[4])throw Error('Use parameter names such as domain, [notes], or message…');
           const old=skill?.parameters?.find(p=>p.name===match[2]);
           return {name:match[2],description:old?.description||'',required:!match[1],rest:!!match[3]};
         })}),

@@ -85,7 +85,7 @@ export async function mountDockerNetwork(host,{api,dialog,onPair,reload=()=>loca
       }
       guide.append(el('p','An existing reverse proxy or Tailscale share can still expose a local listener. Changing the client address does not disable those services.','muted'),button('Use local address',()=>{if(localPort&&(!localPort.value||!localPort.reportValidity()))return;useAddress('http://127.0.0.1:'+(localPort?Number(localPort.value):9444),true);}));
     }else if(mode==='tailnet'){
-      guide.append(el('p','Sign into Tailscale on the server and each device that will use Kindred. Run the following on the server host.'));
+      guide.append(el('p','Sign in to Tailscale on the server and each device that will use Kindred. Run the following on the server host.'));
       const backendPort=label('Local host port',input('number','9444'),guide);backendPort.min='1';backendPort.max='65535';backendPort.step='1';backendPort.disabled=data.mode==='host';
       guide.append(el('p',data.mode==='host'?'The host listener uses port 9444.':'Use the host port from your Compose ports mapping, normally 9444. Keep KINDRED_BIND=127.0.0.1 and recreate the server if you change that binding.','muted'));
       command('tailscale serve status');
