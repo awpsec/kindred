@@ -10,6 +10,7 @@ final class NativeComposer: UIView, UITextViewDelegate {
             let id: String, kind: String, text: String, symbol: String
             let frame: CGRect, font: CGFloat
             let enabled: Bool, primary: Bool
+            var dimmed = false
             let background: UIColor?, foreground: UIColor?
             let image: Data?
             let title: String?, detail: String, badge: String
@@ -54,7 +55,7 @@ final class NativeComposer: UIView, UITextViewDelegate {
                       let r=rect(row["rect"]),let size=row["font"] as? Double,size.isFinite,(8...64).contains(size) else { return nil }
                 let title=row["title"] as? String,detail=row["detail"] as? String ?? "",badge=row["badge"] as? String ?? ""
                 guard (title?.count ?? 0)<=128,detail.count<=2000,badge.count<=128 else { return nil }
-                items.append(Item(id:id,kind:kind,text:text,symbol:symbol,frame:r,font:size,enabled:row["enabled"] as? Bool != false,primary:row["primary"] as? Bool == true,background:color(row["background"]),foreground:color(row["foreground"]),image:(row["image"] as? String).flatMap { $0.count<=180000 ? Data(base64Encoded:$0) : nil },title:title,detail:detail,badge:badge,selected:row["selected"] as? Bool == true))
+                items.append(Item(id:id,kind:kind,text:text,symbol:symbol,frame:r,font:size,enabled:row["enabled"] as? Bool != false,primary:row["primary"] as? Bool == true,background:color(row["background"]),foreground:color(row["foreground"]),image:(row["image"] as? String).flatMap { $0.count<=180000 ? Data(base64Encoded:$0) : nil },title:title,detail:detail,badge:badge,selected:row["selected"] as? Bool == true));items[items.count-1].dimmed=row["dimmed"] as? Bool == true
             }
             guard Set(items.map(\.id)).count==items.count else { return nil }
             if let range=value["selection"] as? [Int] {
@@ -292,7 +293,7 @@ final class NativeComposer: UIView, UITextViewDelegate {
                 button.configuration=config;button.titleLabel?.numberOfLines=item.kind=="suggestion" ? 3 : 1;contentKeys[item.id]=key
                 }
                 button.contentHorizontalAlignment=item.kind=="suggestion" ? .leading : .center
-                button.isEnabled=item.enabled;button.accessibilityLabel=item.text
+                button.isEnabled=item.enabled;button.alpha=item.dimmed ? 0.42 : 1;button.accessibilityLabel=item.text
                 button.accessibilityIdentifier="kindred-native-composer-"+item.id
             } else if let image=node as? UIImageView { image.image=item.image.flatMap(UIImage.init(data:))
             } else if let label=node as? UILabel { label.text=item.text;label.font = .systemFont(ofSize:item.font) }

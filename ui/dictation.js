@@ -1,5 +1,5 @@
 // Device-local preferences. Recording begins only after an explicit microphone click.
-export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,hasFiles,filesReady=()=>true,notice,icon,openrouterConfigured=()=>false,accountId=()=> 'legacy'}) {
+export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,hasFiles,filesReady=()=>true,notice,icon,openrouterConfigured=()=>false,accountId=()=> 'legacy',openSettings=()=>{}}) {
   const nativeAvailable=()=>window.__KINDRED_NATIVE_DICTATION===true&&window.__KINDRED_DESKTOP?.platform==='macos';
   const iosCapability=()=>window.__KINDRED_IOS_DICTATION;
   const iosAvailable=()=>iosCapability()?.supported===true&&iosCapability()?.protocolVersion===1&&iosCapability()?.engine==='apple-on-device'&&iosCapability()?.onDeviceOnly===true&&typeof iosCapability()?.documentID==='string'&&iosCapability().documentID.length>0&&iosCapability().documentID.length<=128&&!!window.webkit?.messageHandlers?.kindredDictation;
@@ -146,17 +146,19 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
     if(iosOperation&&iosOperation.chat!==chatId())endIOS('cancel',true);
     if(usesIOS()&&iosChat!==chatId()){iosChat=chatId();iosMessage('context');}
     const calling=composer.classList.contains('is-voice-calling'),active=phase!=='idle',text=!!editor.value?.trim()||hasFiles(),enabled=!calling&&isEnabled()&&(usesCloud()?openrouterConfigured()&&!!cloud.model:preferences.model!=='ios'||iosAvailable()&&iosCapability().onDeviceAvailable===true),primary=enabled&&!(iosOperation?iosOperation.content:text);
-    const attachmentsReady=filesReady(),renderKey=JSON.stringify([calling,enabled,text,phase,!!iosOperation?.content,startedWithContent,attachmentsReady]);
+    // Until dictation is set up, an empty composer shows a dimmed mic that opens its settings.
+    const setup=!enabled&&!calling&&!active&&!text;
+    const attachmentsReady=filesReady(),renderKey=JSON.stringify([calling,enabled,setup,text,phase,!!iosOperation?.content,startedWithContent,attachmentsReady]);
     if(renderKey===renderedComposerState){if(settings?.isConnected)renderSettingsStatus();return;}
     renderedComposerState=renderKey;
-    composer.classList.toggle('dictation-enabled',enabled);composer.classList.toggle('ios-dictation-content',!!iosOperation?.content);composer.classList.toggle('dictation-empty',primary);composer.classList.toggle('is-dictating',active);
+    composer.classList.toggle('dictation-enabled',enabled||setup);composer.classList.toggle('ios-dictation-content',!!iosOperation?.content);composer.classList.toggle('dictation-empty',primary);composer.classList.toggle('is-dictating',active);
     const recording=phase==='recording';
     // Send stays in place while listening only when it was already showing, so
     // Stop always occupies the microphone's cell.
     const sendWhileListening=recording&&(iosOperation?iosOperation.content:startedWithContent);
-    mic.hidden=!enabled;send.hidden=recording?!sendWhileListening:iosOperation?!iosOperation.content:primary||active;composer.classList.toggle('dictation-recording',recording);composer.classList.toggle('dictation-send',sendWhileListening);composer.classList.toggle('dictation-finishing',phase==='finishing');mic.classList.toggle('is-primary',primary);mic.classList.toggle('is-recording',phase==='recording'||!!iosOperation&&phase==='finishing');
+    mic.hidden=!enabled&&!setup;mic.classList.toggle('is-setup',setup);send.hidden=recording?!sendWhileListening:iosOperation?!iosOperation.content:primary||active;composer.classList.toggle('dictation-recording',recording);composer.classList.toggle('dictation-send',sendWhileListening);composer.classList.toggle('dictation-finishing',phase==='finishing');mic.classList.toggle('is-primary',primary);mic.classList.toggle('is-recording',phase==='recording'||!!iosOperation&&phase==='finishing');
     mic.disabled=calling||phase==='starting'||phase==='finishing';send.disabled=(active&&!sendWhileListening)||!attachmentsReady||send.dataset.pending==='true';send.setAttribute('aria-disabled',String(send.disabled));
-    const label=phase==='recording'?'Stop dictating':usesIOS()&&iosCapability().onDeviceAvailable!==true?'On-device dictation unavailable':'Dictate';mic.title=label;mic.setAttribute('aria-label',label);mic.setAttribute('aria-pressed',String(phase==='recording'));
+    const label=setup?'Set up dictation':phase==='recording'?'Stop dictating':usesIOS()&&iosCapability().onDeviceAvailable!==true?'On-device dictation unavailable':'Dictate';mic.title=label;mic.setAttribute('aria-label',label);mic.setAttribute('aria-pressed',String(phase==='recording'));
     // Listening shows a check (finish and keep the words); transcribing shows progress.
     const glyph=phase==='recording'||!!iosOperation&&phase==='finishing'?'done':phase==='finishing'?'working':'mic';
     mic.classList.toggle('is-transcribing',glyph==='working');
@@ -402,7 +404,7 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
     if(usesIOS()&&phase==='idle'){const selection=getSelection();iosCaret={focused:document.activeElement===editor||(window.__KINDRED_MOBILE_PLATFORM==='ios'&&window.__KINDRED_NATIVE_COMPOSER_FOCUSED===true),range:selection?.rangeCount?selection.getRangeAt(0).cloneRange():null};}
     if(usesNative()||usesIOS())event.preventDefault();
   });
-  mic.onclick=()=>void (phase==='recording'?stop():start()).catch(fail);cancelButton.onclick=()=>{sendAfterFinish=false;void cancel();};
+  mic.onclick=()=>{if(mic.classList.contains('is-setup')){openSettings();return;}void (phase==='recording'?stop():start()).catch(fail);};cancelButton.onclick=()=>{sendAfterFinish=false;void cancel();};
   editor.addEventListener('input',()=>{
     if(iosOperation&&!writingTranscript&&(!session?.span?.isConnected||session.span.textContent!==shownText()))endIOS('cancel',false,false);
     render();

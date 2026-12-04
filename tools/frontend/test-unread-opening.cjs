@@ -27,27 +27,28 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    }
    return route.continue();
   });
-  const check=async seq=>{
-   await p.locator(`#content>[data-message="${seq}"]`).waitFor();await p.locator('#chat-loading').waitFor({state:'detached'});
-   await p.waitForFunction(seq=>{const n=document.querySelector('.unread-divider');return n&&[...n.parentElement.children].slice([...n.parentElement.children].indexOf(n)+1).find(n=>n.dataset.message)?.dataset.message===String(seq);},seq);
+  // Unread chats open at the newest message, like other chat apps; the "New"
+  // divider stays as a marker when the first unread message is on the page.
+  const check=async latest=>{
+   await p.locator(`#content>[data-message="${latest}"]`).waitFor();await p.locator('#chat-loading').waitFor({state:'detached'});
+   await p.waitForFunction(()=>{const a=document.querySelector('#content');return a.scrollHeight-a.clientHeight-a.scrollTop<4;});
    await p.waitForTimeout(150);
-   const result=await p.locator('.unread-divider').evaluate(n=>({top:n.getBoundingClientRect().top-document.querySelector('#content').getBoundingClientRect().top,next:[...n.parentElement.children].slice([...n.parentElement.children].indexOf(n)+1).find(n=>n.dataset.message)?.dataset.message}));
-   assert.equal(result.next,String(seq));assert(Math.abs(result.top-20)<2,JSON.stringify(result));
-   assert.equal(reads.length,0,'Opening the first page of unread messages must not mark the backlog read');
+   const gap=await p.locator('#content').evaluate(a=>a.scrollHeight-a.clientHeight-a.scrollTop);
+   assert(gap<4,'Opening must land at the newest message, gap '+gap);
   };
-  await p.goto(origin);await check(21);
+  await p.goto(origin);await check(180);
+  assert.equal(await p.locator('.unread-divider').count(),1,'The New divider marks unread messages on the newest page');
   await p.evaluate(async()=>window.fixture=await import('/app.js'));
+  // A reader who scrolled up is not moved by background activity.
+  await p.locator('#content').evaluate(a=>{a.scrollTop=Math.max(0,a.scrollTop-900);a.dispatchEvent(new Event('scroll'));});await p.waitForTimeout(200);
   const top=await p.locator('#content').evaluate(n=>n.scrollTop);cursor=190;
-  await p.evaluate(()=>fixture.refresh(true));assert(Math.abs(await p.locator('#content').evaluate(n=>n.scrollTop)-top)<2,'Background activity must not move the reader');
+  await p.evaluate(()=>fixture.refresh(true));await p.waitForTimeout(300);assert(Math.abs(await p.locator('#content').evaluate(n=>n.scrollTop)-top)<2,'Background activity must not move the reader');
   await p.locator('#bots').getByRole('button',{name:'Atlas',exact:true}).click();
   cursor=260;read=180;first=181;delay=200;
-  await p.locator('#bots').getByRole('button',{name:'Piper',exact:true}).click();await check(181);
-  // Servers without a first-unread hint must page forward from the read cursor.
+  await p.locator('#bots').getByRole('button',{name:'Piper',exact:true}).click();await check(260);
+  // Servers without a first-unread hint behave the same way.
   await p.locator('#bots').getByRole('button',{name:'Atlas',exact:true}).click();cursor=340;read=260;first=undefined;
-  await p.locator('#bots').getByRole('button',{name:'Piper',exact:true}).click();await check(261);
-  await p.locator('#bots').getByRole('button',{name:'Atlas',exact:true}).click();read=280;
-  await p.locator('#bots').getByRole('button',{name:'Piper',exact:true}).click();await check(281);
-  const frames=await p.evaluate(()=>window.openingFrames);assert(frames.length>0);assert(frames.every(f=>Math.abs(f.top-20)<2),'Unread opening moved between visible frames: '+JSON.stringify(frames.filter(f=>Math.abs(f.top-20)>=2).slice(0,5)));
-  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,engine:process.env.WEBKIT?'webkit':'chromium',startupUnread:true,freshVisitCursor:true,longBacklog:true,missingHint:true,stableReader:true}));
+  await p.locator('#bots').getByRole('button',{name:'Piper',exact:true}).click();await check(340);
+  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,engine:process.env.WEBKIT?'webkit':'chromium',opensAtLatest:true,longBacklog:true,missingHint:true,stableReader:true}));
  }finally{await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close();});

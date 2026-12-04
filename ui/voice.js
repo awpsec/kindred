@@ -245,8 +245,10 @@ export function createVoiceUI({api,composer,editor,send,bot,chatId,icon,avatar,n
   function render(){
     const active=!!operation,ready=!!config?.configured&&config.enabled&&!!bot()&&chatId()?.startsWith('dm-')&&!composer.matches('.has-files,.is-replying,.is-answering,.is-request-activating,.is-dictating');
     const changed=composer.classList.contains('is-voice-calling')!==active;
-    composer.classList.toggle('is-voice-calling',active);composer.classList.toggle('voice-ready',ready&&!active&&!editor.value?.trim());
-    startButton.hidden=!ready||active||!!editor.value?.trim();if(active&&operation.phase!=='ending')showTray();else hideTray();
+    const setup=!!config&&!ready&&!active&&!!bot()&&!!chatId()?.startsWith('dm-')&&!(config.configured&&config.enabled)&&!composer.matches('.has-files,.is-replying,.is-answering,.is-request-activating,.is-dictating');
+    composer.classList.toggle('is-voice-calling',active);composer.classList.toggle('voice-ready',(ready||setup)&&!active&&!editor.value?.trim());
+    // Until calls are set up, an empty one-to-one chat shows a dimmed call button that opens voice settings.
+    startButton.hidden=!(ready||setup)||active||!!editor.value?.trim();startButton.classList.toggle('is-setup',setup);{const l=setup?'Set up voice calls':'Start voice call';if(startButton.title!==l){startButton.title=l;startButton.setAttribute('aria-label',l);}}if(active&&operation.phase!=='ending')showTray();else hideTray();
     if(active){status.textContent=operation.phase==='connecting'?'Connecting…':operation.phase==='ending'?'Ending call…':operation.muted?'Microphone muted':operation.captureProblem||(matchMedia('(max-width: 600px)').matches?(Date.now()<operation.speakingUntil?'Speaking…':'Listening…'):operation.bot.name+(Date.now()<operation.speakingUntil?' is speaking':' is listening'));time.textContent=stamp(operation.started?Math.max(0,Math.floor(((operation.endedAt||Date.now())-operation.started)/1000)):0);mute.disabled=operation.phase!=='active';if(mute.dataset.muted!==String(operation.muted)){mute.dataset.muted=String(operation.muted);mute.replaceChildren(icon(operation.muted?'mic-off':'mic',18));}mute.title=operation.muted?'Unmute microphone':'Mute microphone';mute.setAttribute('aria-pressed',String(operation.muted));mute.setAttribute('aria-label',operation.muted?'Unmute microphone':'Mute microphone');tray.dataset.speaking=String(Date.now()<operation.speakingUntil);}
     const showingStatus=String(active&&(operation.phase==='connecting'||!!operation.captureProblem));if(tray.dataset.status!==showingStatus)tray.dataset.status=showingStatus;
     if(active)portrait.title=operation.bot.name+' · '+time.textContent;
@@ -346,7 +348,7 @@ export function createVoiceUI({api,composer,editor,send,bot,chatId,icon,avatar,n
     await ready;
   }
   async function start(){
-    if(operation)return;if(!config?.enabled||!config.configured){openSettings('general');return;}
+    if(operation)return;if(!config?.enabled||!config.configured){openSettings('voice');return;}
     const selected=bot(),chat=chatId();if(!selected||!chat?.startsWith('dm-'))return;
     stopPreview();cancelDictation();editor.blur();
     const op=operation={phase:'connecting',bot:selected,chat,muted:false,started:0,speakingUntil:0,outputLevels:[],visualInput:0,visualOutput:0,playing:new Set(),generation:revision,native:!!native()};

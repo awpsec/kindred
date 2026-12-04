@@ -6629,3 +6629,6 @@ details.account-connectors>summary::before {top:calc(50% - 7px)}
   .provider-picker-list + .provider-picker-list:not([hidden]) {border:0;padding:0}
   .subscription-meters {flex-wrap:wrap;gap:5px 10px}
 }
+/* Not set up yet: the mic and call buttons stay in place, dimmed, and open their settings. */
+#composer .dictation-button.is-setup,#composer .voice-start.is-setup{opacity:.42;background:transparent;color:var(--muted);}
+#composer .dictation-button.is-setup:hover,#composer .voice-start.is-setup:hover,#composer .dictation-button.is-setup:focus-visible,#composer .voice-start.is-setup:focus-visible{opacity:.75;}

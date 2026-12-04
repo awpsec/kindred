@@ -2408,6 +2408,13 @@ function settingsWait(promise, message, milliseconds=5000){
 }
 let closePermissionPage=null,settingsRevision=0,settingsRequest=null,settingsMotion=null,connectionView={};
 function openSlackMonitoring(botId='') { return openSettings('connections',{botId,showSlack:true}); }
+// Opens General settings at one section, expanded, for the composer's dimmed set-up buttons.
+async function openSettingsSection(selector){
+  await openSettings('general');
+  const section=document.querySelector('#settings-dialog '+selector);if(!section)return;
+  const details=section.matches('details')?section:section.querySelector('details');if(details)details.open=true;
+  section.scrollIntoView({block:'start',behavior:motionAllowed()?'smooth':'instant'});
+}
 async function openSettings(page = "general", options={}) {
   if((page==='routines'||page==='monitors')&&state.settings==='routines'&&$('settings-dialog').open)return settingsRoutines();
   settingsMotion?.cancel();settingsMotion=null;
@@ -6389,7 +6396,7 @@ async function showCachedConversation(){
   showConversationOpening(id);
 }
 function cachedConversationReady(entry,boundary=unreadBoundaries.get(entry?.id)){
-  return entry?.ready&&(!entry.hasBefore||entry.messages.length>=CHAT_PAGE_SIZE)&&(!boundary?.first||entry.messages.some(m=>m.seq===boundary.first));
+  return entry?.ready&&(!entry.hasBefore||entry.messages.length>=CHAT_PAGE_SIZE)&&(!boundary||!entry.hasAfter);
 }
 function showConversationOpening(id){
   if(currentConversationId()!==id||chatOpening?.id===id)return;
@@ -6446,7 +6453,8 @@ async function syncChatHistory(entry,signal){
     else query.limit=CHAT_WINDOW_SIZE;
   }
   const boundary=unreadBoundaries.get(entry.id),opening=boundary&&!boundary.fetched;
-  if(opening){delete query.before;query.after=boundary.first||boundary.after;query.inclusive=!!boundary.first;query.limit=CHAT_PAGE_SIZE;}
+  // Unread chats open on the newest page; the "New" divider marks where unread starts if it is on it.
+  if(opening){delete query.before;delete query.after;delete query.inclusive;query.limit=CHAT_PAGE_SIZE;entry.wantLatest=true;if(currentConversationId()===entry.id){chatScroll.follow=true;chatScroll.anchor=null;}}
   entry.pending=(async()=>{
     const data=await messagePage(entry,query,signal);
     if(opening)boundary.fetched=true;
@@ -9637,12 +9645,9 @@ function endChatRender(){
   const id=currentConversationId(),entry=chatHistory.get(id);
   if(state.renderedChatId===id){if(entry)entry.ready=true;if(chatOpening?.id===id)chatOpening.ready=true;}
   const boundary=unreadBoundaries.get(currentConversationId()),divider=$('content').querySelector('.unread-divider');
-  if(boundary&&!boundary.positioned&&divider){
-    boundary.positioned=true;chatScroll.follow=false;
-    let target=divider.nextElementSibling;while(target&&!target.dataset.message&&!target.dataset.run)target=target.nextElementSibling;
-    chatScroll.anchor=target?{key:target.dataset.message,run:target.dataset.run,offset:target.getBoundingClientRect().top-divider.getBoundingClientRect().top+20}:null;
-    chatScroll.top=Math.max(0,divider.offsetTop-$('content').offsetTop-20);
-  }
+  // Chats open at the latest message, like other chat apps. The "New" divider
+  // stays as a marker for scrolling back; it no longer pulls the view up to it.
+  if(boundary&&!boundary.positioned&&divider)boundary.positioned=true;
   scheduleReadReceipt();
   chatResize.observe($('content'));
   for(const child of $('content').children)chatResize.observe(child);
@@ -10785,8 +10790,8 @@ initDesktopChrome();
 initPaneResizing();
 
 new MutationObserver(()=>{if(questionComposerMode()||$('composer').dataset.attachmentsBlocked==='true')syncQuestionComposer();}).observe($('send'),{attributes:true,attributeFilter:['disabled']});
-dictationUI=createDictationUI({editor:$("prompt"),send:$("send"),composer:$("composer"),api,nativeInvoke,chatId:composerChatId,hasFiles:()=>!!pendingFiles.get(composerChatId())?.length,filesReady:()=>!!questionComposerMode()||pendingAttachmentsReady(),notice,icon,openrouterConfigured:()=>state.connections?.openrouter_configured===true,accountId:()=>{try{return JSON.parse(sessionStorage.getItem('kindred-signin-identity')||'{}').profileId||window.__KINDRED_INITIAL_PROFILE||'legacy';}catch{return 'legacy';}}});
-voiceUI=createVoiceUI({api,composer:$("composer"),editor:$("prompt"),send:$("send"),bot:()=>state.bot,chatId:composerChatId,icon,avatar:b=>character(b.profile,36),notice,openSettings,cancelDictation:()=>dictationUI.cancel(),microphone:()=>dictationUI.microphone(),onEnded:()=>void refresh(true)});
+dictationUI=createDictationUI({openSettings:()=>void openSettingsSection('.dictation-settings'),editor:$("prompt"),send:$("send"),composer:$("composer"),api,nativeInvoke,chatId:composerChatId,hasFiles:()=>!!pendingFiles.get(composerChatId())?.length,filesReady:()=>!!questionComposerMode()||pendingAttachmentsReady(),notice,icon,openrouterConfigured:()=>state.connections?.openrouter_configured===true,accountId:()=>{try{return JSON.parse(sessionStorage.getItem('kindred-signin-identity')||'{}').profileId||window.__KINDRED_INITIAL_PROFILE||'legacy';}catch{return 'legacy';}}});
+voiceUI=createVoiceUI({api,composer:$("composer"),editor:$("prompt"),send:$("send"),bot:()=>state.bot,chatId:composerChatId,icon,avatar:b=>character(b.profile,36),notice,openSettings:page=>page==='voice'?openSettingsSection('.voice-settings'):openSettings(page),cancelDictation:()=>dictationUI.cancel(),microphone:()=>dictationUI.microphone(),onEnded:()=>void refresh(true)});
 $("composer").addEventListener("kindred-voice-layout",()=>updateComposerLayout());
 
 function workflowOptions(chatId,panel){return {

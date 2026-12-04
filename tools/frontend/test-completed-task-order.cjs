@@ -94,7 +94,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await page.waitForTimeout(150);await page.locator('#content').evaluate(n=>n.scrollTop=40);await page.waitForTimeout(100);
   const reading=await page.locator('#content').evaluate(n=>({top:n.scrollTop,gap:n.scrollHeight-n.scrollTop-n.clientHeight}));assert(reading.top>0&&reading.gap>80,'Reading fixture must have scrollable history away from bottom '+JSON.stringify(reading));
   const beforeState=await page.evaluate(()=>({top:document.querySelector('#content').scrollTop,rows:[...document.querySelector('#content').children].map(n=>({id:n.dataset.message,y:n.getBoundingClientRect().y,h:n.getBoundingClientRect().height}))}));
-  const anchor=page.locator('#content > [data-message="'+(placement==='spanning'?'2':'3')+'"]'),before=await anchor.boundingBox();assert(before.height>0);
+  // Anchor on the first row actually in view; grouping decides which rows are top-level.
+  const anchorId=await page.locator('#content').evaluate(area=>{const top=area.getBoundingClientRect().top;return [...area.children].find(n=>n.dataset.message&&n.getBoundingClientRect().bottom>top+4&&n.getBoundingClientRect().height>0)?.dataset.message;});assert(anchorId,'A visible reading anchor exists');
+  const anchor=page.locator('#content > [data-message="'+anchorId+'"]'),before=await anchor.boundingBox();assert(before.height>0);
   messages.push({seq:10,sender:'user',kind:'message',text:'Later synthetic user reply.',created:now-200},{seq:11,sender:'piper',kind:'message',text:'Later synthetic bot reply.',created:now-190});
   await page.locator('#content > [data-message="11"]').waitFor();await groupedCheck('arrivals');
   const afterState=await page.evaluate(()=>({top:document.querySelector('#content').scrollTop,rows:[...document.querySelector('#content').children].map(n=>({id:n.dataset.message,y:n.getBoundingClientRect().y,h:n.getBoundingClientRect().height}))}));fs.writeFileSync(path.join(out,engine+'-'+label+'-reading.json'),JSON.stringify({beforeState,afterState},null,2));

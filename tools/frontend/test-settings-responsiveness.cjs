@@ -24,7 +24,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{enumerateDevices:()=>{window.enumerations++;return window.deviceHang?new Promise(()=>{}):Promise.resolve([{kind:'audioinput',deviceId:'usb',label:'USB microphone'}]);},getUserMedia:async()=>({getTracks:()=>[]})}});
   },token);
   await p.goto(origin);await p.locator('#app').waitFor({state:'visible',timeout:15000});
-  await p.locator('#settings-button').click();
+  await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();
   const name=p.locator('.general-settings-form').getByLabel('Name',{exact:true});await name.waitFor({timeout:1500});await p.waitForFunction(()=>!document.querySelector('.general-settings-form input[required]').disabled);
   await name.fill('Still responsive');await name.blur();await p.waitForFunction(()=>document.querySelector('.preference-status')?.textContent==='Saved');
   assert.equal(await p.evaluate(()=>window.enumerations),0,'Opening Settings must not enumerate devices');await p.getByRole('button',{name:'Refresh microphones',exact:true}).click();await p.getByText('Microphones did not respond. Your saved selection is unchanged.',{exact:true}).waitFor();await p.getByRole('button',{name:'Retry device settings',exact:true}).waitFor();await p.getByRole('button',{name:'Retry dictation status',exact:true}).waitFor();
