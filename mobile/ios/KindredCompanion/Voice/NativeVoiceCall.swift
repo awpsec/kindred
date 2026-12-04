@@ -203,6 +203,10 @@ final class NativeVoiceCall: NSObject {
                         if !self.ending, let text = value["data"] as? String, let bytes = Data(base64Encoded: text), bytes.count <= 96000 {
                             try self.audio?.play(bytes)
                         }
+                    case "ending":
+                        // The server hung up after a spoken goodbye. Stop the mic, cue and
+                        // Live Activity now instead of waiting for finalization to drain.
+                        self.end(id: id)
                     case "options_applied", "options_error":
                         // Voice preferences never interrupt capture or playback.
                         var forwarded = value; forwarded["id"] = id

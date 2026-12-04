@@ -293,7 +293,7 @@ export function createVoiceUI({api,composer,editor,send,bot,chatId,icon,avatar,n
     else if(value.type==='speaking'&&op.native){op.speakingUntil=Date.now()+150;}
     else if(value.type==='mute'){op.muted=value.muted===true;if(op.muted){op.visualInput=0;paintWave(op);tray.dataset.hearing='false';}render();}
     else if(value.type==='options_error'){const error=callOptions?.querySelector('.voice-options-error')||settings?.querySelector('.voice-settings-error');if(error?.isConnected)error.textContent=value.message;else notice(value.message,true);}
-    else if(value.type==='ending'){op.phase='ending';op.endedAt=op.endedAt||Date.now();render();}
+    else if(value.type==='ending'){if(op.phase==='ending')render();else void endCall(op.error);}// The server hung up (a spoken goodbye): stop the mic and play the end cue now, not when finalization drains.
     else if(value.type==='ended')complete(op,value.saved===false?'Your call ended, but its transcript is still waiting to be saved.':op.error);
     else if(value.type==='error'){op.error=value.message||'The voice connection ended.';if(value.terminal===true)complete(op,op.error);}
   }
