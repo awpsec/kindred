@@ -304,6 +304,15 @@ const clock = (t) =>
     hour: "numeric",
     minute: "2-digit",
   });
+// Sidebar and preview stamps: today's time, then Yesterday, weekday, date.
+const listTime = (t) => {
+  const zone=botTimezone(),day=d=>d.toLocaleDateString('en-CA',{timeZone:zone}),then=new Date(t*1000),now=new Date();
+  const days=Math.round((Date.parse(day(now))-Date.parse(day(then)))/86400000);
+  if(days<=0)return clock(t);
+  if(days===1)return 'Yesterday';
+  if(days<7)return then.toLocaleDateString([],{timeZone:zone,weekday:'short'});
+  return then.toLocaleDateString([],{timeZone:zone,month:'short',day:'numeric',...(day(then).slice(0,4)!==day(now).slice(0,4)?{year:'numeric'}:{})});
+};
 const providerName = (b) =>
   (state.providerAccounts || []).find(p=>p.id===b?.provider)?.name || ({codex:"Codex",openrouter:"OpenRouter","claude-code":"Claude Code","kimi-code":"Kimi Code"}[b?.provider]) || "Custom provider";
 // Historical configuration changes are ordinary chat events, not a toast or a card.
@@ -1028,7 +1037,7 @@ function attachPinPreview(tile, name, latest, fallback) {
     tile.setAttribute("aria-describedby", preview.id);
     const head = node("div", "pin-preview-heading");
     head.append(node("strong", "", name));
-    if (latest?.created) head.append(node("span", "muted", clock(latest.created)));
+    if (latest?.created) head.append(node("span", "muted", listTime(latest.created)));
     const sender = latest?.sender === "user" ? "You" : state.bots.find(b => b.id === latest?.sender)?.name;
     preview.append(head, node("p", "", (sender ? sender + ": " : "") + plain(latest?.text || fallback || "Say hello.")));
     document.body.append(preview);
@@ -1270,7 +1279,7 @@ function renderSidebar() {
     title.append(node("strong", "", b.name));
     if (profile(b).label)
       title.append(node("span", "bot-label", profile(b).label));
-    if (lastMessage || latest) title.append(node("span", "bot-time", clock(lastMessage?.created || latest.created)));
+    if (lastMessage || latest) title.append(node("span", "bot-time", listTime(lastMessage?.created || latest.created)));
     const previewLine=node('div','bot-preview');previewLine.dataset.sidebarActivity=b.id;previewLine.dataset.idlePreview=preview;
     updateSidebarActivity(previewLine);info.append(title,previewLine);
     row.append(info);
@@ -1439,7 +1448,7 @@ function renderVersions(){
   const installed=client||(typeof ios==='string'?ios.match(/^iOS (\d+\.\d+\.\d+)/)?.[1]:null);
   $('version').textContent=(desktop?'Client ':'Browser UI ')+(desktop?(client||'Unknown'):UI_VERSION);
   $('server-version').textContent='Server '+(state.status.version||'Connecting…');
-  for(const n of document.querySelectorAll('[data-client-version]'))n.textContent=desktop?(client||'Unknown'):(ios||('Browser UI '+UI_VERSION));
+  for(const n of document.querySelectorAll('[data-client-version]'))n.textContent=desktop?(client||'Unknown'):(ios||UI_VERSION);
   for(const n of document.querySelectorAll('[data-server-version]'))n.textContent=state.status.version||'Connecting…';
   for(const n of document.querySelectorAll('[data-client-update-status]')){
     n.textContent=state.updateRelease?'Desktop app '+state.updateRelease.version+' is available.':desktop&&client&&newerVersion(state.status.version,client)?'The connected server is newer than this desktop app. Check for an app update.':'';

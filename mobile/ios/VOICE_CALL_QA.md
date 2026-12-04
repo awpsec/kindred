@@ -1,7 +1,7 @@
 # Experimental voice calls
 
 The approved call tray replaces the empty composer during a call. Settings →
-General contains a collapsed Voice (OpenAI API) section. Calls use the account's
+General contains a collapsed Voice calls → OpenAI API section. Calls use the account's
 OpenAI API key, independently of the selected bot's chat provider. The matching
 server branch is required. No credentials are embedded in the mobile app.
 

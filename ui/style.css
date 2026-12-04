@@ -5202,7 +5202,7 @@ html[data-motion=off] .pane-resizer::after{transition:none}
 /* Progress cadence: one quiet summary through frequent milestones. */
 .progress-choices{container:progress-options / inline-size;--progress-accent:#ffb15b;border:0;margin:18px 0 0;padding:0;min-width:0}
 .progress-choices>legend{font-size:13px;margin-bottom:12px;padding:0}
-.progress-choice-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;max-width:558px}
+.progress-choice-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .progress-choice{position:relative;display:block;width:100%;aspect-ratio:1;min-height:calc(116px * var(--text-scale,1));margin:0!important;border:1px solid var(--line);border-radius:12px;background:var(--bg);cursor:pointer;transition:border-color .16s ease,box-shadow .16s ease}
 
 .progress-choice:has(input:focus-visible){outline:2px solid var(--fg);outline-offset:3px}
@@ -6632,3 +6632,10 @@ details.account-connectors>summary::before {top:calc(50% - 7px)}
 /* Not set up yet: the mic and call buttons stay in place, dimmed, and open their settings. */
 #composer .dictation-button.is-setup,#composer .voice-start.is-setup{opacity:.42;background:transparent;color:var(--muted);}
 #composer .dictation-button.is-setup:hover,#composer .voice-start.is-setup:hover,#composer .dictation-button.is-setup:focus-visible,#composer .voice-start.is-setup:focus-visible{opacity:.75;}
+
+/* Settings consistency: one label weight, one caption-and-card pattern, one select size. */
+.settings-pane .switch-row.setting-row>span:first-child{font-weight:500}
+.voice-settings>.settings-pane{padding:0 16px}
+.settings-section.voice-settings details.voice-options>summary{padding:0;min-height:56px;font-size:calc(13px * var(--text-scale, 1))}
+.settings-section.voice-settings details.voice-options>summary>span:first-of-type{font-weight:500}
+@media(min-width:761px){.default-model-form>div:not(.setting-row) select,.default-model-form>div:not(.setting-row) input{font-size:calc(12px * var(--text-scale, 1))}}
