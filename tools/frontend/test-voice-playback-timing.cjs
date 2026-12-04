@@ -15,8 +15,8 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
  assert(oldGaps>.04,'fixture reproduces gaps in the previous scheduler');
  assert(newGaps<1e-10,'network jitter inside the cushion must not split contiguous audio');
  assert.equal(voicePlaybackStart(10,10.005,.04),10.005,'near-clock packet keeps exact continuity');
- assert.equal(voicePlaybackStart(10,9,.04),10.12,'a genuine underrun rebuilds the buffer once');
- assert.equal(voicePlaybackStart(0,undefined,.04),.12);
+ assert.equal(voicePlaybackStart(10,9,.04),10.08,'a genuine underrun rebuilds the buffer once');
+ assert.equal(voicePlaybackStart(0,undefined,.04),.08);
  for(const args of [[NaN,undefined,.04],[0,undefined,0],[0,undefined,2.1],[0,3,.04]])assert.throws(()=>voicePlaybackStart(...args));
  console.log(JSON.stringify({passed:true,packets:250,oldGapMilliseconds:Math.round(oldGaps*1000),newGapMilliseconds:Math.round(newGaps*1000),pitchUnchanged:true,underrunRecovery:true,boundedQueue:true}));
 })().catch(e=>{console.error(e);process.exitCode=1});

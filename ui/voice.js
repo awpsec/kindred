@@ -5,7 +5,7 @@
 // bounded 120 ms startup/recovery cushion without changing pitch or playback rate.
 export function voicePlaybackStart(now,next,duration){
   if(!Number.isFinite(now)||now<0||!Number.isFinite(duration)||duration<=0||duration>2)throw Error('Invalid audio');
-  const start=Number.isFinite(next)&&next>=now?next:now+.12;
+  const start=Number.isFinite(next)&&next>=now?next:now+.08;
   if(start+duration-now>3)throw Error('Audio playback fell behind');
   return start;
 }

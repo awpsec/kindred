@@ -4,7 +4,7 @@ import Foundation
 /// cushion for network jitter. Packet boundaries must not become audible gaps.
 struct VoicePlaybackTimeline {
     static let rate: Double = 24_000
-    static let leadFrames: Int64 = 2_880 // 120 ms; no pitch/rate adjustment.
+    static let leadFrames: Int64 = 1_920 // 80 ms; no pitch/rate adjustment.
     private(set) var nextFrame: Int64?
     private(set) var rebufferCount = 0
 
