@@ -14,9 +14,9 @@ const assert=require('node:assert/strict');
   const originalScale=await p.evaluate(()=>KindredReadingSize.get());
   await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();
   const chooser=p.getByRole('combobox',{name:'Interface font',exact:true});await chooser.waitFor();
-  assert.equal(await chooser.inputValue(),'inter');
+  assert.equal(await chooser.inputValue(),'geist');
   const other=await context.newPage();await other.goto(origin);await other.waitForFunction(()=>window.KindredInterfaceFont);
-  for(const [value,family] of [['dm-sans','DM Sans'],['manrope','Manrope'],['inter','Inter']]){
+  for(const [value,family] of [['dm-sans','DM Sans'],['manrope','Manrope'],['inter','Inter'],['geist','Geist']]){
    await chooser.selectOption(value);
    await other.waitForFunction(v=>KindredInterfaceFont.get()===v,value);
    const result=await p.evaluate(async family=>{
@@ -52,9 +52,9 @@ const assert=require('node:assert/strict');
   await p.evaluate(size=>KindredReadingSize.set(size),originalScale);await p.setViewportSize({width:1280,height:900});await p.reload();await p.waitForFunction(()=>window.KindredInterfaceFont);
   assert.equal(await p.evaluate(()=>KindredInterfaceFont.get()),'dm-sans');
   await p.evaluate(()=>KindredInterfaceFont.set('untrusted-font'));assert.equal(await p.evaluate(()=>KindredInterfaceFont.get()),'dm-sans');
-  await p.evaluate(()=>localStorage.setItem('kindred-interface-font','invalid'));await p.reload();await p.waitForFunction(()=>window.KindredInterfaceFont);assert.equal(await p.evaluate(()=>KindredInterfaceFont.get()),'inter');
+  await p.evaluate(()=>localStorage.setItem('kindred-interface-font','invalid'));await p.reload();await p.waitForFunction(()=>window.KindredInterfaceFont);assert.equal(await p.evaluate(()=>KindredInterfaceFont.get()),'geist');
   await p.evaluate(()=>KindredInterfaceFont.set('manrope'));await other.waitForFunction(()=>KindredInterfaceFont.get()==='manrope');
-  await p.evaluate(()=>localStorage.clear());await other.waitForFunction(()=>KindredInterfaceFont.get()==='inter');
+  await p.evaluate(()=>localStorage.clear());await other.waitForFunction(()=>KindredInterfaceFont.get()==='geist');
   assert.equal(settingsWrites,0,'font preference must not write account settings');await context.close();
   for(const platform of ['ios','android']){
    const ctx=await browser.newContext({viewport:{width:390,height:844}});await ctx.addInitScript(({platform,token})=>{

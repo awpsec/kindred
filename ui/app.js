@@ -503,6 +503,8 @@ function localDateInput(date,zone=botTimezone()){
   const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date).map(p=>[p.type,p.value]));
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 }
+// One settings pattern everywhere: small caption (with optional actions), then a card.
+function settingsGroup(title,actions=[]){const root=node('section','settings-section organized-settings settings-group'),head=node('div','settings-group-head'),body=node('div','settings-pane settings-group-body');head.append(node('h3','',title));if(actions.length){const group=node('div','settings-group-actions');group.append(...actions);head.append(group);}root.append(head,body);return {root,body};}
 function settingsPane(title){const root=section(title),body=node('div','settings-pane');root.classList.add('organized-settings');root.append(body);return {root,body};}
 function settingRow(title,control,detail=''){
   const row=node('div','setting-row'),copy=node('div','setting-copy');copy.append(node('span','setting-label',title));if(detail)copy.append(node('p','muted small',detail));
@@ -514,16 +516,16 @@ function applyChatAccent(){
   const root=document.documentElement,choice=accentColors.some(([id])=>id===state.general.accent_color)?state.general.accent_color:'bot';
   // Shared rooms have no single speaker identity. Keep their chrome neutral.
   const bot=state.chat&&(state.chat.shared||!state.chat.id.startsWith('dm-'))?null:state.bot;
-  const color=bot&&portrait(bot).color;
+  let color=bot&&portrait(bot).color;
   const resolved=choice==='bot'?(color&&/^#[0-9a-f]{6}$/i.test(color)?'bot':'monochrome'):choice;
   if(root.dataset.accent!==resolved)root.dataset.accent=resolved;
   if(resolved==='bot'){
-    // Preserve the actual bot hue. Pick ink by WCAG luminance, including pale
-    // and white avatars, rather than forcing white text onto every bot color.
-    const rgb=color.slice(1).match(/../g).map(v=>parseInt(v,16)/255);
-    const linear=rgb.map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
-    const luminance=linear[0]*.2126+linear[1]*.7152+linear[2]*.0722;
-    const ink=luminance>.179?'#000000':'#ffffff';
+    // Keep the bot's hue but always use white text, so sent messages read the
+    // same in every chat. Darken only as far as WCAG AA (4.5:1) needs.
+    const rgb=color.slice(1).match(/../g).map(v=>parseInt(v,16));
+    const lum=values=>values.map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}).reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0);
+    let shade=rgb;for(let amount=0;amount<=1&&1.05/(lum(shade)+.05)<4.5;amount+=.02)shade=rgb.map(v=>Math.round(v*(1-amount)));
+    const ink='#ffffff';color='#'+shade.map(v=>v.toString(16).padStart(2,'0')).join('');
     if(root.style.getPropertyValue('--bot-accent')!==color)root.style.setProperty('--bot-accent',color);
     if(root.style.getPropertyValue('--bot-accent-ink')!==ink)root.style.setProperty('--bot-accent-ink',ink);
   }else for(const property of ['--bot-accent','--bot-accent-ink'])if(root.style.getPropertyValue(property))root.style.removeProperty(property);
@@ -2644,7 +2646,7 @@ async function settingsGeneral(revision) {
   const messageStyleRow=settingRow('Bot messages',messageStyle);messageStyleRow.dataset.devicePreference='true';appearance.body.append(messageStyleRow);
   const interfaceFont=window.KindredInterfaceFont;
   if(interfaceFont&&!interfaceFont.systemManaged){
-    const font=select([['inter','Inter'],['dm-sans','DM Sans'],['manrope','Manrope']],interfaceFont.get());
+    const font=select([['geist','Geist'],['inter','Inter'],['dm-sans','DM Sans'],['manrope','Manrope']],interfaceFont.get());
     font.setAttribute('aria-label','Interface font');font.onchange=()=>interfaceFont.set(font.value);
     const fontRow=settingRow('Interface font',font);fontRow.dataset.devicePreference='true';appearance.body.append(fontRow);
   }
@@ -3259,62 +3261,32 @@ function customProviderEditor(root,provider=null) {
     if(provider.connected&&!provider.no_auth)root.append(button('Disconnect',async()=>{const {id,name,base_url,no_auth}=provider;await api('/providers','POST',{provider:{id,name,base_url,no_auth},key:''});await settingsConnections();}));
   }
 }
+// One field with its own inline action, submitted with Enter. No standalone "Save key" button.
+function keyEntry({label,placeholder='',action='Connect',onSubmit}){
+  const form=node('form','key-entry'),input=node('input'),submit=node('button','key-entry-submit',action),feedback=node('p','inline-feedback small');
+  input.type='password';input.autocomplete='off';input.placeholder=placeholder;input.setAttribute('aria-label',label);
+  submit.type='submit';submit.disabled=true;feedback.setAttribute('role','status');
+  input.oninput=()=>{submit.disabled=!input.value.trim();feedback.textContent='';feedback.classList.remove('error');};
+  form.onsubmit=async e=>{e.preventDefault();const value=input.value.trim();if(!value)return;submit.disabled=true;input.disabled=true;feedback.textContent='Checking…';
+    try{await onSubmit(value);input.value='';feedback.textContent='';}catch(error){feedback.textContent=error.message;feedback.classList.add('error');}finally{input.disabled=false;submit.disabled=!input.value.trim();}};
+  form.append(input,submit);const root=node('div','key-entry-field');root.append(form,feedback);return {root,input,feedback};
+}
 async function settingsComposio(root,isCurrent=()=>root.isConnected) {
   const data = await api("/composio");
   if (!root.isConnected||!isCurrent()) return;
-  const group = section("Composio");
-  const editor = node(data.configured ? 'details' : 'div', 'composio-key-editor');
-  if (data.configured) {
-    const summary=node('summary','composio-key-summary');
-    summary.append(node('span','','Key saved'),node('span','muted small','Change key'));
-    editor.append(summary);
-  }
-  const key = field("Composio project API key", "", "input", {
-    type: "password",
-    autocomplete: "off",
-    placeholder: data.configured
-      ? "Project connected · replacement key"
-      : "Paste your project key",
-  });
-  const keyActions = node("div", "row-actions composio-key-actions");
-  const feedback = node("p", "inline-feedback small");
-  feedback.setAttribute("role", "status");
-  keyActions.append(
-    button(
-      "Save project key",
-      async () => {
-        feedback.textContent = "Checking project access…";
-        feedback.classList.remove("error");
-        try {
-          if (!key.input.value.trim())
-            throw new Error("Paste your Composio project key first.");
-          await api("/composio/key", "POST", { key: key.input.value.trim() });
-          key.input.value = "";
-          connectionsChanged();
-          notice("Composio project connected.");
-        } catch (e) {
-          feedback.textContent = e.message;
-          feedback.classList.add("error");
-        }
-      },
-      "outline-button",
-    ),
-  );
-  const link = node("a", "icon-button composio-dashboard");
-  link.append(icon("external",16));link.title="Open Composio dashboard";link.setAttribute("aria-label","Open Composio dashboard");
-  link.href = "https://dashboard.composio.dev/";
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  keyActions.append(link);
-  editor.append(key.label, keyActions, feedback);
-  group.append(editor);
-  if (data.configured) {
-    const remove=button("Remove Composio key", async () => {
-      await api("/composio/key", "POST", { key: "" });
-      connectionsChanged();
-    },"subtle-button composio-key-remove");
-    keyActions.append(remove);
-  }
+  // Composio is plumbing for app connections: one quiet row, details on demand.
+  const row=accountCard({name:'Composio',connected:data.configured}),group=row.body;
+  row.card.classList.add('composio-account');row.status(data.configured,data.configured?'Connected':'Not set up');
+  const about=node('p','muted small','Connects Gmail, Calendar and other apps through your Composio project. ');
+  const link=node('a','detail-link',data.configured?'Open dashboard':'Get a project key');link.href='https://dashboard.composio.dev/';link.target='_blank';link.rel='noopener noreferrer';about.append(link);
+  const entry=keyEntry({label:'Composio project API key',placeholder:data.configured?'Paste a replacement key':'Paste your project key',action:data.configured?'Replace':'Connect',onSubmit:async key=>{
+    await api("/composio/key","POST",{key});connectionsChanged();notice("Composio project connected.");}});
+  group.append(about,entry.root);
+  if (data.configured) group.append(button("Remove key", async () => {
+    if(!confirm('Remove the Composio key? App connections that use it will stop working until you add a key again.'))return;
+    await api("/composio/key", "POST", { key: "" });
+    connectionsChanged();
+  },"subtle-button danger-text composio-key-remove"));
   for (const app of data.apps) {
     const accounts=appAccounts(app),row=node('details','composio-service'),summary=node('summary','composio-service-summary');
     const connected=accounts.filter(a=>a.status==='ACTIVE').length;
@@ -3338,7 +3310,7 @@ async function settingsComposio(root,isCurrent=()=>root.isConnected) {
       }
     });
   }
-  root.append(group);
+  (root.querySelector('.settings-section')||root).append(row.card);
 }
 async function checkAccount(element) {
   const data = await api("/codex/account", "POST", {});
@@ -3400,19 +3372,17 @@ async function settingsRoutines(revision) {
   if(state.token!==account||settingsRevision!==revision||state.settings!=='routines'||!$('settings-dialog').open)return;
   routineFlights.observe(routines,routineRead);
   const root=$('settings-content'),restore=routineFocus(root),slack=root.querySelector('.slack-monitoring'),rows=new Map([...root.querySelectorAll('.routine-card[data-routine-id]')].map(row=>[row.dataset.routineId,row])),expanded=new Set([...root.querySelectorAll('.monitor-row[open]')].map(row=>row.dataset.monitorId)),monitors=new Map([...root.querySelectorAll('.monitor-row')].map(row=>[row.dataset.monitorId,row]));root.replaceChildren();
-  const top=node('div','section-toolbar monitor-toolbar');
-  top.append(node('h3','','Scheduled'),button('Add routine',()=>editRoutine(),'subtle-button','plus'));
-  root.append(top);
+  const scheduledGroup=settingsGroup('Scheduled',[button('Add routine',()=>editRoutine(),'subtle-button','plus')]),monitorGroup=settingsGroup('Monitors');
+  root.append(scheduledGroup.root,monitorGroup.root);
   const accounts=(connections.apps||[]).filter(a=>a.id==='gmail').flatMap(a=>a.accounts||[]);
   const scheduled=routines.filter(r=>r.trigger!=='activity');
-  for(const r of scheduled)root.append(retainRoutineCard(rows,r,true));
-  if(!scheduled.length)root.append(node('p','muted small','No scheduled routines.'));
-  root.append(node('h3','monitor-section-title','Monitors'));
-  const gmail=node('p','monitor-empty-line');gmail.append(node('strong','','Gmail'),node('span','',data.items.length?'Inbox monitoring':'No active monitors'));root.append(gmail);
+  for(const r of scheduled)scheduledGroup.body.append(retainRoutineCard(rows,r,true));
+  if(!scheduled.length)scheduledGroup.body.append(node('p','settings-empty muted small','No scheduled routines.'));
+  const gmail=node('p','monitor-empty-line');gmail.append(node('strong','','Gmail'),node('span','',data.items.length?'Inbox monitoring':'No active monitors'));monitorGroup.body.append(gmail);
   const labels={starting:'Starting',fast:'Fast checks · every 15 seconds',push:'Gmail push · backup checks every 5 minutes',waiting_for_push:'Waiting for push · fast checks active',error:'Needs attention',paused:'Paused'};
   for(const watch of data.items){
     const previous=monitors.get(watch.id),snapshot=JSON.stringify([watch,state.bots.find(b=>b.id===watch.bot_id),accounts,state.general.notifications,Math.floor(Date.now()/60000)]);
-    if(previous?.dataset.snapshot===snapshot){root.append(previous);continue;}
+    if(previous?.dataset.snapshot===snapshot){monitorGroup.body.append(previous);continue;}
     const row=node('details','monitor-row');row.dataset.snapshot=snapshot;row.open=expanded.has(watch.id);row.classList.toggle('is-disabled',!watch.enabled);row.dataset.monitorId=watch.id;
     const heading=node('summary','monitor-heading'),body=node('div','monitor-body');
     const bot=state.bots.find(b=>b.id===watch.bot_id),account=accounts.find(a=>a.id===watch.account_id);
@@ -3436,9 +3406,9 @@ async function settingsRoutines(revision) {
     if(watch.enabled){
       actions.append(button('Check now',async()=>{await api('/inbox-monitors/'+watch.id+'/check','POST',{});await settingsRoutines();},'outline-button','refresh'),button('Pause',async()=>{await api('/inbox-monitors/'+watch.id+'/pause','POST',{});await settingsRoutines();},'outline-button','pause'));
     }else actions.append(button('Resume',async()=>{await api('/inbox-monitors','POST',inboxWatchInput(watch,{enabled:true}));await settingsRoutines();},'outline-button','play'),button('Remove',()=>changeDetailRoutine({id:watch.id,bot_id:watch.bot_id,name:watch.name,enabled:watch.enabled,trigger:'activity',monitor:watch},'delete'),'outline-button','trash'));
-    body.append(actions);root.append(row);
+    body.append(actions);monitorGroup.body.append(row);
   }
-  void mountSlackMonitoring(root,{api,node,button,field,modal,state,routineAssignee,previous:slack,onChanged:()=>settingsRoutines()});
+  void mountSlackMonitoring(monitorGroup.body,{api,node,button,field,modal,state,routineAssignee,previous:slack,onChanged:()=>settingsRoutines()});
   restore();
   monitorRefreshTimer=setTimeout(()=>{if(state.settings==='routines'&&$('settings-dialog').open)settingsRoutines().catch(()=>{});},15000);
 }
@@ -3502,18 +3472,13 @@ async function settingsSkills(revision) {
   if(settingsRevision!==revision||state.settings!=='skills'||!$('settings-dialog').open)return;
   const root = $("settings-content");
   root.replaceChildren();
-  const top = node("div", "section-toolbar skills-toolbar");
-  top.append(
-    node("p", "muted small", "Reusable workflows for your bots. Type / in a chat, or ask your bot with /new-skill to create one."),
-    button("Add skill", () => editSkill(), "outline-button", "plus"),
-    button("Import workflows", () => importSkills(), "outline-button", "folder"),
-  );
-  root.append(top);
-  const workspace=node('div','section-toolbar workspace-import-entry');workspace.append(node('p','muted small','Create a bot from a workspace’s instructions, memories and workflows.'),button('Import workspace',()=>workspaceUI.start(),'outline-button','book'));root.append(workspace);
   const search = node("input", "command-library-search");
   search.type="search";search.placeholder="Search skills and commands";search.setAttribute("aria-label",search.placeholder);
   root.append(search);
-  const list = node("div", "skills-list");
+  const yours=settingsGroup("Your skills",[button("Add skill", () => editSkill(), "subtle-button", "plus"),button("Import workflows", () => importSkills(), "subtle-button", "folder")]);
+  const list = yours.body;list.classList.add("skills-list");
+  root.append(yours.root);
+  yours.root.append(node("p", "settings-group-note muted small", "Reusable workflows for your bots. Type / in a chat, or ask your bot with /new-skill to create one."));
   if (!skills.length)
     list.append(
       node(
@@ -3547,9 +3512,9 @@ async function settingsSkills(revision) {
     );
     list.append(row);
   }
-  root.append(list);
-  const defaults=node("div","skills-list command-defaults");
-  root.append(node("h3","","Built-in and connected commands"),node("p","muted small","Gmail and Calendar commands appear when an account is connected. Sending and scheduling are available for accounts that allow actions with approval."),defaults);
+  const builtIn=settingsGroup("Built-in and connected commands"),defaults=builtIn.body;defaults.classList.add("skills-list","command-defaults");
+  builtIn.root.append(node("p","settings-group-note muted small","Gmail and Calendar commands appear when an account is connected. Sending and scheduling are available for accounts that allow actions with approval."));
+  root.append(builtIn.root);
   for(const command of commands.filter(c=>!c.skill_name)){
     const row=node("div","skill-row"),copy=node("div","command-library-copy");
     row.dataset.search=[command.name,command.description,command.source].join(' ').toLowerCase();
@@ -3562,7 +3527,9 @@ async function settingsSkills(revision) {
     }else row.append(node("span","command-source",command.source));
     defaults.append(row);
   }
-  const noMatch=node("p","empty-list","No matching skills or commands.");noMatch.hidden=true;root.append(noMatch);
+  const importWorkspace=button('Import workspace',()=>workspaceUI.start(),'outline-button','book');importWorkspace.setAttribute('aria-label','Import workspace');
+  const workspaces=settingsGroup('Workspaces'),workspace=settingRow('Import a workspace',importWorkspace,'Create a bot from a workspace’s instructions, memories and workflows.');workspace.classList.add('workspace-import-entry');workspaces.body.append(workspace);root.append(workspaces.root);
+  const noMatch=node("p","empty-list","No matching skills or commands.");noMatch.hidden=true;search.after(noMatch);
   search.oninput=()=>{let visible=0;for(const row of root.querySelectorAll('[data-search]')){row.hidden=!row.dataset.search.includes(search.value.trim().toLowerCase());if(!row.hidden)visible++;}noMatch.hidden=visible>0;};
 }
 function importSkills() {
@@ -3969,6 +3936,8 @@ async function settingsBotComputer() {
     ),
   );
   root.append(server);
+  // Same caption-and-card pattern as the other settings pages.
+  for(const group of [resources,machine,maintenance,server]){const body=node('div','settings-pane settings-group-body');body.append(...[...group.children].slice(1));group.append(body);group.classList.add('organized-settings','settings-group');}
 }
 function screenBotId() {
   return state.screenBotId || state.bot?.id || "";

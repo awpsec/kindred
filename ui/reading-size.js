@@ -22,15 +22,15 @@
 // Typography is local to this device/browser. Mobile always uses the OS family;
 // a saved desktop preference on the same server must not override it.
 (()=>{
- const key='kindred-interface-font',families={inter:'Inter','dm-sans':'DM Sans',manrope:'Manrope'};
+ const key='kindred-interface-font',families={geist:'Geist',inter:'Inter','dm-sans':'DM Sans',manrope:'Manrope'};
  const systemManaged=!!window.__KINDRED_MOBILE||['ios','android'].includes(window.__KINDRED_MOBILE_PLATFORM)||/Android|iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
  const valid=value=>Object.hasOwn(families,value);
- let value='inter';try{const saved=localStorage.getItem(key);if(valid(saved))value=saved;}catch{}
+ let value='geist';try{const saved=localStorage.getItem(key);if(valid(saved))value=saved;}catch{}
  const apply=()=>document.documentElement.dataset.interfaceFont=systemManaged?'system':value;
  const notify=()=>window.dispatchEvent(new Event('kindred-interface-font-change'));
  const update=next=>{
   if(systemManaged)return;
-  value=valid(next)?next:'inter';apply();notify();
+  value=valid(next)?next:'geist';apply();notify();
   // Refit wrapped text once the chosen face replaces its fallback.
   document.fonts?.load(`400 16px "${families[value]}"`).then(notify).catch(()=>{});
  };

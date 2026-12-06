@@ -1,0 +1,22 @@
+{
+  "project": "https://github.com/google/fonts/tree/0d11d80dc5c949c0c8e6157fd18d79d6f786c334/ofl/geist",
+  "commit": "0d11d80dc5c949c0c8e6157fd18d79d6f786c334",
+  "license": "SIL Open Font License 1.1",
+  "files": {
+    "Geist-Variable.ttf": {
+      "url": "https://raw.githubusercontent.com/google/fonts/0d11d80dc5c949c0c8e6157fd18d79d6f786c334/ofl/geist/Geist%5Bwght%5D.ttf",
+      "sha256": "73894e0448cae90a92b6c2f8732b7bb9acb7b94c418bff559dad4a18e1de9659",
+      "bytes": 169056
+    },
+    "Geist-VariableItalic.ttf": {
+      "url": "https://raw.githubusercontent.com/google/fonts/0d11d80dc5c949c0c8e6157fd18d79d6f786c334/ofl/geist/Geist-Italic%5Bwght%5D.ttf",
+      "sha256": "a464348abe41a6392f18d04c0ac2ad3c26619357ff5fdd76aff3059116f45e62",
+      "bytes": 174584
+    },
+    "Geist-LICENSE.txt": {
+      "url": "https://raw.githubusercontent.com/google/fonts/0d11d80dc5c949c0c8e6157fd18d79d6f786c334/ofl/geist/OFL.txt",
+      "sha256": "1781d2806a07d91c4edf4740b88449fab7d0eadad53f7c351b94cd4d4eb8c00f",
+      "bytes": 4387
+    }
+  }
+}

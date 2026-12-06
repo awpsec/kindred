@@ -5087,12 +5087,7 @@ html[data-starting].mac-desktop .desktop-titlebar.macos{background:var(--bg,#111
 #startup-status{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:16px;background:var(--bg,#111);color:var(--muted,#aaa);z-index:20}
 #startup-status[hidden]{display:none}
 
-.settings-section.computer-settings-section > h3 {
-  font-size: calc(15px * var(--text-scale, 1));
-  font-weight: 600;
-  color: var(--fg);
-  margin-bottom: 14px;
-}
+
 #computer-action-status {
   margin: 14px 0 0;
   padding: 12px 14px;
@@ -6639,3 +6634,47 @@ details.account-connectors>summary::before {top:calc(50% - 7px)}
 .settings-section.voice-settings details.voice-options>summary{padding:0;min-height:56px;font-size:calc(13px * var(--text-scale, 1))}
 .settings-section.voice-settings details.voice-options>summary>span:first-of-type{font-weight:500}
 @media(min-width:761px){.default-model-form>div:not(.setting-row) select,.default-model-form>div:not(.setting-row) input{font-size:calc(12px * var(--text-scale, 1))}}
+
+/* Every settings page uses one pattern: small muted caption (actions on the right), then a card. */
+.settings-group-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px;margin:0 0 6px 3px}
+.settings-group-head>h3,.settings-section.computer-settings-section>h3{font-size:calc(11px * var(--text-scale, 1));color:var(--muted);font-weight:500;margin:0 0 9px 3px}
+.settings-group-head>h3{margin:0}
+.settings-group-head .subtle-button{flex:none;padding:5px 9px;font-size:calc(12px * var(--text-scale, 1));color:var(--soft,var(--muted))}
+.settings-group-head .subtle-button:hover{color:var(--fg)}
+
+.settings-group-body{padding:4px 16px}
+#settings-content .settings-group-body>:last-child,.settings-group-body>:last-child{border-bottom:0}
+.settings-group-body .settings-empty{margin:14px 0}
+.settings-group-note{margin:8px 3px 0}
+.computer-settings-section>.settings-group-body{padding:14px 16px;display:grid;gap:12px}
+.computer-settings-section>.settings-group-body>*{margin:0}
+.computer-settings-section>.settings-group-body hr,.computer-settings-section>.settings-group-body .computer-update-actions{border:0}
+.settings-group .monitor-empty-line{margin:0;min-height:52px;border-bottom:1px solid var(--line)}
+.settings-group .slack-monitoring{margin:0;padding:14px 0 6px}
+.settings-group .slack-monitoring>.monitor-toolbar{margin-bottom:4px}
+.settings-group .slack-monitoring>.monitor-toolbar h3{font-size:calc(13px * var(--text-scale, 1));font-weight:550;color:var(--fg)}
+#settings-content .settings-group .routine-card{padding:16px 0}
+#settings-content .settings-group .routine-card-assigned .routine-compact-actions{display:flex;flex-wrap:nowrap;justify-content:flex-end;align-items:center;gap:8px;max-width:none}
+.settings-group-actions{display:flex;align-items:center;gap:2px}
+.computer-settings-section .setting-box{background:none;border:0;padding:0;font-weight:500;min-height:0}
+.computer-settings-section .computer-update-actions>.setting-row,.computer-settings-section .computer-update-actions>.switch-row{border:0;padding:0;min-height:0}
+.settings-group .workspace-import-entry{border:0;margin:0;padding:14px 0}
+.settings-group-head>h3{white-space:nowrap}
+@media(max-width:600px){
+ #settings-content .settings-group .routine-card-assigned{grid-template-columns:32px minmax(0,1fr) auto}
+ #settings-content .settings-group .routine-card-assigned .row-actions{grid-column:auto}
+ .settings-group .skills-list .skill-row,.settings-group.skills-list .skill-row,.settings-group-body.skills-list .skill-row{flex-wrap:nowrap}
+ .settings-group-body.skills-list .skill-open{flex:1 1 auto;min-width:0}
+}
+@media(max-width:600px){.settings-group .workspace-import-entry{flex-wrap:wrap;align-items:flex-start;gap:10px}.settings-group .workspace-import-entry>.setting-copy{flex:1 1 100%}}
+/* Key fields carry their own action inside the field, like a search box. */
+.key-entry{display:flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:4px 4px 4px 12px;margin:10px 0 0}
+.key-entry:focus-within{border-color:var(--muted)}
+.key-entry input{flex:1;min-width:0;background:none;border:0;outline:none;padding:6px 0;color:var(--fg);font:inherit;font-size:calc(13px * var(--text-scale, 1))}
+.key-entry-submit{flex:none;border:0;border-radius:7px;padding:6px 12px;background:var(--fg);color:var(--bg);font:500 calc(12px * var(--text-scale, 1))/1.2 var(--font-sans);cursor:pointer}
+.key-entry-submit:disabled{background:var(--hover);color:var(--muted);cursor:default}
+.key-entry-field .inline-feedback:empty{display:none}
+.key-entry-field .inline-feedback{margin:6px 2px 0}
+.composio-account .ai-account-body>.composio-key-remove{margin-top:10px}
+#settings-dialog #settings-content .key-entry input,.key-entry input{background:none;border:0;box-shadow:none;padding:6px 0;margin:0;min-height:0;height:auto;border-radius:0}
+.composio-account .ai-account-body>p>.detail-link{display:inline;padding:0;margin:0;min-height:0}

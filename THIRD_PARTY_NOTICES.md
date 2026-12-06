@@ -130,10 +130,11 @@ and optional perception/model extensions are excluded. Runtime dependencies reta
 of the guest Debian packages. The driver uses the verified offline payload; its
 telemetry and update checks are disabled, and optional history is not enabled.
 
-## DM Sans and Manrope
+## Geist, DM Sans and Manrope
 
-The optional desktop interface fonts DM Sans and Manrope are bundled under the
-SIL Open Font License 1.1. Full licenses and pinned source/hash receipts are in
+The default desktop interface font Geist and the optional fonts DM Sans and Manrope
+are bundled under the SIL Open Font License 1.1. Full licenses and pinned
+source/hash receipts are in ui/fonts/Geist-LICENSE.txt, ui/fonts/Geist-SOURCE.json,
 ui/fonts/DMSans-LICENSE.txt, ui/fonts/DMSans-SOURCE.json,
 ui/fonts/Manrope-LICENSE.txt and ui/fonts/Manrope-SOURCE.json.
 

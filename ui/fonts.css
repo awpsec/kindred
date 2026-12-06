@@ -7,9 +7,12 @@
 @font-face{font-family:'Liberation Mono';src:url('./fonts/LiberationMono-BoldItalic.ttf') format('truetype');font-weight:700;font-style:italic;font-display:swap}
 @font-face{font-family:'DM Sans';src:url('./fonts/DMSans-Variable.ttf') format('truetype');font-weight:100 1000;font-style:normal;font-display:swap}
 @font-face{font-family:'DM Sans';src:url('./fonts/DMSans-VariableItalic.ttf') format('truetype');font-weight:100 1000;font-style:italic;font-display:swap}
+@font-face{font-family:Geist;src:url('./fonts/Geist-Variable.ttf') format('truetype');font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:Geist;src:url('./fonts/Geist-VariableItalic.ttf') format('truetype');font-weight:100 900;font-style:italic;font-display:swap}
 @font-face{font-family:Manrope;src:url('./fonts/Manrope-Variable.ttf') format('truetype');font-weight:200 800;font-style:normal;font-display:swap}
-:root[data-interface-font="dm-sans"]{--font-sans:'DM Sans',Inter,system-ui,sans-serif}
-:root[data-interface-font="manrope"]{--font-sans:Manrope,Inter,system-ui,sans-serif}
+:root[data-interface-font="inter"]{--font-sans:Inter,system-ui,sans-serif}
+:root[data-interface-font="dm-sans"]{--font-sans:'DM Sans',Geist,system-ui,sans-serif}
+:root[data-interface-font="manrope"]{--font-sans:Manrope,Geist,system-ui,sans-serif}
 :root[data-interface-font="system"]{--font-sans:-apple-system,system-ui,sans-serif}
-:root{--font-document:Inter,system-ui,sans-serif;--font-sans:Inter,system-ui,sans-serif;--font-mono:"Liberation Mono",monospace}
+:root{--font-document:Inter,system-ui,sans-serif;--font-sans:Geist,Inter,system-ui,sans-serif;--font-mono:"Liberation Mono",monospace}
 code,pre,kbd,samp{font-family:var(--font-mono)}
