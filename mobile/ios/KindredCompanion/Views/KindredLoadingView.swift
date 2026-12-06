@@ -5,10 +5,19 @@ import SwiftUI
 struct KindredLoadingView: View {
     let canvas: Color
     var failure: String? = nil
+    var snapshot: LaunchSnapshot? = nil
     var retry: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        if failure == nil {
+            LaunchShellView(canvas: canvas, snapshot: snapshot)
+        } else {
+            failureBody
+        }
+    }
+
+    private var failureBody: some View {
         ViewThatFits(in: .vertical) {
             presentation
             ScrollView { presentation.frame(maxWidth: .infinity) }
@@ -76,5 +85,109 @@ struct KindredLoadingView: View {
     static func dotOpacity(index: Int, time: TimeInterval) -> Double {
         let phase = time * 2 * .pi / 1.5 - Double(index) * 0.65
         return 0.25 + 0.65 * (sin(phase) + 1) / 2
+    }
+}
+
+/// Cold start draws the conversation frame the user last saw (header pill and
+/// composer) in the page colour, then the live page fades in over it. Like the
+/// ChatGPT and Claude apps: no splash logo, no generic "loading" copy.
+struct LaunchShellView: View {
+    let canvas: Color
+    let snapshot: LaunchSnapshot?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var slow = false
+
+    private var name: String { snapshot?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                chromeCircle("chevron.left")
+                Spacer(minLength: 12)
+                titlePill
+                Spacer(minLength: 12)
+                chromeCircle("display")
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            Spacer(minLength: 0)
+            if slow {
+                Text("Connecting to your server…")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .transition(.opacity)
+                    .accessibilityIdentifier("kindred-launch-slow")
+            }
+            Spacer(minLength: 0)
+            composer
+                .padding(.horizontal, 10)
+                .padding(.bottom, 8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(canvas.ignoresSafeArea())
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Opening Kindred")
+        .accessibilityIdentifier("kindred-workspace-loading")
+        .task {
+            // Only mention the connection when it is genuinely slow.
+            try? await Task.sleep(for: .seconds(2.5))
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { slow = true }
+        }
+    }
+
+    private func chromeCircle(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 17, weight: .medium))
+            .foregroundStyle(.secondary)
+            .frame(width: 44, height: 44)
+            .background(Circle().fill(Color.primary.opacity(0.05)))
+            .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+    }
+
+    private var titlePill: some View {
+        HStack(spacing: 9) {
+            if let snapshot, !snapshot.color.isEmpty {
+                BotToolbarAvatar(shape: snapshot.shape, color: snapshot.color)
+                    .scaleEffect(22.0 / 30.0)
+                    .frame(width: 22, height: 22)
+            } else {
+                Circle().fill(Color.primary.opacity(0.12)).frame(width: 22, height: 22)
+            }
+            if name.isEmpty {
+                Capsule().fill(Color.primary.opacity(0.12)).frame(width: 64, height: 10)
+            } else {
+                Text(name)
+                    .font(.system(size: 17, weight: .semibold))
+                    .lineLimit(1)
+            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 16)
+        .frame(height: 44)
+        .background(Capsule().fill(Color.primary.opacity(0.05)))
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+    }
+
+    private var composer: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "plus")
+                .font(.system(size: 19, weight: .regular))
+                .foregroundStyle(.secondary)
+                .frame(width: 30)
+            Text(name.isEmpty ? "Message" : "Message \(name)")
+                .font(.system(size: 17))
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Image(systemName: "mic")
+                .font(.system(size: 17, weight: .regular))
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 22)
+        .frame(height: 56)
+        .background(Capsule().fill(Color.primary.opacity(0.06)))
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.09), lineWidth: 1))
     }
 }

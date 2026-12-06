@@ -61,7 +61,8 @@ final class WebHostLifecycleTests: XCTestCase, WebSessionHost {
             for size in [CGSize(width: 382, height: 650), CGSize(width: 867, height: 645), CGSize(width: 594, height: 466)] {
                 for failed in [false, true] {
                     let content = KindredLoadingView(canvas: dark ? .black : .white,
-                        failure: failed ? "Your server didn’t respond. Check its connection and try again." : nil)
+                        failure: failed ? "Your server didn’t respond. Check its connection and try again." : nil,
+                        snapshot: LaunchSnapshot(title: "Rook", color: "#e8743b", shape: "round"))
                         .environment(\.colorScheme, dark ? .dark : .light)
                         .frame(width: size.width, height: size.height)
                     let renderer = ImageRenderer(content: content)
@@ -81,7 +82,7 @@ final class WebHostLifecycleTests: XCTestCase, WebSessionHost {
                     let accentPixels = stride(from: 0, to: pixels.count, by: 4).filter {
                         pixels[$0] > 180 && pixels[$0+1] > 75 && Double(pixels[$0]) > Double(pixels[$0+2]) * 1.4
                     }.count
-                    XCTAssertGreaterThan(accentPixels, 100, "The loading mark must actually render, not just an empty canvas")
+                    XCTAssertGreaterThan(accentPixels, 100, failed ? "The recovery mark must actually render" : "The launch shell must draw the last bot avatar, not just an empty canvas")
                     let attachment = XCTAttachment(image: image)
                     attachment.name = "workspace-\(failed ? "recovery" : "loading")-\(dark ? "dark" : "light")-\(Int(size.width))"
                     attachment.lifetime = .keepAlways

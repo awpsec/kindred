@@ -88,7 +88,7 @@ struct RootView: View {
                         KindredLoadingView(canvas: pageCanvas, failure: failure) { session.reload() }
                             .transition(.opacity)
                     } else if !session.presentation.hasLoadedChats {
-                        KindredLoadingView(canvas: pageCanvas)
+                        KindredLoadingView(canvas: pageCanvas, snapshot: session.presentation.launchSnapshot)
                             .transition(.opacity)
                     }
                 }

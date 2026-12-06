@@ -1808,6 +1808,15 @@
       if (event.target instanceof HTMLSelectElement) event.stopImmediatePropagation();
     }, true);
   }
+  // The native launch shell redraws the last conversation frame instantly on the
+  // next cold start. Only the header name, colour and avatar shape are kept.
+  const publishLaunchSnapshot = () => {
+    const title = (document.querySelector('.bot-heading strong')?.textContent || '').trim().slice(0,160);
+    const avatar = document.querySelector('#header-avatar .character'), shape = avatar?.dataset.avatarBody || avatar?.dataset.shape || 'round', color = avatar?.dataset.avatarColor || (avatar ? getComputedStyle(avatar).getPropertyValue('--bot-fill').trim() : '');
+    window.webkit?.messageHandlers?.kindredAccounts?.postMessage({action:'launch-snapshot', title, shape:/^[a-z0-9-]{1,32}$/.test(shape) ? shape : 'round', color:/^#[0-9a-f]{6}$/i.test(color) ? color : ''});
+  };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && launchReadySent) publishLaunchSnapshot(); });
+  addEventListener('pagehide', () => { if (launchReadySent) publishLaunchSnapshot(); });
   let launchReadySent = false, startupFailedSent = false, chatsLoaded = false;
   const startupStatus = document.getElementById('startup-status');
   const markLaunchReady = () => {
@@ -1821,6 +1830,7 @@
     if (launchReadySent || (!chatsLoaded && !sidebar.querySelector('.bot-link,.pinned-bot'))) return;
     launchReadySent = true;
     window.webkit?.messageHandlers?.kindredAccounts?.postMessage({action:'launch-ready'});
+    setTimeout(publishLaunchSnapshot, 1500);
   };
   const checkLoadedRows = () => markLaunchReady();
   observeUI(checkLoadedRows).observe(sidebar, {childList:true, subtree:true});

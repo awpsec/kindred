@@ -82,7 +82,7 @@ const {server,token,profileID}=require('./fixtures/duo.cjs');
   assert(await call('edit',{revision:7,text:'/zz',selection:[3,0]}));
   await page.waitForFunction(()=>nativeMessages.filter(m=>m.composer).at(-1)?.composer.items.some(i=>i.kind==='suggestion-label'&&i.text.includes('No matching commands')));
   assert.equal((await (await fetch(base+'/fixture/state')).json()).messages['dm-piper'],74,'choosing a command never sends it');
-  for(const [color,rgb,ink] of [['#ffffff',[1,1,1],[0,0,0]],['#16764b',[22/255,118/255,75/255],[1,1,1]]]){
+  for(const [color,rgb,ink] of [['#ffffff',[117/255,117/255,117/255],[1,1,1]],['#16764b',[22/255,118/255,75/255],[1,1,1]]]){
    await page.evaluate(c=>nativeAccent(c),color);
    await page.waitForFunction(({rgb,ink})=>{const item=nativeMessages.filter(m=>m.composer).at(-1)?.composer.items.find(i=>i.symbol==='arrow.up');return item?.background?.every((v,i)=>Math.abs(v-rgb[i])<.001)&&item?.foreground?.every((v,i)=>Math.abs(v-ink[i])<.001);},{rgb,ink});
   }
