@@ -84,6 +84,9 @@ struct RootView: View {
                     WebContainerView(session: session, navigationBlocked: model.sheet != nil || model.download != nil)
                         .allowsHitTesting(session.presentation.hasLoadedChats && session.loadState.failure == nil)
                         .accessibilityHidden(!session.presentation.hasLoadedChats || session.loadState.failure != nil)
+                        // Only the page extends under the bars; the launch shell keeps the
+                        // safe area so its top bar and composer clear the status bar and home indicator.
+                        .ignoresSafeArea(.container, edges: isOpeningWorkspace ? .all : isShowingConversation ? (usesDuoNavigation ? .all : [.top, .bottom]) : .bottom)
                     if let failure = session.loadState.failure {
                         KindredLoadingView(canvas: pageCanvas, failure: failure) { session.reload() }
                             .transition(.opacity)
@@ -95,7 +98,6 @@ struct RootView: View {
                 .animation(.easeOut(duration: reduceMotion ? 0.1 : 0.2), value: session.presentation.hasLoadedChats)
                 .animation(.easeOut(duration: reduceMotion ? 0.1 : 0.2), value: session.loadState.failure)
                 .id(account.id)
-                .ignoresSafeArea(.container, edges: isOpeningWorkspace ? .all : isShowingConversation ? (usesDuoNavigation ? .all : [.top, .bottom]) : .bottom)
                 // WebHostView owns keyboard avoidance exactly once.
                 .ignoresSafeArea(.keyboard)
             } else {
