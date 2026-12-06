@@ -7,12 +7,13 @@ struct KindredLoadingView: View {
     var failure: String? = nil
     var snapshot: LaunchSnapshot? = nil
     var railSide: String = "none"
+    var geometry: LaunchShellGeometry? = nil
     var retry: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if failure == nil {
-            LaunchShellView(canvas: canvas, snapshot: snapshot, railSide: railSide)
+            LaunchShellView(canvas: canvas, snapshot: snapshot, railSide: railSide, geometry: geometry)
         } else {
             failureBody
         }
@@ -98,12 +99,60 @@ struct LaunchShellView: View {
     /// "left"/"right" on the unfolded Duo, where the live chat uses a native
     /// vertical toolbar and a full-width composer instead of a top bar.
     var railSide: String = "none"
+    /// Where the live toolbar and composer will be, in window space. Without it the
+    /// shell falls back to safe-area placement.
+    var geometry: LaunchShellGeometry? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var slow = false
 
     private var name: String { snapshot?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
 
     var body: some View {
+        Group {
+            if vertical, let geometry { measuredVertical(geometry) } else { safeAreaLayout }
+        }
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Opening Kindred")
+        .accessibilityIdentifier("kindred-workspace-loading")
+        .task {
+            // Only mention the connection when it is genuinely slow.
+            try? await Task.sleep(for: .seconds(2.5))
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { slow = true }
+        }
+    }
+
+    /// The live Duo toolbar sits in the reserved edge strip, outside the safe area,
+    /// and the composer spans the full width, so place both where the host measured them.
+    private func measuredVertical(_ geometry: LaunchShellGeometry) -> some View {
+        GeometryReader { proxy in
+            let frame = proxy.frame(in: .global)
+            let composerWidth = max(0, geometry.composerMaxX - geometry.composerMinX)
+            ZStack(alignment: .topLeading) {
+                canvas
+                slowNotice
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                verticalRail
+                    .offset(x: geometry.railOrigin.x - frame.minX, y: geometry.railOrigin.y - frame.minY)
+                composer
+                    .frame(width: composerWidth)
+                    .offset(x: geometry.composerMinX - frame.minX, y: geometry.composerBottom - frame.minY - 56)
+            }
+        }
+        .ignoresSafeArea()
+    }
+
+    @ViewBuilder private var slowNotice: some View {
+        if slow {
+            Text("Connecting to your server…")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .transition(.opacity)
+                .accessibilityIdentifier("kindred-launch-slow")
+        }
+    }
+
+    private var safeAreaLayout: some View {
         VStack(spacing: 0) {
             if vertical {
                 HStack(alignment: .top, spacing: 0) {
@@ -125,13 +174,7 @@ struct LaunchShellView: View {
                 .padding(.top, 10)
             }
             Spacer(minLength: 0)
-            if slow {
-                Text("Connecting to your server…")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .transition(.opacity)
-                    .accessibilityIdentifier("kindred-launch-slow")
-            }
+            slowNotice
             Spacer(minLength: 0)
             composer
                 .padding(.horizontal, 10)
@@ -139,15 +182,6 @@ struct LaunchShellView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(canvas.ignoresSafeArea())
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Opening Kindred")
-        .accessibilityIdentifier("kindred-workspace-loading")
-        .task {
-            // Only mention the connection when it is genuinely slow.
-            try? await Task.sleep(for: .seconds(2.5))
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { slow = true }
-        }
     }
 
     private var vertical: Bool { railSide == "left" || railSide == "right" }

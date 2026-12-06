@@ -185,19 +185,7 @@ final class WebHostView: UIView {
         let ordinaryBottom = session.webView.safeAreaInsets.bottom
         var composerBottom = ordinaryBottom
         if #available(iOS 27.1, *), usesNativeRail, session.composerExtent > 0 {
-            // Query the fixed bottom action row, excluding the growing editor.
-            // The whole-view safe area also
-            // contains the vertical bar and can leave unnecessary blank space.
-            let extent = min(session.webView.bounds.height, session.composerExtent + 16)
-            let rowInsets = session.webView.edgeInsets(for: .bar(onEdge: UIRectEdge.bottom, extent: extent))
-            let row = session.webView.bounds.inset(by: rowInsets)
-            if [rowInsets.top, rowInsets.left, rowInsets.bottom, rowInsets.right].allSatisfy({ $0.isFinite && $0 >= 0 }),
-               !row.isNull, row.width > 0, row.height > 0,
-               row.minY >= 0, row.maxY <= session.webView.bounds.maxY + 0.5 {
-                // A valid bar row can be displaced upward by system chrome.
-                // This is a reduction-only optimization, never extra lift.
-                composerBottom = min(rowInsets.bottom, ordinaryBottom)
-            }
+            composerBottom = nativeComposerBottom(web: session.webView, extent: session.composerExtent + 16, ordinary: ordinaryBottom)
         }
         let windowBounds = window?.bounds ?? bounds
         session.updateLayout(topInset: insets.top, bottomInset: keyboardVisible ? 0 : insets.bottom,
@@ -216,7 +204,12 @@ final class WebHostView: UIView {
             let available = !area.isNull && measured.isFinite && measured >= 60 ? measured : fallback
             session.updateToolbarLayout(vertical: vertical, length: max(44, available - 16))
             updateDuoRail(session: session, vertical: vertical, insets: insets, area: area)
-        } else { duoRailController?.view.isHidden = true }
+            updateLaunchGeometry(session: session, vertical: vertical, insets: insets, area: area,
+                                 keyboardVisible: keyboardVisible, ordinaryBottom: ordinaryBottom)
+        } else {
+            duoRailController?.view.isHidden = true
+            session.updateLaunchGeometry(nil)
+        }
         session.refreshSystemTextSize()
         publishGeometry()
         session.restoreComputerKeyboard()
@@ -260,18 +253,61 @@ final class WebHostView: UIView {
             bringSubviewToFront(controller.view)
             return
         }
+        let (origin, availableHeight) = verticalRailPlacement(web: web, insets: insets, area: area)
+        let height = min(max(44, size.height), max(44, availableHeight))
+        controller.view.frame = convert(CGRect(x: origin.x, y: origin.y, width: 52, height: height), from: web)
+        bringSubviewToFront(controller.view)
+    }
+
+    /// Top-left corner of the vertical capsule in web-view space, and the height it may use.
+    @available(iOS 27.1, *)
+    private func verticalRailPlacement(web: UIView, insets: UIEdgeInsets, area: CGRect) -> (CGPoint, CGFloat) {
         let fitted = !area.isNull && [area.minX, area.minY, area.width, area.height].allSatisfy(\.isFinite)
             && area.width >= 52 && area.height >= 60 && web.bounds.insetBy(dx: -0.5, dy: -0.5).contains(area)
         let hardwareOcclusions = web.reservedRegions(kind: .occlusion).filter(\.isActive)
             .map { $0.frame.inset(by: $0.margins) }
         let centerX = DuoRailGeometry.centerX(in: web.bounds, bar: fitted ? area : .null,
             onLeft: railOnLeft, edgeInset: railOnLeft ? insets.left : insets.right, occlusions: hardwareOcclusions)
-        let x = centerX - 26
         let top = fitted ? area.minY + 8 : max(8, insets.top)
         let availableHeight = fitted ? area.height - 16 : web.bounds.maxY - top - 8
-        let height = min(max(44, size.height), max(44, availableHeight))
-        controller.view.frame = convert(CGRect(x: x, y: top, width: 52, height: height), from: web)
-        bringSubviewToFront(controller.view)
+        return (CGPoint(x: centerX - 26, y: top), availableHeight)
+    }
+
+    /// Query the fixed bottom action row, excluding the growing editor.
+    /// The whole-view safe area also
+    /// contains the vertical bar and can leave unnecessary blank space.
+    @available(iOS 27.1, *)
+    private func nativeComposerBottom(web: UIView, extent rawExtent: CGFloat, ordinary: CGFloat) -> CGFloat {
+        let extent = min(web.bounds.height, rawExtent)
+        let rowInsets = web.edgeInsets(for: .bar(onEdge: UIRectEdge.bottom, extent: extent))
+        let row = web.bounds.inset(by: rowInsets)
+        if [rowInsets.top, rowInsets.left, rowInsets.bottom, rowInsets.right].allSatisfy({ $0.isFinite && $0 >= 0 }),
+           !row.isNull, row.width > 0, row.height > 0,
+           row.minY >= 0, row.maxY <= web.bounds.maxY + 0.5 {
+            // A valid bar row can be displaced upward by system chrome.
+            // This is a reduction-only optimization, never extra lift.
+            return min(rowInsets.bottom, ordinary)
+        }
+        return ordinary
+    }
+
+    /// Mirrors the live vertical toolbar and the page's full-width Duo composer
+    /// (10-pt side margins, 8 pt above its bottom inset) for the launch shell.
+    @available(iOS 27.1, *)
+    private func updateLaunchGeometry(session: WebSession, vertical: Bool, insets: UIEdgeInsets, area: CGRect,
+                                      keyboardVisible: Bool, ordinaryBottom: CGFloat) {
+        let web = session.webView
+        guard vertical, !keyboardVisible, web.window != nil, web.bounds.width > 0, web.bounds.height > 0 else {
+            session.updateLaunchGeometry(nil); return
+        }
+        let origin = verticalRailPlacement(web: web, insets: insets, area: area).0
+        // Before the page reports its composer, use the shell composer's 56-pt height.
+        let extent = (session.composerExtent > 0 ? session.composerExtent : 56) + 16
+        let bottom = nativeComposerBottom(web: web, extent: extent, ordinary: ordinaryBottom)
+        let rail = web.convert(origin, to: nil)
+        let composer = web.convert(CGRect(x: 10, y: 0, width: web.bounds.width - 20, height: web.bounds.maxY - bottom - 8), to: nil)
+        session.updateLaunchGeometry(LaunchShellGeometry(railOrigin: rail, composerBottom: composer.maxY,
+                                                         composerMinX: composer.minX, composerMaxX: composer.maxX))
     }
 
     @objc private func keyboardDidHide() {

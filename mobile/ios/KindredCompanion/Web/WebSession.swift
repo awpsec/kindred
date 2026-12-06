@@ -107,6 +107,12 @@ final class WebSession: NSObject {
     /// Side of the native vertical toolbar the live page will use ("left"/"right"), or "none"
     /// when the conversation keeps a horizontal top bar. Known before the page paints.
     var launchRailSide: String { presentation.usesNativeRail ? layoutRailSide : "none" }
+    /// Window-space positions of the live vertical toolbar and composer, measured by the
+    /// web host before the page paints, so the launch shell draws them in the same places.
+    private(set) var launchGeometry: LaunchShellGeometry?
+    func updateLaunchGeometry(_ geometry: LaunchShellGeometry?) {
+        if launchGeometry != geometry { launchGeometry = geometry }
+    }
     private var railLayoutGeneration: UInt64 = 0
     private(set) var railRevision = 0
     private var lastRailFrame: CGRect?
@@ -1489,6 +1495,15 @@ extension WebSession: UIContextMenuInteractionDelegate {
 /// account's last known theme for cold launch before the server responds.
 /// The last conversation header, so a cold start can draw the familiar frame
 /// immediately instead of a generic splash. Holds no message content.
+struct LaunchShellGeometry: Equatable {
+    /// Top-left corner of the 52-pt vertical toolbar capsule.
+    var railOrigin: CGPoint
+    /// Bottom edge and horizontal extent of the composer capsule.
+    var composerBottom: CGFloat
+    var composerMinX: CGFloat
+    var composerMaxX: CGFloat
+}
+
 struct LaunchSnapshot: Codable, Equatable {
     let title: String
     let color: String
