@@ -6678,3 +6678,13 @@ details.account-connectors>summary::before {top:calc(50% - 7px)}
 .composio-account .ai-account-body>.composio-key-remove{margin-top:10px}
 #settings-dialog #settings-content .key-entry input,.key-entry input{background:none;border:0;box-shadow:none;padding:6px 0;margin:0;min-height:0;height:auto;border-radius:0}
 .composio-account .ai-account-body>p>.detail-link{display:inline;padding:0;margin:0;min-height:0}
+/* Settings speaks the app's language: borderless filled surfaces (like bubbles and
+   chat rows), 10px row radius, no outlined admin boxes. */
+:root{--settings-card:color-mix(in srgb,var(--fg) 4%,var(--bg))}
+.settings-pane,.settings-group-body{background:var(--settings-card);border-color:transparent;border-radius:14px}
+#settings-content .ai-account{background:var(--settings-card);border-color:transparent;border-radius:12px;margin:6px 0}
+#settings-content .ai-account>.ai-account-summary{border-radius:12px}
+#settings-content .ai-account-summary:hover{background:color-mix(in srgb,var(--fg) 3%,transparent)}
+.settings-tab{border-radius:10px}
+.key-entry{background:var(--bg);border-color:transparent}
+.key-entry:focus-within{border-color:var(--line)}

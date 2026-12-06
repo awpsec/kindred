@@ -269,7 +269,10 @@ async function api(path, method = "GET", body, options = {}) {
   if(options.signal?.aborted)abort();else options.signal?.addEventListener('abort',abort,{once:true});
   const timer=setTimeout(()=>timeout.abort(),options.timeoutMs??(startingComputer?2400000:60000));
   try {
-  const res = await fetch("/api" + path, {
+  // Reads already started by startup.js; a stalled one falls back to the network.
+  if(method!=='GET'&&path!=='/settings/timezone/initialize')window.__KINDRED_PREFETCH?.clear();
+  const early=method==='GET'&&!options.responseType&&!timeout.signal.aborted?window.__KINDRED_PREFETCH?.take(path,requestToken):null;
+  const res = (early&&await Promise.race([early,new Promise(resolve=>setTimeout(resolve,8000,null))])) || await fetch("/api" + path, {
     signal:timeout.signal,
     method,
     headers: {

@@ -71,6 +71,8 @@ fs.mkdirSync(artifacts,{recursive:true});
     // The confirmation must appear above Settings, including narrow phone layouts.
     await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();await p.locator('[data-settings-page="routines"]').click();
     const settings=p.locator('#settings-content [data-routine-id="settings"]');
+    // Settings loads routines asynchronously; act once the row and its menu exist.
+    await settings.locator('[data-routine-action="options"]').waitFor();
     await p.setViewportSize({width:390,height:844});await requestDelete(settings);
     assert(await p.locator('#settings-dialog').isVisible());
     assert(await dialog.evaluate(d=>{const r=d.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight;}));
