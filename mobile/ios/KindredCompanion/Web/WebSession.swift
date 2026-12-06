@@ -103,7 +103,10 @@ final class WebSession: NSObject {
     private var layoutHeight: CGFloat = 0
     private var layoutComposerBottom: CGFloat = 0
     private var layoutKeyboardVisible = false
-    private var layoutRailSide = "none"
+    private(set) var layoutRailSide = "none"
+    /// Side of the native vertical toolbar the live page will use ("left"/"right"), or "none"
+    /// when the conversation keeps a horizontal top bar. Known before the page paints.
+    var launchRailSide: String { presentation.usesNativeRail ? layoutRailSide : "none" }
     private var railLayoutGeneration: UInt64 = 0
     private(set) var railRevision = 0
     private var lastRailFrame: CGRect?

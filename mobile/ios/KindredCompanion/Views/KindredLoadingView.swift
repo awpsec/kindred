@@ -6,12 +6,13 @@ struct KindredLoadingView: View {
     let canvas: Color
     var failure: String? = nil
     var snapshot: LaunchSnapshot? = nil
+    var railSide: String = "none"
     var retry: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if failure == nil {
-            LaunchShellView(canvas: canvas, snapshot: snapshot)
+            LaunchShellView(canvas: canvas, snapshot: snapshot, railSide: railSide)
         } else {
             failureBody
         }
@@ -94,6 +95,9 @@ struct KindredLoadingView: View {
 struct LaunchShellView: View {
     let canvas: Color
     let snapshot: LaunchSnapshot?
+    /// "left"/"right" on the unfolded Duo, where the live chat uses a native
+    /// vertical toolbar and a full-width composer instead of a top bar.
+    var railSide: String = "none"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var slow = false
 
@@ -101,15 +105,25 @@ struct LaunchShellView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                chromeCircle("chevron.left")
-                Spacer(minLength: 12)
-                titlePill
-                Spacer(minLength: 12)
-                chromeCircle("display")
+            if vertical {
+                HStack(alignment: .top, spacing: 0) {
+                    if railSide == "right" { Spacer(minLength: 0) }
+                    verticalRail
+                    if railSide == "left" { Spacer(minLength: 0) }
+                }
+                .padding(.horizontal, 8)
+                .padding(.top, 8)
+            } else {
+                HStack(spacing: 0) {
+                    chromeCircle("chevron.left")
+                    Spacer(minLength: 12)
+                    titlePill
+                    Spacer(minLength: 12)
+                    chromeCircle("display")
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
             Spacer(minLength: 0)
             if slow {
                 Text("Connecting to your server…")
@@ -134,6 +148,37 @@ struct LaunchShellView: View {
             try? await Task.sleep(for: .seconds(2.5))
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { slow = true }
         }
+    }
+
+    private var vertical: Bool { railSide == "left" || railSide == "right" }
+
+    /// Mirrors the Duo's glass toolbar capsule: search, the bot, its computer.
+    private var verticalRail: some View {
+        VStack(spacing: 0) {
+            railGlyph("magnifyingglass")
+            Group {
+                if let snapshot, !snapshot.color.isEmpty {
+                    BotToolbarAvatar(shape: snapshot.shape, color: snapshot.color)
+                        .scaleEffect(26.0 / 30.0)
+                        .frame(width: 26, height: 26)
+                } else {
+                    Circle().fill(Color.primary.opacity(0.12)).frame(width: 26, height: 26)
+                }
+            }
+            .frame(width: 44, height: 44)
+            railGlyph("desktopcomputer")
+        }
+        .padding(.vertical, 4)
+        .frame(width: 52)
+        .background(Capsule().fill(Color.primary.opacity(0.05)))
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+    }
+
+    private func railGlyph(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 17, weight: .medium))
+            .foregroundStyle(.secondary)
+            .frame(width: 44, height: 44)
     }
 
     private func chromeCircle(_ symbol: String) -> some View {
