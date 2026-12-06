@@ -3,7 +3,7 @@ const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className
 const button=(label,fn,text=label)=>{const b=el('button','artifact-format-button',text);b.type='button';b.title=label;b.setAttribute('aria-label',label);b.onclick=fn;return b;};
 const select=(label,options,fn)=>{const s=el('select');s.setAttribute('aria-label',label);for(const [value,text]of options)s.append(new Option(text,value));s.onchange=()=>fn(s.value);return s;};
 const letters=n=>{let s='';for(n++;n;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s;};
-const fonts=[['Inter','Sans serif'],['Georgia','Serif'],['Arial','Arial'],['Courier New','Monospace']];
+const fonts=[['Geist','Sans serif'],['Inter','Inter'],['Georgia','Serif'],['Arial','Arial'],['Courier New','Monospace']];
 export function parseSheetPaste(text){
  const rows=[[]];let value='',quoted=false;
  for(let i=0;i<text.length;i++){const c=text[i];if(c==='"'&&(quoted||!value)){if(quoted&&text[i+1]==='"'){value+='"';i++;}else quoted=!quoted;}
@@ -41,7 +41,7 @@ export function createSheetEditor(value,onDirty=()=>{}){
  function choose(i,j,extend=false){commit();selected=[i,j];if(!extend)anchor=[i,j];input.value=rows[i][j];updateSelection();}
  function updateSelection(){
   const [a,b,c,d]=bounds();address.textContent=letters(a===c&&b===d?selected[1]:b)+(a+1)+(a===c&&b===d?'':':'+letters(d)+(c+1));
-  const st=styles[key()]||{};font.value=st.fontFamily||'Inter';size.value=String(parseFloat(st.fontSize)||16);bar.querySelector('[aria-label="Text alignment"]').value=st.textAlign||'left';
+  const st=styles[key()]||{};font.value=st.fontFamily||'Geist';size.value=String(parseFloat(st.fontSize)||16);bar.querySelector('[aria-label="Text alignment"]').value=st.textAlign||'left';
   for(const control of colourControls){const none=control.property==='backgroundColor'&&(!st.backgroundColor||st.backgroundColor==='transparent'),current=hex(st[control.property]|| (control.property==='color'?getComputedStyle(table.querySelector(`[data-row="${selected[0]}"][data-col="${selected[1]}"] input`)).color:'#ffffff'));control.color.value=current;control.swatch.style.backgroundColor=none?'transparent':current;control.swatch.classList.toggle('no-fill',none);control.state.textContent=none?'None':current;}
   removeFill.disabled=!st.backgroundColor||st.backgroundColor==='transparent';
   for(const [label,on]of [['Bold',st.fontWeight==='700'],['Italic',st.fontStyle==='italic']])bar.querySelector(`[aria-label="${label}"]`).setAttribute('aria-pressed',String(on));
@@ -73,4 +73,4 @@ export function createSheetEditor(value,onDirty=()=>{}){
    };td.append(cell);tr.append(td);});table.append(tr);});refreshValues();}
  paint();return {root,destroy(){},snapshot:()=>{commit();return {state:{...value.state,rows:rows.map(r=>[...r]),cellStyles:styles},source:sheetSource(),language:'html'};}};
 }
-export function sheetSource(){return `<!--kindred-sheet-v1--><style>body{margin:0;padding:24px;font:16px/1.6 Inter,system-ui,sans-serif}table{border-collapse:collapse;width:100%}td{border:1px solid #8886;padding:8px;min-width:100px;white-space:pre-wrap}</style><main><table id="sheet"></table></main><script>const calculateSheet=${calculateSheet.toString()};kindredArtifact.ready.then(s=>{const values=calculateSheet(s.rows||[]),t=document.getElementById('sheet');for(let i=0;i<values.length;i++){const tr=document.createElement('tr');for(let j=0;j<values[i].length;j++){const td=document.createElement('td');td.textContent=String(values[i][j]??'');const st=s.cellStyles?.[i+':'+j]||{};for(const p of ['fontFamily','fontSize','fontWeight','fontStyle','textAlign','color','backgroundColor'])if(typeof st[p]==='string')td.style[p]=st[p];tr.append(td);}t.append(tr);}});<\/script>`;}
+export function sheetSource(){return `<!--kindred-sheet-v1--><style>body{margin:0;padding:24px;font:16px/1.6 Geist,Inter,system-ui,sans-serif}table{border-collapse:collapse;width:100%}td{border:1px solid #8886;padding:8px;min-width:100px;white-space:pre-wrap}</style><main><table id="sheet"></table></main><script>const calculateSheet=${calculateSheet.toString()};kindredArtifact.ready.then(s=>{const values=calculateSheet(s.rows||[]),t=document.getElementById('sheet');for(let i=0;i<values.length;i++){const tr=document.createElement('tr');for(let j=0;j<values[i].length;j++){const td=document.createElement('td');td.textContent=String(values[i][j]??'');const st=s.cellStyles?.[i+':'+j]||{};for(const p of ['fontFamily','fontSize','fontWeight','fontStyle','textAlign','color','backgroundColor'])if(typeof st[p]==='string')td.style[p]=st[p];tr.append(td);}t.append(tr);}});<\/script>`;}

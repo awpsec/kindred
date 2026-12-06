@@ -28,7 +28,7 @@ const assert=require('node:assert/strict');
     code.remove();doc.remove();sheet.remove();return result;
    },family);
    assert(result.loaded);assert(result.body.startsWith(family)||result.body.startsWith('"'+family+'"'),JSON.stringify(result));
-   assert.match(result.composer,new RegExp(family));assert.match(result.code,/Liberation Mono/);assert.match(result.doc,/^Inter/);assert.match(result.sheet,/^Inter/);assert.equal(result.size,originalScale);
+   assert.match(result.composer,new RegExp(family));assert.match(result.code,/Liberation Mono/);assert.match(result.doc,/^Geist/);assert.match(result.sheet,/^Geist/);assert.equal(result.size,originalScale);
    assert.equal(await p.locator('#prompt').innerText(),'Keep this draft while changing fonts.');
    const theme=p.getByRole('combobox',{name:'Theme',exact:true});await theme.click();
    const menu=p.getByRole('listbox');await menu.waitFor();

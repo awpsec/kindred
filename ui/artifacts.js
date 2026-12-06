@@ -18,6 +18,8 @@ export function loadArtifactFrame(frame,document){
 let fontStyles;
 function bundledFontStyles(){
  if(!fontStyles)fontStyles=Promise.all([
+  ['Geist','Geist-Variable.ttf','100 900','normal','truetype'],
+  ['Geist','Geist-VariableItalic.ttf','100 900','italic','truetype'],
   ['Inter','InterVariable.woff2','100 900','normal','woff2'],
   ['Inter','InterVariable-Italic.woff2','100 900','italic','woff2'],
   ['Liberation Mono','LiberationMono-Regular.ttf','400','normal','truetype'],
@@ -46,7 +48,7 @@ export async function artifactDocument(source,language,bootstrap=''){
  // No same-origin, top-navigation, popups, forms, downloads or native IPC rights.
  const policy="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; media-src data: blob:; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'";
  const fonts=await bundledFontStyles();
- const head=`<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"><style>${fonts}:root{--font-sans:Inter,system-ui,sans-serif;--font-mono:"Liberation Mono",monospace}body{margin:24px;font:15px/1.5 var(--font-sans);color:#202225;background:#fff}button,input,select,textarea{font:inherit}code,pre,kbd,samp{font-family:var(--font-mono)}button{cursor:pointer}pre{white-space:pre-wrap}*{box-sizing:border-box}</style>${bootstrap?'<script>'+escapeScript(bootstrap)+'</script>':''}`;
+ const head=`<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"><style>${fonts}:root{--font-sans:Geist,Inter,system-ui,sans-serif;--font-mono:"Liberation Mono",monospace}body{margin:24px;font:15px/1.5 var(--font-sans);color:#202225;background:#fff}button,input,select,textarea{font:inherit}code,pre,kbd,samp{font-family:var(--font-mono)}button{cursor:pointer}pre{white-space:pre-wrap}*{box-sizing:border-box}</style>${bootstrap?'<script>'+escapeScript(bootstrap)+'</script>':''}`;
  if(language==='html'){
   // Preserve full documents rather than nesting a second html/head/body tree.
   if(/<head\b[^>]*>/i.test(source))return source.replace(/<head\b[^>]*>/i,match=>match+head);

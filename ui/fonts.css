@@ -14,5 +14,5 @@
 :root[data-interface-font="dm-sans"]{--font-sans:'DM Sans',Geist,system-ui,sans-serif}
 :root[data-interface-font="manrope"]{--font-sans:Manrope,Geist,system-ui,sans-serif}
 :root[data-interface-font="system"]{--font-sans:-apple-system,system-ui,sans-serif}
-:root{--font-document:Inter,system-ui,sans-serif;--font-sans:Geist,Inter,system-ui,sans-serif;--font-mono:"Liberation Mono",monospace}
+:root{--font-document:Geist,Inter,system-ui,sans-serif;--font-sans:Geist,Inter,system-ui,sans-serif;--font-mono:"Liberation Mono",monospace}
 code,pre,kbd,samp{font-family:var(--font-mono)}
