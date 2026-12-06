@@ -54,7 +54,7 @@ const quote=s=>"'"+s.replaceAll("'","''")+"'";
   assert.equal(await p.evaluate(()=>window.__KINDRED_DICTATION_MODELS),true);
   assert.equal((await call(p,'dictation_status')).enabled,false);
   await assert.rejects(()=>call(p,'configure_dictation',{enabled:true,modelName:'../outside'}));
-  await p.locator('#settings-button').click();await p.getByRole('switch',{name:'Enable dictation'}).check();
+  await (async()=>{await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();await p.getByRole('switch',{name:'Enable dictation'}).check();
   let status=await call(p,'dictation_status');assert.equal(status.phase,'idle');assert(status.models.every(m=>!m.downloaded));
   const modelRoot=path.join(currentRoot,'profiles',key,'dictation');assert(!fs.existsSync(modelRoot));
   const picker=p.getByRole('button',{name:'Dictation model',exact:true});await picker.click();
@@ -78,7 +78,7 @@ const quote=s=>"'"+s.replaceAll("'","''")+"'";
   await p.getByRole('button',{name:'Stop dictating',exact:true}).waitFor();await p.waitForFunction(()=>document.querySelector('#prompt').value.trim().length>0,{},{timeout:25000});
   assert(await p.getByRole('button',{name:'Stop dictating',exact:true}).isVisible());await p.screenshot({path:path.join(root,'native-live-dictation.png')});
   await p.getByRole('button',{name:'Stop dictating',exact:true}).click();await p.getByRole('button',{name:'Dictate',exact:true}).waitFor();assert(!(await p.locator('#prompt').evaluate(n=>n.innerText)).startsWith('\n'));
-  await p.locator('#settings-button').click();
+  await (async()=>{await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();
   console.log('Live native transcript appeared before Stop; model switching begins.');
   const modelChecks=[];
   if(process.env.KINDRED_LARGE_MODEL_DIR){

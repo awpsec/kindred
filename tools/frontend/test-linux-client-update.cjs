@@ -51,7 +51,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     sessionStorage.setItem('kindred-token',token);window.__KINDRED_LINUX_UPDATER=supported;window.fixture={opened:0};
     window.__TAURI__={core:{invoke:async name=>{if(name==='open_linux_update'){fixture.opened++;return;}throw Error('Unexpected IPC '+name);}}};
    },{token,supported});
-   await p.goto(origin);await p.locator('#settings-button').click();
+   await p.goto(origin);await (async()=>{await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();
    const action=p.getByRole('button',{name:'Install downloaded AppImage…'});
    if(supported)await action.waitFor();else await p.locator('.general-settings-form').waitFor();
    assert.equal(await action.count(),supported?1:0);

@@ -20,7 +20,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
  });
  await context.addInitScript(t=>sessionStorage.setItem('kindred-token',t),token);
  await page.goto(origin);await page.locator('#heading').filter({hasText:'Piper'}).waitFor();
- await page.locator('#settings-button').click();
+ await (async()=>{await page.locator('#identity-button').click();await page.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();
  const tiles=page.locator('.progress-choices');await tiles.scrollIntoViewIfNeeded();
  assert(await page.getByRole('radio',{name:'Balanced',exact:true}).isChecked());
  for(const mode of ['Calm','Frequent','Balanced']){

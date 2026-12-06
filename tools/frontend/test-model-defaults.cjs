@@ -12,7 +12,7 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
   if(['/api/codex/models','/api/openrouter/models'].includes(path))return route.fulfill({json:{data:[{model:'model-a',displayName:'Model A',isDefault:true,reasoning:true},{model:'model-b',displayName:'Model B',reasoning:true},...(path.includes('openrouter')?[...Array.from({length:2000},(_,i)=>({model:'vendor/model-'+i,displayName:'Other model '+i})),{model:'z-ai/glm-5.3-flash',displayName:'Z.ai: GLM 5.3 Flash',reasoning:true}]:[])]}});
   return route.continue();
  });
- await page.goto(origin);await page.locator('#settings-button').click();
+ await page.goto(origin);await (async()=>{await page.locator('#identity-button').click();await page.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();
  const provider=page.getByLabel('Default provider'),form=provider.locator('xpath=ancestor::form');await provider.waitFor();
  await form.getByLabel('Model',{exact:true}).selectOption('model-b');await form.getByLabel('Thinking level',{exact:true}).selectOption('high');
  await form.getByRole('button',{name:'Save default',exact:true}).click();await form.getByText(/Default saved/).waitFor();

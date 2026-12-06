@@ -17,7 +17,7 @@ const assert=require('node:assert/strict');
  await p.locator('#bot-form [name=name]').pressSequentially('My teammate',{delay:35});
  assert(await p.evaluate(()=>window.avatarBefore===document.querySelector('#new-avatar-button .character')),'Typing must preserve the avatar instance');
  await p.evaluate(()=>document.querySelector('#bot-dialog').close());
- await p.locator('#settings-button').click();await p.locator('#settings-dialog').getByRole('button',{name:'Connections',exact:true}).click();
+ await (async()=>{await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();await p.locator('#settings-dialog').getByRole('button',{name:'Connections',exact:true}).click();
  const card=p.locator('.ai-account').filter({has:p.locator('summary strong',{hasText:'Local model'})});await card.locator(':scope > summary').click();
  p.once('dialog',d=>d.dismiss());await card.getByRole('button',{name:'Remove provider',exact:true}).click();assert(!removed);
  p.once('dialog',d=>d.accept());await card.getByRole('button',{name:'Remove provider',exact:true}).click();await card.waitFor({state:'detached'});assert(removed);

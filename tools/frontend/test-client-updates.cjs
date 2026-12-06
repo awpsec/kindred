@@ -40,7 +40,7 @@ const windows={...pkg,version:'0.52.0',channel:'stable',platform:'windows-x86_64
     return route.fulfill({json:data});
    });
    await page.route('**/updates/stable.json',route=>route.fulfill({json:envelope(windows)}));
-   await page.goto(origin);await page.waitForFunction(()=>!document.querySelector('#server-version').textContent.includes('Connecting'));await page.locator('#settings-button').click();
+   await page.goto(origin);await page.waitForFunction(()=>!document.querySelector('#server-version').textContent.includes('Connecting'));await (async()=>{await page.locator('#identity-button').click();await page.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();
    await page.locator('[data-client-version]').waitFor();
    if(spec.platform)await page.getByRole('button',{name:'Check for updates',exact:true}).click();
    const expected=spec.unknown?'Unknown':spec.version||'0.51.0';

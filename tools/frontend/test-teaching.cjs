@@ -97,7 +97,7 @@ export class RFB extends EventTarget {
   await p.waitForFunction(()=>document.querySelector('#prompt').value==='');assert.equal(sends.length,1);assert.equal(sends[0].prompt.trim(),'/weekly-report');
   // Reload and library discovery use the persisted entry, not transient UI state.
   await p.reload();await p.locator('#bots').getByRole('button',{name:'Piper',exact:true}).click();
-  await p.locator('#settings-button').click();await p.getByRole('button',{name:'Skills',exact:true}).click();
+  await (async()=>{await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();await p.getByRole('button',{name:'Skills',exact:true}).click();
   await p.locator('.skill-row').filter({hasText:'Weekly report'}).waitFor();await p.locator('#settings-close').click();
   // Re-teaching a name asks before replacement. Declining keeps both copies intact.
   await start();await add('A replacement procedure.');await bar.getByRole('button',{name:'Finish',exact:true}).click();

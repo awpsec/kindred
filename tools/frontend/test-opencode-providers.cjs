@@ -12,7 +12,7 @@ const {server,token}=require('./fixtures/desktop.cjs');const assert=require('nod
   if(match){if(match[2]==='key'){const body=req.postDataJSON();writes.push({id:match[1],...body});accounts.find(a=>a.id===match[1]).connected=!!body.key;return route.fulfill({json:{saved:true}});}return route.fulfill({json:{data:[{model:'kimi-k2.6',displayName:'Kimi K2.6',reasoning:true}]}});}
   return route.continue();
  });
- await page.goto(origin);await page.locator('#settings-button').click();await page.locator('#settings-dialog').getByRole('button',{name:'Connections',exact:true}).click();
+ await page.goto(origin);await (async()=>{await page.locator('#identity-button').click();await page.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();await page.locator('#settings-dialog').getByRole('button',{name:'Connections',exact:true}).click();
  const card=name=>page.locator('.ai-account').filter({has:page.locator('summary strong',{hasText:name})});
  const row=card('OpenCode');await row.waitFor();assert.equal(await row.count(),1);await row.locator(':scope > summary').click();
  assert.equal(await row.getByRole('link',{name:'Get API key'}).getAttribute('href'),'https://opencode.ai/auth');

@@ -35,7 +35,7 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
    return route.continue();
   });
   await context.addInitScript(t=>sessionStorage.setItem('kindred-token',t),token);await p.goto(origin);
-  await p.locator('#settings-button').click();await p.locator('#settings-dialog').getByRole('button',{name:'Connections',exact:true}).click();
+  await (async()=>{await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();await p.locator('#settings-dialog').getByRole('button',{name:'Connections',exact:true}).click();
   const cards=p.locator('.ai-account'),card=name=>cards.filter({has:p.locator('.ai-account-summary strong',{hasText:name})});
   await cards.nth(5).waitFor();await card('Existing custom').locator(':scope > summary').click();
   await card('Existing custom').getByText('2 models available',{exact:true}).waitFor();assert.equal(reads.filter(r=>r.id===existing&&r.startup).length,1);
@@ -60,7 +60,7 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
   await p.evaluate(()=>document.querySelector('#settings-dialog').close());await p.locator('#new-bot').click();await p.locator('#new-menu').getByRole('button',{name:'New bot',exact:true}).click();
   await p.locator('#bot-form [name=provider]').selectOption(providers.find(p=>p.name==='Example models').id);await p.locator('#new-model-controls [name=model] option[value=alpha]').waitFor({state:'attached'});assert.equal(await p.locator('#new-model-controls [name=model] option[value=beta]').count(),1);
   const beforeRefresh=reads.length;await p.locator('#new-model-controls').getByRole('button',{name:'Refresh models',exact:true}).click();await p.locator('#new-model-controls [name=model] option[value=gamma]').waitFor({state:'attached'});assert(reads.slice(beforeRefresh).some(r=>r.method==='POST'&&!r.startup));
-  await p.evaluate(()=>document.querySelector('#bot-dialog').close());await p.setViewportSize({width:390,height:844});await p.locator('#mobile-menu').click();await p.locator('#settings-button').click();await p.locator('#settings-dialog').getByRole('button',{name:'Connections',exact:true}).click();await card('Local inference').locator(':scope > summary').click();
+  await p.evaluate(()=>document.querySelector('#bot-dialog').close());await p.setViewportSize({width:390,height:844});await p.locator('#mobile-menu').click();await (async()=>{await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();await p.locator('#settings-dialog').getByRole('button',{name:'Connections',exact:true}).click();await card('Local inference').locator(':scope > summary').click();
   const row=await card('Local inference').boundingBox();assert(row.width<=390);assert(await p.locator('#settings-dialog').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
   const tabs=await p.locator('#settings-nav button').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {left:r.left,right:r.right};}));assert(tabs.length>=5);assert(tabs.every(r=>r.left>=0&&r.right<=390),'Every settings tab fits on mobile');
   await p.locator('#settings-nav').getByRole('button',{name:'Computer',exact:true}).click();await p.locator('#settings-nav').getByRole('button',{name:'Connections',exact:true}).click();await card('Local inference').locator(':scope > summary').click();

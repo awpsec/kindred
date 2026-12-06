@@ -52,7 +52,7 @@ const quote=s=>"'"+s.replaceAll("'","''")+"'";
  const call=(p,command,args={})=>p.evaluate(({command,args})=>window.__TAURI__.core.invoke(command,args),{command,args});
  try{
   prepare('permissions',source);launch();const p=await attach();await p.locator('#app').waitFor({state:'visible'});await until(async()=>(await call(p,'local_access_status')).device_id);
-  await p.locator('#settings-button').click();await p.locator('#settings-dialog').getByRole('button',{name:'Computer',exact:true}).click();
+  await (async()=>{await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();await p.locator('#settings-dialog').getByRole('button',{name:'Computer',exact:true}).click();
   await p.getByRole('button',{name:'Desktop permissions',exact:true}).click();
   const child=await until(()=>browser.contexts().flatMap(c=>c.pages()).find(p=>p.url().includes('/local-access.html')));
   await child.locator('#mode').waitFor();assert(child.url().includes('embedded=1'));assert(await child.locator('.dialog-chrome').count()===0);

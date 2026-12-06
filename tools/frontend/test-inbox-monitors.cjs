@@ -25,7 +25,7 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
    return route.continue();
   });
   await context.addInitScript(t=>sessionStorage.setItem('kindred-token',t),token);await p.goto(origin);await p.locator('#app').waitFor({state:'visible'});
-  await p.locator('#settings-button').click();await p.locator('#settings-nav').getByRole('button',{name:'Routines',exact:true}).click();
+  await (async()=>{await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();await p.locator('#settings-nav').getByRole('button',{name:'Routines',exact:true}).click();
   await p.getByRole('button',{name:'Daily review',exact:true}).waitFor();await p.getByRole('button',{name:'Add routine',exact:true}).click();await p.locator('#routine-form').getByLabel('Schedule',{exact:true}).selectOption('activity');const d=p.locator('.inbox-monitor-dialog');
   assert.equal(await d.getByLabel('Detection',{exact:true}).inputValue(),'fast');await d.getByLabel('Routine name').fill('Important work mail');
   await d.getByRole('button',{name:'Create routine',exact:true}).click();await d.waitFor({state:'detached'});await p.locator('.monitor-heading').getByText('Monitoring',{exact:true}).waitFor();assert.equal(await p.locator('.monitor-row').getAttribute('open'),null);assert((await p.locator('.monitor-heading').boundingBox()).height<40);await p.screenshot({path:path.join(artifacts,'inbox-monitors-'+engine+'-compact.png')});await p.locator('.monitor-heading').click();await p.getByText('Fast checks · every 15 seconds',{exact:true}).waitFor();assert.equal(writes.length,1);

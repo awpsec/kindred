@@ -53,7 +53,7 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
    // Cached General controls are interactive before a slow refresh and never fade later.
    let release,started=false;
    await page.route(origin+'/api/settings',async route=>{started=true;await new Promise(r=>release=r);await route.continue();});
-   await page.locator('#settings-button').click();await page.locator('.general-settings-form').waitFor();
+   await (async()=>{await page.locator('#identity-button').click();await page.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();await page.locator('.general-settings-form').waitFor();
    await page.waitForFunction(()=>document.querySelector('#settings-content').getAnimations().length===0);
    assert(started);
    await page.getByLabel('Text size',{exact:true}).focus();
@@ -132,7 +132,7 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
    for(const theme of ['dark','light'])for(const width of [1320,390]){
     await page.setViewportSize({width,height:900});await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;KindredReadingSize.set(150);},theme);
     if(!await page.locator('#settings-button').isVisible())await page.locator('#mobile-menu').click();
-    await page.locator('#settings-button').click();await page.locator('.general-settings-form').waitFor();await page.waitForTimeout(250);
+    await (async()=>{await page.locator('#identity-button').click();await page.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();await page.locator('.general-settings-form').waitFor();await page.waitForTimeout(250);
     assert(await page.locator('#settings-dialog').evaluate(n=>{const r=n.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&r.top>=-1&&r.bottom<=innerHeight+1;}));
     await page.waitForFunction(()=>!document.querySelector('#settings-dialog').getAnimations({subtree:true}).some(a=>a.effect?.getTiming().iterations!==Infinity&&a.playState==='running'));await settle();
     const visit=await page.locator('#settings-content').evaluate(n=>({top:n.scrollTop,focus:document.activeElement.outerHTML.slice(0,300),events:window.settingsEvents}));

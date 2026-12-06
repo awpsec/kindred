@@ -26,7 +26,7 @@ const assert=require('node:assert/strict');
   assert.equal(await area.getByText(initial,{exact:true}).count(),1,'Persisted replies are not repeated by live events');
   assert.equal(await area.locator('.activity').count(),0,'Raw activity defaults off');
   await area.getByRole('button',{name:'Take over',exact:true}).waitFor();
-  await p.locator('#settings-button').click();
+  await (async()=>{await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();
   const toggle=p.getByRole('switch',{name:'Show activity in chats',exact:true});await toggle.check();
   await p.waitForFunction(()=>document.querySelector('#content .activity'));
   assert.equal(general.show_activity,true);
@@ -36,7 +36,7 @@ const assert=require('node:assert/strict');
   messages.push({seq:3,sender:'piper',text:final,kind:'result',run_id:run.id,source_event_seq:12,created:now+1});events.push({seq:12,kind:'assistant',body:{text:final},created:now+1});
   await area.getByText(final,{exact:true}).waitFor();assert.equal(await area.getByText(initial,{exact:true}).count(),1);assert.equal(await area.getByText(final,{exact:true}).count(),1);
   await p.reload();await area.getByText(final,{exact:true}).waitFor();assert.equal(await area.getByText(initial,{exact:true}).count(),1);assert.equal(await area.locator('.activity').count(),0);
-  await p.locator('#settings-button').click();await p.getByRole('switch',{name:'Show activity in chats',exact:true}).check();await p.waitForFunction(()=>document.querySelector('#content .activity'));
+  await (async()=>{await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();await p.getByRole('switch',{name:'Show activity in chats',exact:true}).check();await p.waitForFunction(()=>document.querySelector('#content .activity'));
   await p.reload();await area.locator('.activity').waitFor();assert.equal(await area.getByText(initial,{exact:true}).count(),1);assert.equal(await area.getByText(final,{exact:true}).count(),1);
   assert.deepEqual(errors,[]);console.log(engine+': public replies stay visible during completion and reload; global activity off/on persists; sign-in request remains visible.');
  } finally {await browser.close();server.close();}

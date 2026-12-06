@@ -48,7 +48,7 @@ fs.mkdirSync(out,{recursive:true});
   const bold=await editor.evaluate(n=>({html:n.innerHTML,weights:[...n.querySelectorAll('*')].map(e=>getComputedStyle(e).fontWeight),richText:!!n.querySelector('b,strong,i,em,u'),text:n.value}));
   if(bold.richText||bold.weights.some(w=>Number(w)>400))failures.push({density,unexpectedRichText:bold});
   await editor.fill('Restored normal draft');
-  await p.locator('#settings-button').click();await p.locator('.settings-dialog').waitFor({state:'visible'});
+  await (async()=>{await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();await p.locator('.settings-dialog').waitFor({state:'visible'});
   const tabs=await p.locator('.settings-nav button').allTextContents();
   for(const [width,height] of [[1100,760],[800,650],[640,480]])for(const size of [100,150]){
    await p.setViewportSize({width,height});await p.evaluate(size=>{KindredReadingSize.set(size);document.documentElement.dataset.theme=size===150?'light':'dark';},size);

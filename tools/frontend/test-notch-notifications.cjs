@@ -134,7 +134,7 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
     sessionStorage.setItem('kindred-token',token);window.__KINDRED_DESKTOP={platform};window.calls=[];
     window.__TAURI__={core:{invoke:async(command,args)=>{calls.push({command,args});if(command==='notification_status')return{enabled:true,notch:{supported:platform==='macos',enabled:false}};return null;}}};
    },{platform,token});
-   await page.goto(origin);await page.locator('#settings-button').click();
+   await page.goto(origin);await (async()=>{await page.locator('#identity-button').click();await page.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();
    if(platform==='macos'){
     const toggle=page.getByRole('switch',{name:'Notch notifications',exact:true});await toggle.waitFor();await toggle.click();
     assert(await page.evaluate(()=>calls.some(c=>c.command==='set_notch_notifications'&&c.args.enabled===true)));

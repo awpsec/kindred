@@ -21,7 +21,7 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
   });
   await context.addInitScript(t=>sessionStorage.setItem('kindred-token',t),token);await p.goto(origin);
   await p.locator('#bot-details').click();await p.locator('.bot-identity-form').waitFor();assert.equal(await p.locator('#computer-preview-image').count(),0);
-  hold=true;await p.locator('#settings-button').click();await p.locator('#settings-dialog').getByRole('button',{name:'Bot Computer',exact:true}).click();
+  hold=true;await (async()=>{await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();await p.locator('#settings-dialog').getByRole('button',{name:'Bot Computer',exact:true}).click();
   const choice=p.getByRole('combobox',{name:'Preview bot screen',exact:true});assert.equal(await choice.inputValue(),'piper');assert.deepEqual(await choice.locator('option').allTextContents(),['Piper’s screen','Izabella’s screen']);
   for(let i=0;i<100&&!release;i++)await p.waitForTimeout(20);assert(release,'Piper preview is in flight');
   await choice.selectOption('iz');release();

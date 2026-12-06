@@ -25,7 +25,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
  if(scenario!=='pane-hidden'){await page.evaluate(async()=>{await(await import('/app.js')).openComputer(false,true);});
  await page.waitForFunction(async()=>!!(await import('/app.js')).state.desktopConnected);}
  const initial=sessions.length;
- await page.locator('#settings-button').click();await page.locator('#settings-dialog').getByRole('button',{name:'Bot Computer',exact:true}).click();
+ await (async()=>{await page.locator('#identity-button').click();await page.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();await page.locator('#settings-dialog').getByRole('button',{name:'Bot Computer',exact:true}).click();
  const action=scenario==='shutdown'?'Shut down':scenario==='start'?'Start computer':'Reboot computer';
  const click=page.getByRole('button',{name:action,exact:true}).click();click.catch(()=>{});await bounded(actionReceived,'VM request');
  if(['selection','account','closed'].includes(scenario))await page.evaluate(async scenario=>{const {state,disconnectDesktop}=await import('/app.js');if(scenario==='selection'){state.screenBotId='another-bot';state.bot=state.bots.find(b=>b.id==='another-bot');state.chat=null;}if(scenario==='account')state.token='another-synthetic-account';if(scenario==='closed'){document.getElementById('computer-panel').hidden=true;disconnectDesktop();}},scenario);

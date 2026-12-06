@@ -56,7 +56,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   await p.getByRole('button',{name:'Always allow',exact:true}).click();
   assert(await p.evaluate(()=>calls.some(c=>c.command==='decide_microphone_permission'&&c.args.requestId==='permanent'&&c.args.remember===true)));
   const enumerationCount=await p.evaluate(()=>window.enumerations||0);
-  await p.locator('#settings-button').click();await p.getByRole('button',{name:'Refresh microphones',exact:true}).waitFor();
+  await (async()=>{await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();await p.getByRole('button',{name:'Refresh microphones',exact:true}).waitFor();
   assert.equal(await p.getByText('Microphone access:',{exact:false}).count(),0);
   assert.equal(await p.getByRole('button',{name:'Ask again next time',exact:true}).count(),0);
   assert.equal(await p.evaluate(()=>window.enumerations||0),enumerationCount,'Opening Settings must not enumerate devices');
@@ -66,8 +66,8 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   const failedBefore=await p.evaluate(()=>contexts.filter(c=>c.failed).length);await mic.click();
   await p.waitForFunction(n=>contexts.filter(c=>c.failed).length>n,failedBefore);await p.waitForFunction(()=>document.querySelector('.dictation-button').disabled===false);
   assert(await p.evaluate(()=>tracks.every(t=>t.readyState==='ended')),'Stalled audio close must still release the microphone');
-  await p.locator('#settings-button').click();await p.locator('#settings-dialog').evaluate(d=>{d.animate=()=>({cancel(){}});});await p.locator('#settings-close').click();await p.locator('#settings-dialog').waitFor({state:'hidden'});assert.equal(await p.locator('#settings-dialog').isVisible(),false);
-  await p.locator('#settings-button').click();
+  await (async()=>{await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();await p.locator('#settings-dialog').evaluate(d=>{d.animate=()=>({cancel(){}});});await p.locator('#settings-close').click();await p.locator('#settings-dialog').waitFor({state:'hidden'});assert.equal(await p.locator('#settings-dialog').isVisible(),false);
+  await (async()=>{await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();
   await p.getByRole('switch',{name:'Enable dictation',exact:true}).uncheck();
   const disabledCaptures=await p.evaluate(()=>captureCount);
   await p.evaluate(()=>document.querySelector('.dictation-button').onclick());
