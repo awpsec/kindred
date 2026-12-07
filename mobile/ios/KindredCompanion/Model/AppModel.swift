@@ -423,7 +423,6 @@ final class AppModel {
         cancelRetry(id)
         accounts.removeAll { $0.id == id }
         CachedWebAppearance.clear(accountID: id)
-        LaunchSnapshot.clear(accountID: id)
         if activeAccountID == id {
             activeAccountID = accounts.max { $0.lastUsedAt < $1.lastUsedAt }?.id
         }

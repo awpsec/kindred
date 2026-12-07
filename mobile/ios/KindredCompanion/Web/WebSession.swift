@@ -39,7 +39,6 @@ final class WebPresentationState {
     var toolbarVertical = false
     var reduceMotion = false
     var toolbarLength: CGFloat = 280
-    var launchSnapshot: LaunchSnapshot?
 }
 
 @MainActor
@@ -103,16 +102,7 @@ final class WebSession: NSObject {
     private var layoutHeight: CGFloat = 0
     private var layoutComposerBottom: CGFloat = 0
     private var layoutKeyboardVisible = false
-    private(set) var layoutRailSide = "none"
-    /// Side of the native vertical toolbar the live page will use ("left"/"right"), or "none"
-    /// when the conversation keeps a horizontal top bar. Known before the page paints.
-    var launchRailSide: String { presentation.usesNativeRail ? layoutRailSide : "none" }
-    /// Window-space positions of the live vertical toolbar and composer, measured by the
-    /// web host before the page paints, so the launch shell draws them in the same places.
-    private(set) var launchGeometry: LaunchShellGeometry?
-    func updateLaunchGeometry(_ geometry: LaunchShellGeometry?) {
-        if launchGeometry != geometry { launchGeometry = geometry }
-    }
+    private var layoutRailSide = "none"
     private var railLayoutGeneration: UInt64 = 0
     private(set) var railRevision = 0
     private var lastRailFrame: CGRect?
@@ -174,7 +164,6 @@ final class WebSession: NSObject {
             self.webView.callAsyncJavaScript("return window.__kindredNativeComposer?.perform(command)",
                 arguments:["command":command],in:nil,in:.page) { _ in }
         }
-        presentation.launchSnapshot = LaunchSnapshot.load(accountID: account.id)
         // Match a saved explicit appearance before the first web frame arrives.
         if let saved = CachedWebAppearance.load(accountID: account.id), !saved.followsSystem {
             presentation.canvas = saved.color
@@ -757,13 +746,6 @@ final class WebSession: NSObject {
             }
             if let body = message.body as? [String: Any], body["action"] as? String == "conversation-target-clear" {
                 conversationTarget = nil
-                return
-            }
-            if let body = message.body as? [String: Any], body["action"] as? String == "launch-snapshot" {
-                guard let title = body["title"] as? String, title.count <= 160,
-                      let color = body["color"] as? String, color.isEmpty || color.range(of: "^#[0-9a-fA-F]{6}$", options: .regularExpression) != nil,
-                      let shape = body["shape"] as? String, shape.count <= 32 else { return }
-                LaunchSnapshot(title: title, color: color, shape: BotToolbarAvatar.supports(shape: shape) ? shape : "round").save(accountID: accountID)
                 return
             }
             if let body = message.body as? [String: Any], body["action"] as? String == "launch-ready" {
@@ -1493,40 +1475,6 @@ extension WebSession: UIContextMenuInteractionDelegate {
 
 /// Public appearance preference only; no credentials or page content. Cache the
 /// account's last known theme for cold launch before the server responds.
-/// The last conversation header, so a cold start can draw the familiar frame
-/// immediately instead of a generic splash. Holds no message content.
-struct LaunchShellGeometry: Equatable {
-    /// Top-left corner of the 52-pt vertical toolbar capsule.
-    var railOrigin: CGPoint
-    /// Bottom edge and horizontal extent of the composer capsule.
-    var composerBottom: CGFloat
-    var composerMinX: CGFloat
-    var composerMaxX: CGFloat
-}
-
-struct LaunchSnapshot: Codable, Equatable {
-    let title: String
-    let color: String
-    let shape: String
-    private static func location(accountID: UUID) -> URL? {
-        guard let support = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else { return nil }
-        return support.appendingPathComponent("Kindred/Launch", isDirectory: true).appendingPathComponent(accountID.uuidString + ".json")
-    }
-    static func load(accountID: UUID) -> Self? {
-        guard let url = location(accountID: accountID), let data = try? Data(contentsOf: url),
-              let saved = try? JSONDecoder().decode(Self.self, from: data), saved.title.count <= 160 else { return nil }
-        return saved
-    }
-    static func clear(accountID: UUID) {
-        if let url = location(accountID: accountID) { try? FileManager.default.removeItem(at: url) }
-    }
-    func save(accountID: UUID) {
-        guard let url = Self.location(accountID: accountID), let data = try? JSONEncoder().encode(self) else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-    }
-}
-
 struct CachedWebAppearance: Codable {
     let rgb: [Double]
     let followsSystem: Bool
