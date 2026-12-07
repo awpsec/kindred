@@ -68,6 +68,7 @@ fn main() {
             "window_action",
             "start_desktop",
             "notification_status",
+            "wake_notifications",
             "test_notification",
             "set_notch_notifications",
             "notch_action",

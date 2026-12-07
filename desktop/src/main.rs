@@ -261,6 +261,7 @@ fn main() {
             desktop::window_action,
             desktop::start_desktop,
             desktop::notification_status,
+            desktop::wake_notifications,
             desktop::test_notification,
             notch::set_notch_notifications,notch::notch_action,
             local_access::open_local_access,

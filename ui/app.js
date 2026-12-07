@@ -609,8 +609,11 @@ async function chooseBot(b) {
   await showCachedConversation();
   await refresh(true);
 }
+// Live update connection state (see connectLive).
+let liveAbort=null,liveToken='',liveConnected=false,liveTimer=0,liveLast=-Infinity;
 async function refresh(force = false) {
   if (!state.token) return;
+  if(liveToken!==state.token)void connectLive();
   if (state.refreshing) {
     if (force) state.pendingRefresh = true;
     return;
@@ -5034,8 +5037,57 @@ window.addEventListener('online',refreshOnForeground);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){activityWasHidden=true;updateReactions();}else refreshOnForeground();});
 window.addEventListener('pagehide',()=>{activityWasHidden=true;});
 window.addEventListener('pageshow',()=>{if(!document.hidden)beginActivityResume();});
+// Live updates: the server signals any change the app shows (a message, task
+// step, approval, notification…) and the app refreshes at once. Polling stays
+// as a slow safety net while connected and the 2.5 s cadence when it is not
+// (an older server, or a network that drops the stream).
+async function connectLive(){
+  const token=state.token;if(!token)return;
+  liveAbort?.abort();const control=new AbortController();liveAbort=control;liveToken=token;
+  let delay=1500,connectedBefore=false;
+  while(!control.signal.aborted&&state.token===token){
+    try{
+      const res=await fetch('/api/live',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:control.signal});
+      // Older servers (and test fixtures) answer with an error or an ordinary page.
+      if([401,403,404,405].includes(res.status)||res.ok&&!String(res.headers.get('content-type')).startsWith('text/event-stream'))break;
+      if(!res.ok||!res.body)throw Error('live unavailable');
+      const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();let buffer='';
+      for(;;){
+        const {value,done}=await reader.read();if(done)break;
+        buffer+=value;let end;
+        while((end=buffer.indexOf('\n\n'))>=0){
+          const block=buffer.slice(0,end);buffer=buffer.slice(end+2);
+          if(!/^data:/m.test(block))continue;
+          if(/^event: ready$/m.test(block)){
+            liveConnected=true;delay=1500;
+            // A reconnect may have missed changes while the stream was down.
+            if(connectedBefore)liveChanged();connectedBefore=true;
+          }else liveChanged();
+        }
+      }
+    }catch{/* Reconnect below; polling covers the gap. */}
+    liveConnected=false;
+    if(control.signal.aborted||state.token!==token)break;
+    await new Promise(r=>setTimeout(r,delay));delay=Math.min(delay*2,30000);
+  }
+  if(liveAbort===control){liveAbort=null;liveToken='';liveConnected=false;}
+}
+function liveChanged(){
+  if(!state.token||state.token!==liveToken){liveAbort?.abort();return;}
+  if(window.__KINDRED_DESKTOP)void nativeInvoke('wake_notifications',{}).catch(()=>{});
+  else void pollBrowserNotifications();
+  if(document.hidden||liveTimer)return;
+  liveTimer=setTimeout(runLiveRefresh,Math.max(0,250-(performance.now()-liveLast)));
+}
+function runLiveRefresh(){
+  liveTimer=0;
+  if(!state.token||document.hidden)return;
+  if(state.refreshing){liveTimer=setTimeout(runLiveRefresh,100);return;}
+  liveLast=performance.now();
+  void perform(()=>refreshActivityPoll());
+}
 setInterval(() => {
-  if (state.token && !document.hidden) perform(() => refreshActivityPoll());
+  if (state.token && !document.hidden && (!liveConnected || Date.now()-(state.activityReadAt||0)>15000)) perform(() => refreshActivityPoll());
 }, 2500);
 setInterval(() => {
   if (state.token && !document.hidden) updateReactions();
@@ -10506,7 +10558,7 @@ async function playBrowserNotificationSound(current,id){
 }
 async function pollBrowserNotifications() {
   if(window.__KINDRED_DESKTOP||!state.token||browserNotificationBusy||('Notification' in window&&Notification.permission==='denied'))return;
-  browserNotificationBusy=true;
+  browserNotificationBusy=true;browserNotificationPolled=Date.now();
   try {
     const token=state.token;
     const data=await api('/notifications'+(browserNotificationCursor===null?'':'?after='+browserNotificationCursor));
@@ -10535,16 +10587,29 @@ async function pollBrowserNotifications() {
   } catch { /* Retry on the next poll after a temporary connection failure. */ }
   finally {browserNotificationBusy=false;}
 }
-setInterval(()=>void pollBrowserNotifications(),4000);
+let browserNotificationPolled=0;
+setInterval(()=>{if(liveConnected&&Date.now()-browserNotificationPolled<20000)return;void pollBrowserNotifications();},4000);
 async function openNotificationChat(item){
   const token=state.token;
   return perform(async()=>{
-    const event=String(item.id??item.event_id??''),target=/^[0-9]{1,32}$/.test(event)?await api('/notification-target/'+event):item;
+    const event=String(item.id??item.event_id??''),targetRead=/^[0-9]{1,32}$/.test(event)?api('/notification-target/'+event):Promise.resolve(item);
+    const open=async target=>{
+      const chat=state.chats.find(c=>c.id===target.chat_id),bot=state.bots.find(b=>b.id===target.bot_id);
+      if(target.chat_id?.startsWith('dm-')&&bot)await chooseBot(bot);else if(chat&&!chat.bot_only)await chooseChat(chat);else if(bot)await chooseBot(bot);else return false;
+      return true;
+    };
+    // Open the conversation the notification names at once (from the cache when
+    // it has one) and check the target alongside, instead of waiting for the
+    // target lookup and a full refresh before showing anything.
+    const opened=(item.chat_id||item.bot_id)?await open(item):false;
     if(token!==state.token)return;
-    await refresh();if(token!==state.token)return;
+    const target=await targetRead;
+    if(token!==state.token)return;
     if(target.unavailable){notice('This notification is no longer available in this profile.',true);return;}
-    const chat=state.chats.find(c=>c.id===target.chat_id),bot=state.bots.find(b=>b.id===target.bot_id);
-    if(target.chat_id?.startsWith('dm-')&&bot)await chooseBot(bot);else if(chat&&!chat.bot_only)await chooseChat(chat);else if(bot)await chooseBot(bot);else {notice('This conversation is no longer available in this profile.',true);return;}
+    if(!opened||target.chat_id!==item.chat_id||target.bot_id!==item.bot_id){
+      await refresh();if(token!==state.token)return;
+      if(!await open(target)){notice('This conversation is no longer available in this profile.',true);return;}
+    }else void perform(()=>refreshActivityPoll(true));
     if(token!==state.token)return;
     if(target.request_id){
       if(target.status!=='pending'){

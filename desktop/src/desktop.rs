@@ -222,6 +222,9 @@ pub struct Session {
 pub struct Desktop {
     pub origin: tauri::Url,
     pub session: Mutex<Session>,
+    /// Set by the page when the server signals a change, so the notification
+    /// poller checks now instead of finishing its fallback wait.
+    wake: (Mutex<bool>, std::sync::Condvar),
     #[cfg(windows)]
     toasts: Mutex<Vec<windows::UI::Notifications::ToastNotification>>,
 }
@@ -234,6 +237,7 @@ impl Desktop {
         Self {
             origin,
             session: Mutex::new(Session::default()),
+            wake: (Mutex::new(false), std::sync::Condvar::new()),
             #[cfg(windows)]
             toasts: Mutex::new(Vec::new()),
         }
@@ -439,9 +443,26 @@ pub fn watch(app: tauri::AppHandle) {
                     cursor = Some(next);
                 }
             }
-            std::thread::sleep(Duration::from_secs(3));
+            // Wait out the fallback interval unless the page reports a change first.
+            let (woken, signal) = &state.wake;
+            let guard = woken.lock().unwrap();
+            let (mut guard, _) = signal
+                .wait_timeout_while(guard, Duration::from_secs(3), |woken| !*woken)
+                .unwrap();
+            *guard = false;
         }
     });
+}
+#[tauri::command]
+pub fn wake_notifications(
+    window: crate::surface::Surface,
+    state: tauri::State<'_, Desktop>,
+) -> Result<(), String> {
+    trusted(&window, &state)?;
+    let (woken, signal) = &state.wake;
+    *woken.lock().map_err(|e| e.to_string())? = true;
+    signal.notify_one();
+    Ok(())
 }
 
 // Native delivery can wait on the desktop notification service. Never hold the
