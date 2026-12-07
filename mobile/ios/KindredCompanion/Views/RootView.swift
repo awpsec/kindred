@@ -92,7 +92,7 @@ struct RootView: View {
                             .transition(.opacity)
                     }
                 }
-                .animation(.easeOut(duration: reduceMotion ? 0.1 : 0.2), value: session.presentation.hasLoadedChats)
+                .animation(.easeInOut(duration: reduceMotion ? 0.1 : 0.3), value: session.presentation.hasLoadedChats)
                 .animation(.easeOut(duration: reduceMotion ? 0.1 : 0.2), value: session.loadState.failure)
                 .id(account.id)
                 .ignoresSafeArea(.container, edges: isOpeningWorkspace ? .all : isShowingConversation ? (usesDuoNavigation ? .all : [.top, .bottom]) : .bottom)

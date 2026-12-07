@@ -23,9 +23,11 @@ const native=path.resolve(__dirname,'../../mobile/ios/KindredCompanion/Web');
    }
    if(scenario==='empty')for(const url of ['**/api/chats','**/api/bots'])await page.route(url,route=>route.fulfill({json:[]}));
    if(scenario==='module-failure')await page.route('**/app.js',route=>route.abort());
+   // Startup reads begin before DOMContentLoaded, so listen before navigating.
+   const botsLoaded=scenario==='slow'?page.waitForResponse(r=>r.url().endsWith('/api/bots')):null;
    await page.goto(origin,{waitUntil:'domcontentloaded'});
    if(scenario==='slow') {
-    await page.waitForResponse(r=>r.url().endsWith('/api/bots'));
+    await botsLoaded;
     assert.equal(await page.locator('#startup-status').evaluate(n=>n.hidden),false);
     assert.equal(await page.evaluate(()=>nativeStartup.filter(m=>m.action==='launch-ready').length),0,'Populated rows must not reveal the unfinished startup');
     release();

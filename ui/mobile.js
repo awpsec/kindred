@@ -17,7 +17,11 @@ export function mobileAccounts() {
   return true;
 }
 export function mobileConversationKey(profile=window.__KINDRED_MOBILE_PROFILE) {
-  return window.__KINDRED_MOBILE && typeof profile==='string' && /^[a-zA-Z0-9-]{1,160}$/.test(profile)?'kindred-mobile-drafts-'+profile:null;
+  if(!window.__KINDRED_MOBILE)return null;
+  // Each app account already has its own WebKit store, so a server without
+  // profiles still keeps its last conversation and drafts across cold starts.
+  if(profile===undefined||profile==='')return 'kindred-mobile-drafts-default';
+  return typeof profile==='string' && /^[a-zA-Z0-9-]{1,160}$/.test(profile)?'kindred-mobile-drafts-'+profile:null;
 }
 export function mobileRequestedChat() {
   if(!window.__KINDRED_MOBILE)return null;
