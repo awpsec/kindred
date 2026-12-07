@@ -309,7 +309,10 @@ final class WebSession: NSObject {
         let hasPushSigning = APNsEnvironment(configurationValue: Bundle.main.object(forInfoDictionaryKey: "KindredAPNsEnvironment") as? String) != nil
         let hasNativeGlass: Bool
         if #available(iOS 26.0, *) { hasNativeGlass = true } else { hasNativeGlass = false }
-        let source = WebBootstrap.documentStartScript(origin: origin, token: token, profileID: profileID) + """
+        // Servers without profiles still need a stable key so the page can keep the
+        // last conversation and drafts across cold starts. This WebKit store is
+        // already per account, so one shared name is enough.
+        let source = WebBootstrap.documentStartScript(origin: origin, token: token, profileID: profileID ?? "default") + """
         ;(() => {
           if (window.top !== window.self || location.origin !== \(WebBootstrap.javaScriptString(origin.serialized))) return;
           window.__KINDRED_IOS_APP_VERSION = \(WebBootstrap.javaScriptString(versionLabel));

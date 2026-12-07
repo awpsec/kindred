@@ -311,7 +311,7 @@
   // Artifacts retain the server's editor/save closures, but navigate as two
   // pages on iOS. Returning to the list never destroys an in-progress editor.
   const artifactPages = new Map();
-  const artifactSidebarKey='kindred-ios-artifact-sidebar-v1:'+(window.__KINDRED_MOBILE_PROFILE||'');
+  const artifactSidebarKey='kindred-ios-artifact-sidebar-v1:'+(window.__KINDRED_MOBILE_PROFILE==='default'?'':window.__KINDRED_MOBILE_PROFILE||'');
   let artifactSidebarWidth=210,artifactSidebarHidden=false;
   try {
     const saved=JSON.parse(localStorage.getItem(artifactSidebarKey)||'null');
@@ -1079,7 +1079,7 @@
   // Keep the installed app's sidebar independent of older server fold widths.
   // Each account already has an isolated WebKit store; profile IDs scope its
   // preference further when that account switches profiles.
-  const nativeSidebarKey = 'kindred-ios-sidebar-v1:' + (window.__KINDRED_MOBILE_PROFILE || '');
+  const nativeSidebarKey = 'kindred-ios-sidebar-v1:' + (window.__KINDRED_MOBILE_PROFILE === 'default' ? '' : window.__KINDRED_MOBILE_PROFILE || '');
   let nativeSidebarWidth = 210, nativeComputerWidth = 240, nativeSidebarHidden = false, nativeSidebarDrag = null, nativeSidebarStamp = '';
   try {
     const saved = JSON.parse(localStorage.getItem(nativeSidebarKey) || 'null');
