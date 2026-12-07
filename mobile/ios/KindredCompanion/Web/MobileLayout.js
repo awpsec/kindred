@@ -1820,7 +1820,10 @@
     }
     if (launchReadySent || (!chatsLoaded && !sidebar.querySelector('.bot-link,.pinned-bot'))) return;
     launchReadySent = true;
-    window.webkit?.messageHandlers?.kindredAccounts?.postMessage({action:'launch-ready'});
+    // Let the page paint the conversation (and hide its own startup cover)
+    // before the native background fades away, so the fade reveals real content.
+    requestAnimationFrame(() => requestAnimationFrame(() =>
+      window.webkit?.messageHandlers?.kindredAccounts?.postMessage({action:'launch-ready'})));
   };
   const checkLoadedRows = () => markLaunchReady();
   observeUI(checkLoadedRows).observe(sidebar, {childList:true, subtree:true});

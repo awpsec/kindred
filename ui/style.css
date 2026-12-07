@@ -5085,7 +5085,7 @@ html[data-motion=off] #notice.continuation-confirmation{animation:none}
 html[data-starting] #connect,html[data-starting] #app{visibility:hidden}
 html[data-starting].mac-desktop .desktop-titlebar.macos{background:var(--bg,#111)}
 #startup-status{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:16px;background:var(--bg,#111);color:var(--muted,#aaa);z-index:20}
-#startup-status{transition:opacity .28s ease,display .28s allow-discrete}#startup-status[hidden]{display:none;opacity:0;pointer-events:none}
+#startup-status[hidden]{display:none}
 
 
 #computer-action-status {

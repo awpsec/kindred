@@ -8704,7 +8704,11 @@ $("marketplace-button").replaceChildren(
 );
 
 async function restartDraftKey(){
-  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(state.token||""));
+  const bytes=new TextEncoder().encode(state.token||"");
+  // Plain-HTTP private servers have no SubtleCrypto; keep drafts and the last
+  // conversation there too with a local (non-security) hash of the token.
+  if(!crypto.subtle){let a=0x811c9dc5,b=0x01000193;for(const v of bytes){a=Math.imul(a^v,0x01000193)>>>0;b=Math.imul(b^v,0x85ebca6b)>>>0;}return "kindred-update-resume-"+a.toString(16).padStart(8,"0")+b.toString(16).padStart(8,"0");}
+  const digest=await crypto.subtle.digest("SHA-256",bytes);
   return "kindred-update-resume-"+Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,"0")).join("");
 }
 async function updateKindred(){
