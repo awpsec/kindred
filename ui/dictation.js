@@ -579,11 +579,11 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
     control.append(picker,menu,engine);modelRow.append(modelLabel,control);
     const detail=document.createElement('p');detail.className='muted small dictation-detail';
     const progress=document.createElement('progress');progress.className='dictation-progress';progress.max=100;progress.hidden=true;progress.setAttribute('aria-label','Dictation model download');
-    const sourceRow=document.createElement('label');sourceRow.className='setting-row dictation-source-row';sourceRow.append(document.createTextNode('Transcription'));
+    const sourceRow=document.createElement('label');sourceRow.className='setting-row dictation-source-row';const sourceLabel=document.createElement('span');sourceLabel.className='setting-label';sourceLabel.textContent='Transcription';sourceRow.append(sourceLabel);
     const sourcePicker=document.createElement('select');sourcePicker.className='dictation-source';sourcePicker.setAttribute('aria-label','Transcription provider');
     sourcePicker.append(new Option(iosAvailable()?'On this iPhone':'On device','local'),new Option('OpenRouter','openrouter'));sourceRow.append(sourcePicker);
     sourcePicker.onchange=async()=>{const wasEnabled=isEnabled();cloud.selected=sourcePicker.value==='openrouter';if(cloud.selected)cloud.enabled=wasEnabled;saveCloud();close();try{await configure();}catch(e){fail(e);}if(usesCloud()&&!cloudModels.length)void loadCloudModels();};
-    const cloudRow=document.createElement('div');cloudRow.className='setting-row dictation-cloud-row';cloudRow.append(document.createTextNode('Model'));
+    const cloudRow=document.createElement('div');cloudRow.className='setting-row dictation-cloud-row';const cloudLabel=document.createElement('span');cloudLabel.className='setting-label';cloudLabel.textContent='Model';cloudRow.append(cloudLabel);
     const cloudControl=document.createElement('div');cloudControl.className='microphone-picker';
     const cloudPicker=document.createElement('select');cloudPicker.className='dictation-cloud-model';cloudPicker.setAttribute('aria-label','OpenRouter dictation model');
     cloudPicker.onchange=async()=>{cloud.model=cloudPicker.value;saveCloud();try{await configure();}catch(e){fail(e);}};

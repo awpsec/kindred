@@ -361,3 +361,20 @@ html[data-mobile] .chat-top-frost{height:44px;}
 :is(.composer-menu:not([hidden]),.message-action-menu,.command-options:not([hidden]),.mention-options:not([hidden]),.whisper-model-menu:not([hidden]),.chat-context-menu,.screen-picker-menu:not([hidden]),.artifact-add-menu:not([hidden]),.artifact-context-menu,.deliverable-menu:popover-open,.profile-menu){animation-duration:.16s;animation-timing-function:var(--ease-enter);}
 html[data-motion=off] :is(.composer-menu,.message-action-menu,.command-options,.mention-options,.whisper-model-menu,.chat-context-menu,.screen-picker-menu,.artifact-add-menu,.artifact-context-menu,.deliverable-menu,.profile-menu){animation:none;}
 @media(prefers-reduced-motion:reduce){:is(.composer-menu,.message-action-menu,.command-options,.mention-options,.whisper-model-menu,.chat-context-menu,.screen-picker-menu,.artifact-add-menu,.artifact-context-menu,.deliverable-menu,.profile-menu){animation:none!important;}}
+
+/* The dictation engine picker is a custom menu (it carries download buttons),
+   but it must read exactly like every other settings dropdown. */
+#settings-dialog .whisper-picker {
+  min-height:0;padding:7px 30px 7px 10px;line-height:inherit;
+  border-color:transparent;border-radius:12px;background-color:var(--hover);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath d='m4 5 3 3 3-3' fill='none' stroke='%23919191' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position:right 10px center;background-repeat:no-repeat;
+}
+#settings-dialog .whisper-picker>svg {display:none;}
+/* Stacked full-width dropdowns (default provider) keep the same height as row dropdowns. */
+#settings-dialog .model-controls select {padding:7px 30px 7px 10px;}
+#settings-dialog .whisper-picker:focus-visible {outline:2px solid var(--muted);outline-offset:2px;}
+.whisper-model-menu {border-radius:11px;box-shadow:0 8px 24px #0003;}
+.whisper-model-entry {border-radius:6px;}
+/* Row titles read the same whether the row is a <label> or a <div>. */
+#settings-dialog label.setting-row>.setting-label {color:var(--fg);}

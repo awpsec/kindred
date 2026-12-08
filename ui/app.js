@@ -2039,7 +2039,7 @@ async function editBotText(id, key) {
   if (!latest) throw new Error('This bot is no longer available.');
   const title = key === 'memory' ? 'Memory' : 'Instructions';
   const d = modal(title, 'bot-text-dialog');
-  const form = node('form'), editor = field(title, latest[key], 'textarea', {rows:20});
+  const form = node('form'), editor = field(key === 'memory' ? 'Core memory' : title, latest[key], 'textarea', {rows:20});
   const count = node('span', 'muted small'), error = node('p', 'run-error');
   const save = node('button', 'primary', 'Save');save.type = 'submit';
   const actions = node('div', 'bot-text-actions');
@@ -2047,7 +2047,10 @@ async function editBotText(id, key) {
   const limit = key === 'instructions' ? 32000 : 64000;
   const validate = () => {const bytes = new TextEncoder().encode(editor.input.value).length;count.textContent=bytes.toLocaleString()+' / '+limit.toLocaleString()+' bytes';editor.input.setCustomValidity(bytes>limit?'Shorten this text to '+limit.toLocaleString()+' bytes.':'');};
   editor.input.addEventListener('input', validate);validate();
-  form.append(editor.label,error,actions);d.append(form);
+  form.append(editor.label);
+  if (key === 'memory') form.append(node('p','muted small','Included in every conversation with this bot. Keep it to standing rules, preferences and responsibilities; details belong in the archive.'));
+  form.append(error,actions);d.append(form);
+  if (key === 'memory') d.append(memoryArchive(id));
   form.onsubmit = e => {e.preventDefault();void perform(async()=>{
     error.textContent='';
     try {
@@ -2057,6 +2060,34 @@ async function editBotText(id, key) {
     } catch(e) {error.textContent=e.message;}
   },save);};
   editor.input.focus({preventScroll:true});
+}
+// Archived memory: searchable details the bot recalls when relevant.
+function memoryArchive(id) {
+  const root=node('section','memory-archive'),head=node('div','memory-archive-head'),title=node('h3','','Archive');
+  const count=node('span','muted small'),search=node('input'),list=node('div','memory-archive-list'),more=button('Show more',()=>load(true),'outline-button');
+  search.type='search';search.placeholder='Search archived memory';search.setAttribute('aria-label','Search archived memory');
+  head.append(title,count);root.append(head,node('p','muted small','Details moved out of core memory. The bot finds them when a conversation calls for them.'),search,list,more);
+  let offset=0,timer=0,serial=0;
+  const load=async(append=false)=>{
+    const mine=++serial,q=search.value.trim();
+    const page=await api('/bots/'+id+'/memory-archive?q='+encodeURIComponent(q)+'&offset='+(append?offset:0));
+    if(mine!==serial)return;
+    if(!append)list.replaceChildren();
+    count.textContent=page.total===1?'1 entry':page.total.toLocaleString()+' entries';
+    for(const item of page.items){
+      const row=node('article','memory-archive-item'),meta=node('div','memory-archive-meta'),text=node('p','',item.text);
+      meta.append(node('span','muted small',listTime(item.created)),iconButton('trash','Delete archived memory',async()=>{
+        if(!confirm('Delete this archived memory? The bot will no longer recall it.'))return;
+        await api('/bots/'+id+'/memory-archive/'+item.id,'DELETE');await load();
+      }));
+      row.append(meta,text);list.append(row);
+    }
+    if(!append&&!page.items.length)list.append(node('p','muted small',q?'No archived memory matches.':'Nothing archived yet.'));
+    offset=page.next_offset??0;more.hidden=page.next_offset==null;
+  };
+  search.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>void load().catch(()=>{}),200);});
+  more.hidden=true;void load().catch(e=>list.replaceChildren(node('p','run-error',e.message)));
+  return root;
 }
 function pickAvatar(value, save) {
   state.avatarDraft = { ...defaultProfile, ...value };
