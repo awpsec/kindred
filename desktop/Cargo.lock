@@ -2018,6 +2018,7 @@ name = "kindred-desktop"
 version = "0.91.0"
 dependencies = [
  "base64 0.22.1",
+ "brotli-decompressor",
  "fs2",
  "gtk",
  "libc",

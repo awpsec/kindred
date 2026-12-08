@@ -6,4 +6,7 @@ metadata={'revision':'kindred-whisper-v2','whisper_commit':'371b5a7561823ab2bb32
 with zipfile.ZipFile('/build/runtime.zip','w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
  for p in sorted(folder.iterdir()):
   info=zipfile.ZipInfo(p.name,date_time=(2026,9,10,0,0,0));info.compress_type=zipfile.ZIP_DEFLATED;z.writestr(info,p.read_bytes())
+import importlib.util
+spec=importlib.util.spec_from_file_location('brotli_runtime','/source/brotli-runtime.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+module.convert('/build/runtime.zip')
 print(json.dumps({'runtime_bytes':Path('/build/runtime.zip').stat().st_size,'runtime_sha256':hashlib.sha256(Path('/build/runtime.zip').read_bytes()).hexdigest(),'metadata':metadata}))

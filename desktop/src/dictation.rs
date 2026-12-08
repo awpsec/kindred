@@ -564,13 +564,21 @@ fn install_runtime(root: &Path) -> Result<PathBuf> {
     const ARCHIVE: &[u8] = include_bytes!("../dictation/runtime.zip");
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     const ARCHIVE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/dictation/runtime.zip"));
-    let hash = hex(ring::digest::digest(&ring::digest::SHA256, ARCHIVE).as_ref());
+    install_runtime_archive(root, ARCHIVE)
+}
+// Large members may be stored as NAME.br (brotli) to keep the Windows update
+// under the installed updater's size limit; they install as NAME.
+const MAX_RUNTIME_MEMBER: u64 = 200_000_000;
+fn install_runtime_archive(root: &Path, archive: &[u8]) -> Result<PathBuf> {
+    let hash = hex(ring::digest::digest(&ring::digest::SHA256, archive).as_ref());
     let dest = root.join(format!("engine-{}", &hash[..12]));
     fs::create_dir_all(&dest).map_err(error)?;
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(ARCHIVE)).map_err(error)?;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive)).map_err(error)?;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(error)?;
-        let name = entry.name().to_owned();
+        let stored = entry.name().to_owned();
+        let compressed = stored.ends_with(".br");
+        let name = stored.strip_suffix(".br").unwrap_or(&stored).to_owned();
         if ![
             "whistle-worker", "whistle-worker.exe", "libneedle.so", "libneedle.dll", "libneedle.dylib", "NEEDLE-LICENSE.txt", "LLVM-LICENSE.txt",
             "whisper-cpu.exe",
@@ -593,12 +601,22 @@ fn install_runtime(root: &Path) -> Result<PathBuf> {
             "BUILD.json",
         ]
         .contains(&name.as_str())
-            || entry.size() > 200_000_000
+            || entry.size() > MAX_RUNTIME_MEMBER
         {
             return Err("Invalid bundled dictation runtime.".into());
         }
         let mut data = Vec::new();
-        entry.read_to_end(&mut data).map_err(error)?;
+        if compressed {
+            brotli_decompressor::Decompressor::new(&mut entry, 1 << 16)
+                .take(MAX_RUNTIME_MEMBER + 1)
+                .read_to_end(&mut data)
+                .map_err(error)?;
+            if data.len() as u64 > MAX_RUNTIME_MEMBER {
+                return Err("Invalid bundled dictation runtime.".into());
+            }
+        } else {
+            entry.read_to_end(&mut data).map_err(error)?;
+        }
         let target = dest.join(name);
         let expected = hex(ring::digest::digest(&ring::digest::SHA256, &data).as_ref());
         if target.exists() && digest(&target)? == expected {
@@ -773,6 +791,53 @@ mod tests {
         assert!(current(&shared, 2).is_err());
         assert!(downloading(&shared, 4).is_err());
         assert_eq!(shared.lock().unwrap().phase, "off");
+    }
+    fn runtime_zip(members: &[(&str, &[u8])]) -> Vec<u8> {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (name, data) in members {
+            z.start_file(*name, options).unwrap();
+            z.write_all(data).unwrap();
+        }
+        z.finish().unwrap().into_inner()
+    }
+    #[test]
+    fn brotli_runtime_members_install_under_their_plain_names() {
+        // brotli.compress(b"kindred worker " * 64, quality=11)
+        const WORKER_BR: [u8; 26] = [
+            27, 191, 3, 248, 5, 156, 99, 169, 218, 131, 134, 35, 252, 176, 242, 104, 48, 4, 104,
+            109, 103, 77, 172, 63, 26, 4,
+        ];
+        let root = std::env::temp_dir().join(format!("kindred-runtime-{}", uuid::Uuid::new_v4()));
+        let archive = runtime_zip(&[("whisper-vulkan.exe.br", &WORKER_BR), ("BUILD.json", b"{}")]);
+        let dest = install_runtime_archive(&root, &archive).unwrap();
+        assert_eq!(fs::read(dest.join("whisper-vulkan.exe")).unwrap(), b"kindred worker ".repeat(64));
+        assert!(!dest.join("whisper-vulkan.exe.br").exists());
+        assert_eq!(fs::read(dest.join("BUILD.json")).unwrap(), b"{}");
+        // Reinstalling identical content is a no-op, and unknown names stay rejected.
+        assert_eq!(install_runtime_archive(&root, &archive).unwrap(), dest);
+        for bad in ["evil.exe.br", "whisper-vulkan.exe.br.br", "../whisper-cpu.br"] {
+            let archive = runtime_zip(&[(bad, &WORKER_BR)]);
+            assert!(install_runtime_archive(&root, &archive).is_err(), "{bad}");
+        }
+        let corrupt = runtime_zip(&[("cohere-vulkan.exe.br", b"not brotli")]);
+        assert!(install_runtime_archive(&root, &corrupt).is_err());
+        fs::remove_dir_all(&root).unwrap();
+    }
+    #[test]
+    fn windows_runtime_installs_every_worker_byte_for_byte() {
+        let archive = fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("dictation/runtime.zip")).unwrap();
+        let root = std::env::temp_dir().join(format!("kindred-runtime-{}", uuid::Uuid::new_v4()));
+        let dest = install_runtime_archive(&root, &archive).unwrap();
+        let build: Value = serde_json::from_slice(&fs::read(dest.join("BUILD.json")).unwrap()).unwrap();
+        let files = build["files"].as_object().unwrap();
+        assert!(files.contains_key("cohere-vulkan.exe") && files.contains_key("whisper-vulkan.exe"));
+        for (name, hash) in files {
+            assert_eq!(digest(&dest.join(name)).unwrap(), hash.as_str().unwrap(), "{name}");
+        }
+        fs::remove_dir_all(&root).unwrap();
     }
 }
 

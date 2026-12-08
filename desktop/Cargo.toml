@@ -17,6 +17,7 @@ uuid = { version = "1", features = ["v4"] }
 fs2 = "0.4"
 ring = "0.17"
 zip = { version = "2.4", default-features = false, features = ["deflate"] }
+brotli-decompressor = "5.0"
 open = "5"
 notify-rust = "4.18"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }

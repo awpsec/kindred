@@ -275,7 +275,9 @@ jobs:
         continue-on-error: true
         timeout-minutes: 8
         shell: bash
-        run: python .release-tools/scripts/release/test-native-cohere.py --source . --target ${{ matrix.target }} --output cohere-validation
+        run: |
+          python -m pip install --disable-pip-version-check brotli==1.1.0
+          python .release-tools/scripts/release/test-native-cohere.py --source . --target ${{ matrix.target }} --output cohere-validation
       - name: Preserve native Cohere dictation evidence
         if: ${{ always() && (runner.os == 'Windows' || runner.os == 'macOS') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

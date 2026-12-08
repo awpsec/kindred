@@ -21,6 +21,11 @@ download or separate installer:
 - Linux x64: `cohere-cpu-avx2`, chosen only when the CPU reports AVX2, FMA,
   F16C, SSE4.2 and BMI2, otherwise the baseline `cohere-cpu`.
 
+On Windows, `runtime.zip` stores the two Vulkan workers as `NAME.br` (brotli,
+`desktop/dictation/brotli-runtime.py`); the app installs them as `NAME`. Their
+SPIR-V shaders compress about 2.4x better than with deflate, which keeps the
+signed Windows update under the installed updater's 64 MiB limit.
+
 The worker uses the Whisper process protocol: a resident, killable child that
 reads framed 16 kHz WAV audio on stdin and writes bounded JSON lines. Audio and
 transcripts stay in memory. It runs auto language detection and the clean
@@ -39,4 +44,6 @@ integrated GPU (Vulkan).
 Validation: `desktop/dictation/test-cohere.py WORKER MODEL WAV [WORD]` runs the
 real worker through silence, short clips, speech, a full 60-second request and
 reuse. `test-linux.py` covers both Linux CPU workers from the packaged archive.
-Native macOS and Windows acceptance is still required before release.
+`scripts/release/test-native-cohere.py` runs the packaged Mac or Windows
+workers on their native CI runners. Hosted runners have no usable GPU, so the
+Metal and Vulkan workers run there on their CPU; GPU speed is not measured.

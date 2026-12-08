@@ -57,9 +57,14 @@ def main():
         temp = pathlib.Path(temp)
         with zipfile.ZipFile(archive) as z:
             for name in workers:
-                z.extract(name, temp)
+                if name + '.br' in z.namelist():
+                    import brotli  # Windows stores the large Vulkan workers brotli-compressed.
+                    data = brotli.decompress(z.read(name + '.br'))
+                else:
+                    data = z.read(name)
+                (temp / name).write_bytes(data)
                 (temp / name).chmod(0o755)
-                result['workers'][name] = {'sha256': hashlib.sha256(z.read(name)).hexdigest()}
+                result['workers'][name] = {'sha256': hashlib.sha256(data).hexdigest()}
         model, speech = temp / 'model.gguf', temp / 'jfk.wav'
         fetch(MODEL, model)
         fetch(SPEECH, speech)
