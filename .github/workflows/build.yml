@@ -268,6 +268,22 @@ jobs:
           path: package-artifacts/*
           if-no-files-found: error
           retention-days: 7
+      - name: Exercise the packaged Cohere Nano dictation workers natively
+        # Evidence only, after the packages are retained: the CPU worker must
+        # transcribe a public speech sample; the GPU worker result is recorded.
+        if: runner.os == 'Windows' || runner.os == 'macOS'
+        continue-on-error: true
+        timeout-minutes: 8
+        shell: bash
+        run: python .release-tools/scripts/release/test-native-cohere.py --source . --target ${{ matrix.target }} --output cohere-validation
+      - name: Preserve native Cohere dictation evidence
+        if: ${{ always() && (runner.os == 'Windows' || runner.os == 'macOS') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cohere-${{ inputs.version }}-${{ matrix.target }}
+          path: cohere-validation/
+          if-no-files-found: warn
+          retention-days: 7
       - name: Retain Mac verification and screenshots
         if: ${{ always() && runner.os == 'macOS' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
