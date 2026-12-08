@@ -34,7 +34,7 @@ export function createDictationUI({editor,send,composer,nativeInvoke,api,chatId,
     finally{if(revision===cloudRevision){cloudLoading=false;render();}}
   }
   const available=()=>window.__KINDRED_DICTATION_MODELS===true;
-  const modelCatalogue=[['whistle','Whistle',16919407],['base','Base',59707625],['small','Small',190085487],['medium','Medium',539212467],['large-v3-turbo','Large v3 Turbo',574041195],['large-v3','Large v3',1081140203]];
+  const modelCatalogue=[['whistle','Whistle',16919407],['base','Base',59707625],['small','Small',190085487],['cohere-nano','Cohere Nano',334728224],['medium','Medium',539212467],['large-v3-turbo','Large v3 Turbo',574041195],['large-v3','Large v3',1081140203]];
   let settingsEvents=null,renderedStop=null;
   let generation=0,phase='idle',stream=null,context=null,processor=null,source=null,mute=null,chunks=[],samples=0,timer=null,native={phase:'off'},settings=null,poll=null,liveTimer=null,inflight=null,lastDecodedSpeech=0,lastAudibleSample=0,lastRequestAt=0,decodeDuration=0,session=null,rate=16000;
   // Utterance segmentation: completed utterances are kept as text and their audio

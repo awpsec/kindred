@@ -14,7 +14,15 @@ pub const SUPPORTED: bool = cfg!(any(
     target_os = "macos"
 ));
 
-fn binary_name(gpu: bool) -> &'static str {
+/// Which resident worker family runs a model. Each family ships the same
+/// CPU/GPU variants under its own prefix, except Whistle (one CPU worker).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Engine {
+    Whisper,
+    Whistle,
+    Cohere,
+}
+fn variant(gpu: bool) -> &'static str {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
         // Keep a baseline worker for older x86_64 CPUs. Never execute AVX2
@@ -26,17 +34,24 @@ fn binary_name(gpu: bool) -> &'static str {
             && std::is_x86_feature_detected!("sse4.2")
             && std::is_x86_feature_detected!("bmi2")
         {
-            return "whisper-cpu-avx2";
+            return "cpu-avx2";
         }
-        return "whisper-cpu";
+        return "cpu";
     }
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
     if cfg!(target_os = "macos") {
-        if gpu { "whisper-metal" } else { "whisper-cpu" }
+        if gpu { "metal" } else { "cpu" }
     } else if gpu {
-        "whisper-vulkan.exe"
+        "vulkan.exe"
     } else {
-        "whisper-cpu.exe"
+        "cpu.exe"
+    }
+}
+fn binary_name(engine: Engine, gpu: bool) -> String {
+    match engine {
+        Engine::Whistle => if cfg!(windows) { "whistle-worker.exe" } else { "whistle-worker" }.into(),
+        Engine::Whisper => format!("whisper-{}", variant(gpu)),
+        Engine::Cohere => format!("cohere-{}", variant(gpu)),
     }
 }
 pub struct Process {
@@ -103,9 +118,8 @@ impl Channel {
             .ok_or_else(|| "The transcript exceeded the message limit.".into())
     }
 }
-pub fn launch(root: &Path, model: &Path, gpu: bool, whistle: bool) -> Result<(Process, Channel)> {
-    let binary = if whistle { if cfg!(windows) { "whistle-worker.exe" } else { "whistle-worker" } } else { binary_name(gpu) };
-    let mut command = Command::new(root.join(binary));
+pub fn launch(root: &Path, model: &Path, gpu: bool, engine: Engine) -> Result<(Process, Channel)> {
+    let mut command = Command::new(root.join(binary_name(engine, gpu)));
     command
         .env("NEEDLE_TELEMETRY", "0")
         .env("DO_NOT_TRACK", "1")
@@ -217,5 +231,20 @@ pub fn gpu_runtime_available() -> bool {
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         false
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn each_engine_selects_its_own_worker_family() {
+        let cpu = variant(false);
+        assert_eq!(binary_name(Engine::Whisper, false), format!("whisper-{cpu}"));
+        assert_eq!(binary_name(Engine::Cohere, false), format!("cohere-{cpu}"));
+        assert!(binary_name(Engine::Whistle, true).starts_with("whistle-worker"));
+        #[cfg(target_os = "macos")]
+        assert_eq!(binary_name(Engine::Cohere, true), "cohere-metal");
+        #[cfg(windows)]
+        assert_eq!(binary_name(Engine::Cohere, true), "cohere-vulkan.exe");
     }
 }

@@ -37,8 +37,10 @@ for backend in ['cpu', 'metal']:
 import importlib.util
 spec=importlib.util.spec_from_file_location('whistle',source/'build-whistle.py'); module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
 module.build(package,target)
+spec=importlib.util.spec_from_file_location('cohere',source/'build-cohere.py'); cohere=importlib.util.module_from_spec(spec);spec.loader.exec_module(cohere)
+cohere.build(out,package,target,['cpu','metal'])
 shutil.copy2(whisper / 'LICENSE', package / 'WHISPER-LICENSE.txt')
-metadata = {'whisper_commit': commit, 'target': target,
+metadata = {'whisper_commit': commit, 'transcribe_commit': cohere.COMMIT, 'target': target,
             'files': {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in package.iterdir() if p.name != 'BUILD.json'}}
 (package / 'BUILD.json').write_text(json.dumps(metadata, indent=2), encoding='utf8')
 with zipfile.ZipFile(out / 'runtime.zip', 'w', zipfile.ZIP_DEFLATED) as archive:

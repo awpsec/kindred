@@ -24,7 +24,12 @@ function canonicalWav(file){
  const binary=process.env.KINDRED_NATIVE_EXE,model=process.env.KINDRED_DICTATION_MODEL,wav=process.env.KINDRED_DICTATION_WAV;
  assert(binary&&model&&wav,'Set KINDRED_NATIVE_EXE, KINDRED_DICTATION_MODEL and KINDRED_DICTATION_WAV');
  const audio=canonicalWav(wav);
- assert.equal(crypto.createHash('sha256').update(fs.readFileSync(model)).digest('hex'),'422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898');
+ // Either pinned engine runs the same real-app path: Whisper Base or Cohere Nano.
+ const engine={
+  '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898':{name:'Base',file:'ggml-base-q5_1.bin',worker:'whisper'},
+  '96685bb54510d43e6cd7c729d02931a232466721cc4de3cec5d5d4f3438bcf81':{name:'Cohere Nano',file:'cohere-transcribe-2.0-nano-Q4_K_M.gguf',worker:'cohere'},
+ }[crypto.createHash('sha256').update(fs.readFileSync(model)).digest('hex')];
+ assert(engine,'KINDRED_DICTATION_MODEL must be the pinned Whisper Base or Cohere Nano model');
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'kindred-linux-dictation-')),data=path.join(root,'data'),config=path.join(root,'config');
  const source=path.resolve(__dirname,'../..'),reports=[],errors=[];let child;
  const original=server.listeners('request')[0];server.removeAllListeners('request');
@@ -38,7 +43,7 @@ function canonicalWav(file){
  try{
   while(!document.querySelector('.message-row.assistant'))await sleep(100);
   let s=await call('dictation_status');check(s.supported,'Linux is still unsupported');
-  check(s.models.length===5,'All model choices must remain available');
+  check(s.models.length===7&&s.models.some(m=>m.id==='cohere-nano'),'All model choices must remain available');
   document.querySelector('#settings-button').click();
   for(let n=0;n<200&&!document.querySelector('.dictation-settings input[type="checkbox"]');n++)await sleep(50);
   const toggle=document.querySelector('.dictation-settings input[type="checkbox"]');check(toggle&&!toggle.checked,'Expected dictation off initially');toggle.click();
@@ -46,7 +51,7 @@ function canonicalWav(file){
   check(s.enabled,'Settings toggle did not enable Linux dictation');
   check(!s.worker_pid&&!s.downloading,'Enabling must not load or download a model');
   document.querySelector('[aria-label="Dictation model"]').click();
-  const load=document.querySelector('[aria-label="Load Base"]');check(load&&!load.disabled,'Downloaded Base is not selectable');load.click();s=await ready();
+  const load=document.querySelector(${JSON.stringify('[aria-label="Load '+engine.name+'"]')});check(load&&!load.disabled,'Downloaded model is not selectable');load.click();s=await ready();
   check(s.backend==='CPU'&&!s.gpu,'Expected CPU inference');check(s.fallback_reason.includes('Linux'),'Explain the CPU-only Linux build');
   for(let n=0;n<50&&document.querySelector('.dictation-engine').hidden;n++)await sleep(100);
   check(!document.querySelector('.dictation-engine').hidden&&document.querySelector('.dictation-engine-label').textContent==='CPU','CPU indicator is missing');
@@ -110,7 +115,7 @@ function canonicalWav(file){
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const origin='http://127.0.0.1:'+server.address().port,scope=crypto.createHash('sha256').update(origin+'\nfixture').digest('hex');
  const modelRoot=path.join(data,'kindred','profiles',scope,'dictation');fs.mkdirSync(modelRoot,{recursive:true});
- fs.copyFileSync(model,path.join(modelRoot,'ggml-base-q5_1.bin'));
+ fs.copyFileSync(model,path.join(modelRoot,engine.file));
  try{
   child=spawn(binary,[origin],{env:{...process.env,XDG_DATA_HOME:data,XDG_CONFIG_HOME:config,KINDRED_ACCESS_TOKEN:token,KINDRED_PROFILE_ID:'fixture',KINDRED_PROFILE_SCOPE:scope,KINDRED_LEGACY_LOCAL_ACCESS:'0'},stdio:['ignore','ignore','pipe']});
   child.stderr.on('data',chunk=>errors.push(chunk.toString()));
@@ -123,7 +128,7 @@ function canonicalWav(file){
   assert(reports.some(r=>r.phase==='complete'&&r.passed),JSON.stringify({reports,errors}));
   const flags=new Set(fs.readFileSync('/proc/cpuinfo','utf8').split(/\s+/));
   const optimized=['avx2','fma','f16c','sse4_2','bmi2'].every(flag=>flags.has(flag));
-  assert.equal(path.basename(reports.find(r=>r.phase==='ready').worker_executable),optimized?'whisper-cpu-avx2':'whisper-cpu');
+  assert.equal(path.basename(reports.find(r=>r.phase==='ready').worker_executable),engine.worker+(optimized?'-cpu-avx2':'-cpu'));
   await sleep(300);
   for(const report of reports)for(const pid of [report.status?.worker_pid,report.reloaded_pid].filter(Boolean)){
    assert.throws(()=>process.kill(pid,0),/ESRCH/,'Disabled worker is still alive');

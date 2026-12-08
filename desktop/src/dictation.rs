@@ -1,5 +1,5 @@
 //! Explicit model downloads and resident, device-local Whisper inference.
-use crate::dictation_runtime::{self, Channel, Process};
+use crate::dictation_runtime::{self, Channel, Engine as SpeechEngine, Process};
 use base64::Engine;
 use serde_json::{Value, json};
 use std::{
@@ -21,15 +21,33 @@ struct Model {
     file: &'static str,
     size: u64,
     hash: &'static str,
+    engine: SpeechEngine,
+    /// Hugging Face repository and revision. Every download is size- and
+    /// SHA-256-verified against this table before it can load.
+    repo: &'static str,
+    revision: &'static str,
 }
-const MODELS: [Model; 6] = [
-    Model { id: "whistle", name: "Whistle", file: "whistle.cact", size: 16919407, hash: "b6e02f048568ac5d01a2042556c658061e699acbc0aa2a1439f52f3d461dffeb" },
+const WHISPER_REPO: &str = "ggerganov/whisper.cpp";
+const MODELS: [Model; 7] = [
+    Model {
+        id: "whistle",
+        name: "Whistle",
+        file: "whistle.cact",
+        size: 16919407,
+        hash: "b6e02f048568ac5d01a2042556c658061e699acbc0aa2a1439f52f3d461dffeb",
+        engine: SpeechEngine::Whistle,
+        repo: "Cactus-Compute/whistle",
+        revision: "b358ddadd89b7a713b5aa131f23032d3cca1b251",
+    },
     Model {
         id: "base",
         name: "Base",
         file: "ggml-base-q5_1.bin",
         size: 59707625,
         hash: "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
+        engine: SpeechEngine::Whisper,
+        repo: WHISPER_REPO,
+        revision: "main",
     },
     Model {
         id: "small",
@@ -37,6 +55,20 @@ const MODELS: [Model; 6] = [
         file: "ggml-small-q5_1.bin",
         size: 190085487,
         hash: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+        engine: SpeechEngine::Whisper,
+        repo: WHISPER_REPO,
+        revision: "main",
+    },
+    // Cohere Transcribe 2.0 Nano (Apache-2.0), transcribe.cpp GGUF Q4_K_M.
+    Model {
+        id: "cohere-nano",
+        name: "Cohere Nano",
+        file: "cohere-transcribe-2.0-nano-Q4_K_M.gguf",
+        size: 334728224,
+        hash: "96685bb54510d43e6cd7c729d02931a232466721cc4de3cec5d5d4f3438bcf81",
+        engine: SpeechEngine::Cohere,
+        repo: "handy-computer/cohere-transcribe-2.0-nano-gguf",
+        revision: "e964315c3683c5c767418452ccce0819f455ac11",
     },
     Model {
         id: "medium",
@@ -44,6 +76,9 @@ const MODELS: [Model; 6] = [
         file: "ggml-medium-q5_0.bin",
         size: 539212467,
         hash: "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
+        engine: SpeechEngine::Whisper,
+        repo: WHISPER_REPO,
+        revision: "main",
     },
     Model {
         id: "large-v3-turbo",
@@ -51,6 +86,9 @@ const MODELS: [Model; 6] = [
         file: "ggml-large-v3-turbo-q5_0.bin",
         size: 574041195,
         hash: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+        engine: SpeechEngine::Whisper,
+        repo: WHISPER_REPO,
+        revision: "main",
     },
     Model {
         id: "large-v3",
@@ -58,6 +96,9 @@ const MODELS: [Model; 6] = [
         file: "ggml-large-v3-q5_0.bin",
         size: 1081140203,
         hash: "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1",
+        engine: SpeechEngine::Whisper,
+        repo: WHISPER_REPO,
+        revision: "main",
     },
 ];
 fn model(name: &str) -> Result<Model> {
@@ -238,12 +279,12 @@ fn begin_load(
         s.model = selected.id.into();
         s.phase = "loading".into();
         s.error.clear();
-        s.fallback_reason = if selected.id == "whistle" {
+        s.fallback_reason = if selected.engine == SpeechEngine::Whistle {
             "Whistle runs locally on CPU."
         } else if cpu_only {
             "GPU inference failed. The model was reloaded on CPU."
         } else if cfg!(target_os = "linux") {
-            "This Linux build runs local Whisper on the CPU."
+            "This Linux build runs local dictation on the CPU."
         } else {
             ""
         }
@@ -285,7 +326,7 @@ fn load(
     }
     let runtime = install_runtime(root)?;
     current(shared, generation)?;
-    let try_gpu = selected.id != "whistle" && !cpu_only && dictation_runtime::gpu_runtime_available();
+    let try_gpu = selected.engine != SpeechEngine::Whistle && !cpu_only && dictation_runtime::gpu_runtime_available();
     let mut last_error = String::new();
     for gpu in if try_gpu {
         vec![true, false]
@@ -294,7 +335,7 @@ fn load(
     } {
         current(shared, generation)?;
         let (process, mut channel) =
-            match dictation_runtime::launch(&runtime, &root.join(selected.file), gpu, selected.id == "whistle") {
+            match dictation_runtime::launch(&runtime, &root.join(selected.file), gpu, selected.engine) {
                 Ok(value) => value,
                 Err(e) => {
                     last_error = e;
@@ -480,11 +521,7 @@ async fn download(
         .build()
         .map_err(error)?;
     let mut response = client
-        .get(format!(
-            "https://huggingface.co/{}/resolve/{}/{}",
-            if m.id == "whistle" { "Cactus-Compute/whistle" } else { "ggerganov/whisper.cpp" },
-            if m.id == "whistle" { "b358ddadd89b7a713b5aa131f23032d3cca1b251" } else { "main" }, m.file
-        ))
+        .get(format!("https://huggingface.co/{}/resolve/{}/{}", m.repo, m.revision, m.file))
         .send()
         .await
         .map_err(|_| "The model download could not connect. Check your connection and retry.")?
@@ -541,6 +578,13 @@ fn install_runtime(root: &Path) -> Result<PathBuf> {
             "whisper-cpu",
             "whisper-cpu-avx2",
             "whisper-metal",
+            "cohere-cpu.exe",
+            "cohere-vulkan.exe",
+            "cohere-cpu",
+            "cohere-cpu-avx2",
+            "cohere-metal",
+            "TRANSCRIBE-LICENSE.txt",
+            "TRANSCRIBE-THIRD-PARTY.txt",
             "WHISPER-LICENSE.txt",
             "GCC-RUNTIME-LICENSE.txt",
             "MINGW-RUNTIME-LICENSE.txt",
@@ -570,7 +614,17 @@ fn install_runtime(root: &Path) -> Result<PathBuf> {
         {
             use std::os::unix::fs::PermissionsExt;
             if target.file_name().is_some_and(|n| {
-                n == "whistle-worker" || n == "whisper-cpu" || n == "whisper-cpu-avx2" || n == "whisper-metal"
+                [
+                    "whistle-worker",
+                    "whisper-cpu",
+                    "whisper-cpu-avx2",
+                    "whisper-metal",
+                    "cohere-cpu",
+                    "cohere-cpu-avx2",
+                    "cohere-metal",
+                ]
+                .iter()
+                .any(|worker| n == *worker)
             }) {
                 fs::set_permissions(&target, fs::Permissions::from_mode(0o700)).map_err(error)?;
             }
@@ -693,8 +747,13 @@ mod tests {
         assert_eq!(model("base").unwrap().size, 59707625);
         assert_eq!(model("large-v3").unwrap().size, 1081140203);
         assert_eq!(model("large-v3-turbo").unwrap().size, 574041195);
+        let cohere = model("cohere-nano").unwrap();
+        assert_eq!((cohere.size, cohere.engine), (334728224, SpeechEngine::Cohere));
         for m in MODELS {
             assert_eq!(m.hash.len(), 64);
+            assert!(m.file.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)));
+            // Newer engines download from an immutable commit, not a branch.
+            assert!(m.engine == SpeechEngine::Whisper || m.revision.len() == 40, "{}", m.id);
         }
     }
     #[test]

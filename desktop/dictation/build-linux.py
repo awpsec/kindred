@@ -64,14 +64,21 @@ def build(output, target):
     import importlib.util
     spec=importlib.util.spec_from_file_location('whistle',source/'build-whistle.py'); module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     members.extend(module.build(package,target))
+    spec=importlib.util.spec_from_file_location('cohere',source/'build-cohere.py'); cohere=importlib.util.module_from_spec(spec);spec.loader.exec_module(cohere)
+    cohere_members=cohere.build(out,package,target,['cpu','cpu-avx2'],jobs)
+    for member in cohere_members[:2]:
+        header=member.read_bytes()[:20]
+        if header[:6]!=b'\x7fELF\x02\x01' or header[18:20]!=b'\x3e\x00':
+            raise SystemExit('Expected a Linux x86_64 ELF speech worker.')
+    members.extend(cohere_members)
     license_file = package / 'WHISPER-LICENSE.txt'
     shutil.copy2(whisper / 'LICENSE', license_file)
     members.append(license_file)
     metadata = {
-        'revision': 'kindred-whisper-linux-v1', 'whisper_commit': COMMIT, 'target': target,
+        'revision': 'kindred-whisper-linux-v2', 'whisper_commit': COMMIT, 'transcribe_commit': cohere.COMMIT, 'target': target,
         'backends': ['CPU'], 'cpu_variants': ['x86_64', 'avx2+fma+f16c+sse4.2+bmi2'],
         'source_files': {name: hashlib.sha256((source / name).read_bytes()).hexdigest()
-                         for name in ['worker.cpp', 'CMakeLists.txt', 'build-linux.py', 'whistle-worker.cpp', 'build-whistle.py', 'whistle-pins.json']},
+                         for name in ['worker.cpp', 'CMakeLists.txt', 'build-linux.py', 'whistle-worker.cpp', 'build-whistle.py', 'whistle-pins.json', *cohere.SOURCE_FILES]},
         'files': {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in members},
     }
     manifest = package / 'BUILD.json'

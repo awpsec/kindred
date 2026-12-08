@@ -1,6 +1,6 @@
 """Exercise a built Linux runtime with a pinned model and public sample WAV.
 
-Usage: python3 test-linux.py runtime.zip ggml-base-q5_1.bin jfk.wav
+Usage: python3 test-linux.py runtime.zip ggml-base-q5_1.bin jfk.wav [cohere-transcribe-2.0-nano-Q4_K_M.gguf]
 No provider, microphone recording, or Kindred server is used.
 """
 from pathlib import Path
@@ -43,9 +43,12 @@ def wav_bytes(frames):
     return buffer.getvalue()
 
 
-def main(archive_path, model_path, sample_path):
+def main(archive_path, model_path, sample_path, cohere_path=None):
     model = Path(model_path).resolve()
     assert hashlib.sha256(model.read_bytes()).hexdigest() == '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898'
+    cohere = Path(cohere_path).resolve() if cohere_path else None
+    if cohere:
+        assert hashlib.sha256(cohere.read_bytes()).hexdigest() == '96685bb54510d43e6cd7c729d02931a232466721cc4de3cec5d5d4f3438bcf81'
     with wave.open(sample_path, 'rb') as sample:
         assert (sample.getnchannels(), sample.getsampwidth(), sample.getframerate()) == (1, 2, 16000)
         frames = sample.readframes(sample.getnframes())
@@ -59,14 +62,18 @@ def main(archive_path, model_path, sample_path):
     with tempfile.TemporaryDirectory(prefix='kindred-whisper-test-') as folder:
         root = Path(folder)
         with zipfile.ZipFile(archive_path) as archive:
-            assert set(archive.namelist()) == {'whisper-cpu', 'whisper-cpu-avx2', 'WHISPER-LICENSE.txt', 'BUILD.json', 'whistle-worker', 'libneedle.so', 'NEEDLE-LICENSE.txt', 'LLVM-LICENSE.txt'}
+            assert set(archive.namelist()) == {'whisper-cpu', 'whisper-cpu-avx2', 'WHISPER-LICENSE.txt', 'BUILD.json', 'whistle-worker', 'libneedle.so', 'NEEDLE-LICENSE.txt', 'LLVM-LICENSE.txt',
+                                               'cohere-cpu', 'cohere-cpu-avx2', 'TRANSCRIBE-LICENSE.txt', 'TRANSCRIBE-THIRD-PARTY.txt'}
             manifest = json.loads(archive.read('BUILD.json'))
             for name, digest in manifest['files'].items():
                 data = archive.read(name)
                 assert hashlib.sha256(data).hexdigest() == digest
                 (root / name).write_bytes(data)
         flags = set(Path('/proc/cpuinfo').read_text().split())
-        for name in ['whisper-cpu-avx2', 'whisper-cpu']:
+        workers = [('whisper-cpu-avx2', model), ('whisper-cpu', model)]
+        if cohere:
+            workers += [('cohere-cpu-avx2', cohere), ('cohere-cpu', cohere)]
+        for name, weights in workers:
             if name.endswith('avx2') and not {'avx2', 'fma', 'f16c', 'sse4_2', 'bmi2'} <= flags:
                 results.append({'worker': name, 'skipped': 'CPU features unavailable'})
                 continue
@@ -75,7 +82,7 @@ def main(archive_path, model_path, sample_path):
             print('Testing ' + name, file=sys.stderr, flush=True)
             invalid = subprocess.run([binary, root / 'missing-model'], capture_output=True, timeout=10)
             assert invalid.returncode != 0 and json.loads(invalid.stdout)['type'] == 'error'
-            with subprocess.Popen([binary, model], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            with subprocess.Popen([binary, weights], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL) as process:
                 try:
                     ready = reply(process, timeout=180)
