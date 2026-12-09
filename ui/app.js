@@ -3945,7 +3945,8 @@ async function settingsBotComputer() {
   };updateNow.id='computer-maintenance-now';updateNow.title='Update Linux and all provider runtimes, then restart the computer';
   const updateActions=node('div','row-actions computer-update-actions');updateActions.append(updateLabel,updateNow);
   const updateProgress=node('progress');updateProgress.id='computer-maintenance-progress';updateProgress.setAttribute('aria-label','Updating bot computer');updateProgress.hidden=true;updateProgress.style.width='100%';
-  maintenance.append(updateActions,updateProgress,node('p','muted small','Automatic updates run during downtime, at most once every three days.'),updateStatus);root.append(maintenance);
+  const updateItems=node('ul','computer-update-items');updateItems.id='computer-maintenance-items';updateItems.hidden=true;
+  maintenance.append(updateActions,updateProgress,node('p','muted small','Automatic updates run during downtime, at most once every three days.'),updateStatus,updateItems);root.append(maintenance);
   function showMaintenance(value){state.status.maintenance=value;updateToggle.checked=value.enabled;renderComputerMaintenance();}
   updateToggle.disabled=true;
   api('/computer/maintenance').then(value=>{if(maintenance.isConnected){showMaintenance(value);updateToggle.disabled=false;}}).catch(e=>{updateStatus.textContent=e.message;});
@@ -4351,12 +4352,26 @@ async function connectDesktop({isCurrent=()=>true,allowRetry=true,wake=true}={})
   }finally{if(state.desktopConnecting===generation)state.desktopConnecting=null;}
   updateDesktopState();
 }
+const COMPUTER_UPDATE_LABELS={codex:'Codex',claude:'Claude Code',kimi:'Kimi',pi:'Pi',linux:'Linux packages',network:'Network rules'};
+function renderComputerUpdateItems(value){
+  const list=$('computer-maintenance-items');if(!list)return;
+  const items=Array.isArray(value.items)?value.items:[];list.hidden=!items.length;
+  list.replaceChildren(...items.map(item=>{
+    const row=node('li','computer-update-item is-'+(item.status||'current'));
+    const state=item.status==='failed'?'Not updated':item.status==='updated'?'Updated':'Up to date';
+    row.append(node('span','computer-update-name',COMPUTER_UPDATE_LABELS[item.id]||item.id),node('span','computer-update-version',[item.version,state].filter(Boolean).join(' · ')));
+    if(item.error)row.append(node('span','computer-update-error',item.error));
+    return row;
+  }));
+}
 function renderComputerMaintenance(){
   const value=state.status.maintenance,status=$('computer-maintenance-status'),toggle=$('computer-maintenance-enabled');if(!value||!status||!toggle)return;
   if(!toggle.disabled)toggle.checked=value.enabled;
   const updateNow=$('computer-maintenance-now');if(updateNow){updateNow.disabled=!!updateNow.dataset.submitting||!!value.requested||['starting','updating','checking','rebooting'].includes(value.phase);}
   const progress=$('computer-maintenance-progress');if(progress)progress.hidden=!['starting','updating','checking','rebooting'].includes(value.phase);
-  status.textContent=value.error||(value.phase==='rebooting'?'Restarting the computer…':['starting','updating','checking','rebooting'].includes(value.phase)?(value.detail||'Updating the computer. New tasks are queued.'):value.requested?(computerIsOff()?'Update queued. Computer is off; choose Start computer to install it.':value.detail||'Update queued. Waiting for the computer to be available.'):value.reboot_recommended?'Updates installed · reboot recommended.':value.last_success?'Last updated '+new Date(value.last_success*1000).toLocaleString():value.enabled?'Waiting for downtime.':'Automatic updates off.');
+  renderComputerUpdateItems(value);
+  const items=Array.isArray(value.items)?value.items:[],failed=items.filter(item=>item.status==='failed');
+  status.textContent=value.error||(value.phase==='rebooting'?'Restarting the computer…':['starting','updating','checking','rebooting'].includes(value.phase)?(value.detail||'Updating the computer. New tasks are queued.'):value.requested?(computerIsOff()?'Update queued. Computer is off; choose Start computer to install it.':value.waiting||value.detail||'Update queued. Waiting for the computer to be available.'):failed.length&&value.last_success&&value.phase==='completed'?'Last updated '+new Date(value.last_success*1000).toLocaleString()+' · '+failed.map(item=>COMPUTER_UPDATE_LABELS[item.id]||item.id).join(', ')+(failed.length===1?' kept its previous version.':' kept their previous versions.'):value.reboot_recommended?'Updates installed · reboot recommended.':value.last_success?'Last updated '+new Date(value.last_success*1000).toLocaleString():value.enabled?'Waiting for downtime.':'Automatic updates off.');
 }
 function updateDesktopState() {
   renderComputerMaintenance();
