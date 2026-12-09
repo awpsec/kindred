@@ -30,11 +30,13 @@ export function createNametagStatus({heading,onStop}) {
     }
     const reveal=!!current&&(row.matches(':hover')||row.matches(':focus-within')||matchMedia('(hover:none)').matches);
     shell.classList.toggle('reveal-stop',reveal);
-    const headingText=heading.querySelector('#heading'),avatar=heading.querySelector('#header-avatar');
+    const headingText=heading.querySelector('#heading'),avatar=heading.querySelector('#header-avatar'),badge=headingText?.nextElementSibling;
     const detailsHovered=heading.matches(':hover,:focus-visible');
-    // Range measures the actual unellipsized inline content, including badges.
+    // Range measures the unellipsized title text. Fractional widths throughout, plus a
+    // pixel of slack: a shell even 0.1px short makes the browser ellipsize the title.
     const range=document.createRange();if(headingText)range.selectNodeContents(headingText);
-    const titleWidth=(headingText?range.getBoundingClientRect().width:0)+(avatar?.offsetWidth||0)+7+24+(detailsHovered?20:0);
+    const badgeWidth=badge?badge.getBoundingClientRect().width+parseFloat(getComputedStyle(badge).marginLeft||0):0;
+    const titleWidth=(headingText?range.getBoundingClientRect().width:0)+badgeWidth+(avatar?.getBoundingClientRect().width||0)+7+24+1+(detailsHovered?20:0);
     const statusWidth=current?label.scrollWidth+24+(reveal?28:0):0;
     const available=Math.max(80,heading.closest('.conversation-header').clientWidth-(heading.closest('.group-conversation')?180:32));
     const width=Math.ceil(Math.min(available,Math.max(titleWidth,statusWidth)));
@@ -59,7 +61,7 @@ export function createNametagStatus({heading,onStop}) {
   }
   for(const event of ['pointerenter','pointerleave','focusin','focusout'])heading.addEventListener(event,schedule);
   addEventListener('resize',()=>{if(desktop())update(current,lastChat);else layout();});
-  new MutationObserver(schedule).observe(heading.querySelector('#heading'),{subtree:true,childList:true,characterData:true});
+  new MutationObserver(schedule).observe(heading.querySelector('#heading').parentElement,{subtree:true,childList:true,characterData:true});
   let headerWidth=0;
   new ResizeObserver(([entry])=>{if(entry.contentRect.width!==headerWidth){headerWidth=entry.contentRect.width;schedule();}}).observe(heading.closest('.conversation-header'));
   document.fonts?.ready.then(schedule);

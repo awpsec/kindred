@@ -1398,7 +1398,9 @@ function renderHeader() {
   if (key !== state.headerKey) {
     state.headerKey = key;
     $("heading").textContent = channelTitle(state.chat) || b?.name || "Kindred";
-    if(!group&&b?.id===primaryBotId())$("heading").append(primaryBotBadge());
+    // The star sits beside the title, never inside it, so truncating a long name can't hide it.
+    $("heading").parentElement.querySelector(':scope>.primary-bot-badge')?.remove();
+    if(!group&&b?.id===primaryBotId())$("heading").after(primaryBotBadge());
     $("header-avatar").replaceChildren(
       group?participantStack(state.chat,'header','stack-header'):buddy(b, 34, busy, `header-${b?.id || "empty"}`),
     );
@@ -4689,7 +4691,7 @@ $("composer").onsubmit = (e) => {
       state.chat || state.chats.find((c) => c.id === `dm-${state.bot.id}`);
     followChatLatest();
     if (chat) {
-      const payload={prompt,delivery_mode:'steer',mentions:state.chat?[...new Set([...mentions,...(state.draftRecipients.get(selectedChatId)||[])])]:[],files:files.map(f=>f.id),reply_to:submittedReply?.seq??null};
+      const payload={prompt,delivery_mode:'steer',mentions:state.chat?[...new Set([...mentions,...(state.draftRecipients.get(selectedChatId)||[])])]:[],files:files.map(f=>f.id),reply_to:submittedReply?.seq??null,...(submittedReply?.excerpt?{reply_excerpt:submittedReply.excerpt}:{})};
       const old=state.pendingSends.get(selectedChatId);
       // An ambiguous pre-upgrade send must retry its original payload/key, even
       // if that old request explicitly queued. New drafts always send normally.
@@ -6731,7 +6733,8 @@ function applyQueuedEdit(claim,payload){
   pendingFiles.set(chatId,[...new Map([...(pendingFiles.get(chatId)||[]),...(payload.files||[])].map(f=>[f.id||f,f])).values()]);
   if(!state.replyDrafts.has(chatId)&&payload.reply_to){
     const quoted=conversationHistory(chatId).messages?.find(m=>m.seq===payload.reply_to);
-    state.replyDrafts.set(chatId,{seq:payload.reply_to,sender:quoted?.sender||'',text:quoted?plainMessage(quoted.text).slice(0,500):'Quoted message'});
+    const excerpt=payload.reply_excerpt||'';
+    state.replyDrafts.set(chatId,{seq:payload.reply_to,sender:quoted?.sender||'',text:excerpt?excerpt.slice(0,500):quoted?plainMessage(quoted.text).slice(0,500):'Quoted message',...(excerpt?{excerpt}:{})});
   }
   state.draftRecipients.set(chatId,[...new Set([...(state.draftRecipients.get(chatId)||[]),...(payload.mentions||[])])]);
   state.draftModes.set(chatId,'queue');
@@ -6862,6 +6865,39 @@ function pastInterruption(message,run,messages,now=Date.now()/1000){
   const later=messages.filter(m=>m.sender==='user'&&m.kind==='message'&&m.created>=message.created&&m.seq>message.seq);
   const age=now-message.created;
   return later.length>0&&age>=600||later.length>=2&&age>=120;
+}
+// Back-to-back failures read as one incident: the latest stays in full with its
+// action, and the earlier ones fold under a single line until opened.
+function stackConsecutiveFailures(area,entry){
+  const stacks=[];let current=[];
+  const flush=()=>{if(current.length>1)stacks.push(current);current=[];};
+  for(const child of [...area.children]){
+    if(child.matches('.chat-status-group[data-failure]:not(.past-interruption-group):not([data-recovery])'))current.push(child);
+    else if(!child.matches('.chat-timestamp'))flush();
+  }
+  flush();
+  for(const groups of stacks){
+    const lead=groups.at(-1),earlier=groups.slice(0,-1),first=groups[0],key=first.dataset.message;
+    for(let n=first.nextElementSibling;n&&n!==lead;){const next=n.nextElementSibling;if(n.matches('.chat-timestamp'))n.remove();n=next;}
+    const stack=node('div','failure-stack');stack.dataset.failureStack=key;first.before(stack);
+    const same=earlier.every(g=>g.dataset.failureReason===lead.dataset.failureReason);
+    const when=group=>{
+      const at=new Date(Number(group.dataset.created)*1000),zone=botTimezone(),day=d=>d.toLocaleDateString(undefined,{timeZone:zone});
+      if(!Number(group.dataset.created))return '';
+      return at.toLocaleString(undefined,{timeZone:zone,...(day(at)===day(new Date())?{}:{month:'short',day:'numeric'}),hour:'numeric',minute:'2-digit'});
+    };
+    const details=node('details','failure-stack-earlier'),summary=node('summary'),body=node('div','failure-stack-body chat-disclosure-body');
+    summary.append(icon('chevron',12),node('span','','Failed '+groups.length+' times'+(when(first)?' since '+when(first):'')+(same?' · same reason':'')));
+    for(const group of earlier){
+      group.classList.add('failure-stack-item');group.classList.toggle('same-reason',group.dataset.failureReason===lead.dataset.failureReason);
+      if(when(group))group.prepend(node('time','failure-stack-time',when(group)));body.append(group);
+    }
+    const leadLabel=lead.querySelector('.chat-status-label');if(leadLabel&&when(lead))leadLabel.append(node('span','failure-stack-lead-time',' · '+when(lead)));
+    details.append(summary,body);
+    entry.openFailureStacks??=new Set();details.open=entry.openFailureStacks.has(key);
+    details.ontoggle=()=>{if(details.isConnected)details.open?entry.openFailureStacks.add(key):entry.openFailureStacks.delete(key);};
+    stack.append(details,lead);animateChatDisclosure(details,body);
+  }
 }
 function quietPastInterruption(group,message,entry){
   const details=node('details','past-interruption'),summary=node('summary'),body=node('div','past-interruption-body chat-disclosure-body');
@@ -7115,6 +7151,7 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
     const statusNotice=m.status_notice||(m.kind==='notice'?{label:'Status',text:m.text}:m.kind==='result'&&statusRun&&['failed','cancelled','interrupted'].includes(statusRun.status)?{label:statusRun.status==='cancelled'?'Task stopped':statusRun.status==='interrupted'?'Task interrupted':'Task failed',text:statusRun.error||m.text}:null);
     if(statusNotice&&m.routine_incident){
       const group=node('article','chat-status-group routine-incident');group.dataset.message=String(m.seq);group.dataset.run=m.run_id;group.dataset.routineId=m.routine_incident.routine_id;
+      group.dataset.failure='routine';group.dataset.failureReason=m.routine_incident.error||statusNotice.text||'';group.dataset.created=String(m.created);
       group.append(routineIncidentCard(m.routine_incident,statusRun));
       if(pastIssues.has(m.seq))quietPastInterruption(group,m,entry);
       if(m.files?.length)group.append(fileLinks(m.files));renderAttachments(group,remainingAttachments(m.attachments||state.details.get(m.run_id)?.attachments));
@@ -7125,6 +7162,7 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
       let group=recovered?[...area.querySelectorAll('.chat-status-group')].find(n=>n.dataset.recovery===m.run_id):null;
       if(!group){
         group=node('article','chat-status-group');group.dataset.message=String(m.seq);if(m.run_id)group.dataset.run=m.run_id;
+        if(!recovered&&statusRun&&['failed','cancelled','interrupted'].includes(statusRun.status)){group.dataset.failure='task';group.dataset.failureReason=statusNotice.text||'';group.dataset.created=String(m.created);}
         if(recovered){
           group.dataset.recovery=m.run_id;
           group.append(taskRecoveryHistory());
@@ -7203,7 +7241,8 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
       if(isUser&&!chat.shared&&(queuedMessageWaiting(m)||state.queueEdits.has(chat.id+':'+m.seq))){
         const edit=iconButton('edit','Edit queued message',()=>editQueuedMessage(m,chat.id));edit.dataset.messageFocus='edit';edit.dataset.messageAction='edit';actions.append(edit);actions.classList.add('has-queued-edit');
       }
-      if(isUser)row.prepend(actions);else row.append(actions);
+      const anchor=node('div','message-actions-anchor');anchor.append(actions);
+      if(isUser)row.prepend(anchor);else row.append(anchor);
     }
     group.append(row);
     // Moving one avatar along the sequence leaves its name at the first message.
@@ -7384,6 +7423,7 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
   groupTaskCommentary(area);
   const restoreActivityFocus=prepareActivityCarousels(liveArea);
   const animateActivity=mode==='sync'&&!entry.historyChanged;
+  stackConsecutiveFailures(area,entry);
   reconcileConversation(liveArea,area,animateActivity);
   syncActivityCarousels(liveArea,entry,{motion:motionAllowed,animate:animateActivity,following:()=>chatScroll.follow,onNavigate:(row,offset)=>{
     chatScroll.follow=false;chatScroll.anchor={key:row.dataset.message,offset};restoreChatPosition();
@@ -7827,7 +7867,7 @@ function reconcileConversation(target,desired,animate=true,priorCommentary=null)
     }
     const artifact=next.querySelector('.workspace-artifact[data-workspace-artifact]');
     if(artifact){const previous=[...target.children].find(n=>n.querySelector('.workspace-artifact[data-workspace-artifact]')?.dataset.workspaceArtifact===artifact.dataset.workspaceArtifact);if(previous){previous.dataset.message=next.dataset.message;const data=conversationHistory(currentConversationId()).messages.find(m=>String(m.seq)===next.dataset.message)?.workspace_artifact;if(data)void previous.querySelector('[data-workspace-artifact]').syncArtifact(data);return previous;}}
-    const signature=conversationSignature(next),previous=old.get(next.dataset.message)||[...target.children].find(n=>(next.dataset.progressGroup&&n.dataset.progressGroup===next.dataset.progressGroup)||(next.dataset.recovery&&n.dataset.recovery===next.dataset.recovery));
+    const signature=conversationSignature(next),previous=old.get(next.dataset.message)||[...target.children].find(n=>(next.dataset.progressGroup&&n.dataset.progressGroup===next.dataset.progressGroup)||(next.dataset.recovery&&n.dataset.recovery===next.dataset.recovery)||(next.dataset.failureStack&&n.dataset.failureStack===next.dataset.failureStack));
     if(previous&&(conversationRenderSignatures.get(previous)??conversationSignature(previous))===signature)return previous;
     if(previous?.classList.contains('group-activity')&&next.classList.contains('group-activity')){transitionGroupActivity(previous,next,motionAllowed(),a=>trackMotion(a,280));conversationRenderSignatures.set(previous,signature);return previous;}
     if(previous?.classList.contains('connector-stack-group')&&next.classList.contains('connector-stack-group')){
@@ -10718,15 +10758,89 @@ function renderReplyDraft(){
   $('composer').classList.toggle('is-replying',!!quote);
   replyPreview.replaceChildren();replyPreview.hidden=!quote;if(!quote)return;
   const name=quote.sender==='user'?'you':state.chat?.participants?.find(p=>p.id===quote.sender)?.name||state.bots.find(b=>b.id===quote.sender)?.name||'this message';
-  const excerpt=node('span','composer-reply-text',quote.text);excerpt.title=quote.text;
-  replyPreview.setAttribute('aria-label','Replying to '+name);replyPreview.append(icon('reply',15),excerpt,iconButton('close','Cancel reply',()=>{state.replyDrafts.delete(composerChatId());renderReplyDraft();$('prompt').focus({preventScroll:true});}));
+  const excerpt=node('span','composer-reply-text',quote.excerpt?'“'+quote.text+'”':quote.text);excerpt.title=quote.excerpt||quote.text;
+  replyPreview.classList.toggle('is-passage',!!quote.excerpt);
+  replyPreview.setAttribute('aria-label',(quote.excerpt?'Replying to a passage from ':'Replying to ')+name);replyPreview.append(icon('reply',15),excerpt,iconButton('close','Cancel reply',()=>{state.replyDrafts.delete(composerChatId());renderReplyDraft();$('prompt').focus({preventScroll:true});}));
   },animate);
 }
-function startMessageReply(chatId,message){
+function startMessageReply(chatId,message,passage=''){
   if(composerChatId()!==chatId)return;
   if(questionComposerMode())leaveQuestionComposer();
-  state.replyDrafts.set(chatId,{seq:message.seq,sender:message.sender,text:plainMessage(message.text).slice(0,500)});
-  closeMessageMenu();renderReplyDraft();$('prompt').focus({preventScroll:true});
+  const draft={seq:message.seq,sender:message.sender,text:(passage||plainMessage(message.text)).slice(0,500)};
+  if(passage)draft.excerpt=passage;
+  state.replyDrafts.set(chatId,draft);
+  closeMessageMenu();hideSelectionReply();getSelection()?.removeAllRanges();renderReplyDraft();$('prompt').focus({preventScroll:true});
+}
+// Selecting part of a message offers a reply to just that passage: a small
+// button above the selection, and the same choice on right-click.
+const PASSAGE_LIMIT=2000;
+let selectionReply=null,selectionReplyTarget=null,selectionPointerDown=false,selectionFrame=0;
+function selectedPassage(){
+  const selection=getSelection();if(!selection?.rangeCount||selection.isCollapsed)return null;
+  const range=selection.getRangeAt(0),element=n=>n?.nodeType===1?n:n?.parentElement;
+  const start=element(range.startContainer),text=start?.closest('.message-text-content')||start?.closest('.message-bubble');
+  const group=text?.closest('.message-group[data-message]');
+  if(!group||!$('content').contains(group)||!text.contains(range.endContainer)||start.closest('.message-quote,.message-reactions'))return null;
+  if(!group.querySelector('[data-message-action="reply"]'))return null;
+  const chatId=composerChatId(),message=conversationHistory(chatId).messages?.find(m=>String(m.seq)===group.dataset.message);
+  if(!message||currentConversationId()!==chatId)return null;
+  let passage=selection.toString().replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();if(!passage)return null;
+  if(passage.length>PASSAGE_LIMIT)passage=passage.slice(0,PASSAGE_LIMIT-1).trimEnd()+'…';
+  return {chatId,message,passage,range,group};
+}
+function hideSelectionReply(){selectionReplyTarget=null;if(selectionReply){selectionReply.classList.remove('visible');selectionReply.hidden=true;}}
+function syncSelectionReply(){
+  const found=!selectionPointerDown&&matchMedia('(hover:hover) and (pointer:fine)').matches?selectedPassage():null;
+  if(!found){hideSelectionReply();return;}
+  selectionReplyTarget=found;
+  if(!selectionReply){
+    selectionReply=button('',()=>{const target=selectionReplyTarget;if(target)startMessageReply(target.chatId,target.message,target.passage);},'selection-reply');
+    selectionReply.append(icon('reply',14),node('span','','Reply'));selectionReply.setAttribute('aria-label','Reply to selection');
+    // Keep the text selected while the button is pressed.
+    selectionReply.addEventListener('pointerdown',e=>e.preventDefault());
+    document.body.append(selectionReply);
+  }
+  const box=found.range.getBoundingClientRect(),area=$('content').getBoundingClientRect();
+  if(box.bottom<area.top||box.top>area.bottom){hideSelectionReply();return;}
+  selectionReply.hidden=false;
+  const width=selectionReply.offsetWidth,height=selectionReply.offsetHeight;
+  const top=box.top-height-8>=area.top+4?box.top-height-8:Math.min(box.bottom+8,area.bottom-height-4);
+  selectionReply.style.left=Math.max(8,Math.min(innerWidth-width-8,box.left+box.width/2-width/2))+'px';
+  selectionReply.style.top=Math.max(8,top)+'px';
+  requestAnimationFrame(()=>selectionReply?.classList.toggle('visible',!selectionReply.hidden));
+}
+function scheduleSelectionReply(){if(!selectionFrame)selectionFrame=requestAnimationFrame(()=>{selectionFrame=0;syncSelectionReply();});}
+document.addEventListener('selectionchange',scheduleSelectionReply);
+$('content').addEventListener('pointerdown',e=>{if(e.button===0){selectionPointerDown=true;hideSelectionReply();}});
+document.addEventListener('pointerup',()=>{if(selectionPointerDown){selectionPointerDown=false;scheduleSelectionReply();}});
+document.addEventListener('pointercancel',()=>{selectionPointerDown=false;});
+$('content').addEventListener('scroll',scheduleSelectionReply,{passive:true});window.addEventListener('resize',scheduleSelectionReply);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&selectionReplyTarget)hideSelectionReply();});
+$('content').addEventListener('contextmenu',e=>{
+  const found=selectedPassage();if(!found||e.target.closest?.('.message-group')!==found.group||e.target.closest('a,img,video,input,textarea'))return;
+  e.preventDefault();hideSelectionReply();
+  showConversationMenu('Selection actions',found.group,e.clientX,e.clientY,[
+    ['Reply to selection',()=>startMessageReply(found.chatId,found.message,found.passage),'reply'],
+    ['Copy',()=>copyText(found.passage),'copy'],
+  ]);
+});
+// Find a quoted passage in rendered text, ignoring whitespace and formatting.
+function passageRange(root,passage){
+  const wanted=String(passage||'').replace(/…$/,'').replace(/\s+/g,'');if(!root||!wanted)return null;
+  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),map=[];let flat='';
+  for(let n=walker.nextNode();n;n=walker.nextNode())for(let i=0;i<n.data.length;i++)if(!/\s/.test(n.data[i])){flat+=n.data[i];map.push([n,i]);}
+  const at=flat.indexOf(wanted);if(at<0)return null;
+  const range=document.createRange(),[startNode,startOffset]=map[at],[endNode,endOffset]=map[at+wanted.length-1];
+  range.setStart(startNode,startOffset);range.setEnd(endNode,endOffset+1);return range;
+}
+let passageHighlightTimer;
+function highlightPassage(target,passage){
+  if(!passage||!globalThis.Highlight||!CSS.highlights)return;
+  const range=passageRange(target.querySelector('.message-text-content')||target.querySelector('.message-bubble'),passage);if(!range)return;
+  clearTimeout(passageHighlightTimer);CSS.highlights.set('kindred-passage',new Highlight(range));
+  const box=range.getBoundingClientRect(),area=$('content').getBoundingClientRect();
+  if(box.top<area.top+40||box.bottom>area.bottom-40)$('content').scrollTop+=box.top+box.height/2-(area.top+area.height/2);
+  passageHighlightTimer=setTimeout(()=>CSS.highlights.delete('kindred-passage'),2400);
 }
 function messageActions(chatId,message){
   let copyResetTimer;
@@ -10739,15 +10853,28 @@ function messageActions(chatId,message){
     });
   for(const [control,name] of [[react,'react'],[reply,'reply'],[copy,'copy']]){control.dataset.messageFocus=name;control.dataset.messageAction=name;}
   for(const control of [react]){control.setAttribute('aria-haspopup','menu');control.setAttribute('aria-expanded',String(messageMenuContext?.chatId===chatId&&messageMenuContext.seq===message.seq&&messageMenuContext.kind===control.dataset.messageAction));}
-  actions.append(react,reply,copy);
   const created=new Date(Number(message.created)*1000);
   if(Number.isFinite(created.getTime())){
     const timestamp=node('time','message-action-time',clock(message.created));timestamp.dateTime=created.toISOString();
     timestamp.title=created.toLocaleString(undefined,{timeZone:botTimezone(),dateStyle:'full',timeStyle:'long'});timestamp.setAttribute('aria-label',timestamp.title);
     actions.append(timestamp);
   }
+  actions.append(react,reply,copy);
   return actions;
 }
+// Pin the toolbar to the bubble's top inner corner. A bubble narrower than the
+// toolbar keeps it flush with the bubble's outer edge, over the empty side.
+function placeMessageActions(group){
+  const row=group?.querySelector(':scope>.message-row.has-message-actions'),anchor=row?.querySelector(':scope>.message-actions-anchor');
+  const pill=anchor?.firstElementChild,bubble=row?.querySelector(':scope>.message-bubble,:scope>.question-card');
+  if(!pill||!bubble||getComputedStyle(pill).position!=='absolute')return;
+  const a=anchor.getBoundingClientRect(),b=bubble.getBoundingClientRect(),width=pill.offsetWidth,inset=12,user=row.classList.contains('user');
+  let left=user?b.left+inset:b.right-inset-width;
+  if(width+inset*2>b.width)left=user?b.right-width:b.left;
+  pill.style.right='auto';pill.style.left=Math.round(left-a.left)+'px';
+}
+$('content').addEventListener('pointerover',e=>placeMessageActions(e.target.closest?.('.message-group')));
+$('content').addEventListener('focusin',e=>placeMessageActions(e.target.closest?.('.message-group')));
 function closeMessageMenu(restore=false){
   const old=messageMenuContext;messageMenu?.remove();messageMenu=null;messageMenuContext=null;
   for(const n of document.querySelectorAll('.message-menu-open'))n.classList.remove('message-menu-open');
@@ -10803,8 +10930,8 @@ function messageReactions(chatId,message){
   return badges;
 }
 function quotedMessage(chatId,quote){
-  const jump=button('',()=>jumpToMessage(chatId,quote.seq),'message-quote');jump.setAttribute('aria-label','View message from '+quote.author);
-  const content=node('span','message-quote-content');content.append(node('strong','',quote.author),node('span','',plainMessage(quote.text)));
+  const jump=button('',()=>jumpToMessage(chatId,quote.seq,quote.excerpt),'message-quote'+(quote.excerpt?' is-passage':''));jump.setAttribute('aria-label',(quote.excerpt?'View passage from ':'View message from ')+quote.author);
+  const content=node('span','message-quote-content');content.append(node('strong','',quote.author),node('span','',quote.excerpt?'“'+quote.excerpt+'”':plainMessage(quote.text)));
   jump.append(icon('reply',15),content);return jump;
 }
 function syncQuotedHighlight(){
@@ -10817,7 +10944,7 @@ function syncQuotedHighlight(){
 function cancelQuotedNavigation(){
   quoteNavigation++;quoteRequest?.abort();quoteRequest=null;clearTimeout(quoteHighlightTimer);quoteHighlight=null;syncQuotedHighlight();
 }
-async function jumpToMessage(chatId,seq){
+async function jumpToMessage(chatId,seq,passage=''){
   closeMessageMenu();if(currentConversationId()!==chatId)return;
   cancelQuotedNavigation();
   const revision=quoteNavigation,token=state.token,entry=conversationHistory(chatId),request=new AbortController();quoteRequest=request;
@@ -10864,6 +10991,7 @@ async function jumpToMessage(chatId,seq){
   }
   const drawer=target.closest('.task-connector-drawer');if(drawer){(entry.taskConnectorOpen??=new Set()).add(drawer.dataset.taskConnectorDrawer);drawer.revealDisclosure?.();}
   const recovery=target.closest('.task-recovery-history')||target.querySelector('.task-recovery-history');if(recovery)recovery.open=true;
+  const folded=target.closest('.failure-stack-earlier');if(folded)folded.open=true;
   const stack=target.matches('.connector-stack-group')?target.querySelector('.connector-stack'):target.closest('.connector-stack');
   if(stack){stack.open=true;conversationHistory(chatId).openConnectorStacks?.add(stack.dataset.connectorStack);}
   const call=target.querySelector('.connector-call');if(call){call.open=true;conversationHistory(chatId).openConnectorCalls?.add(target.querySelector('[data-connector-artifact]')?.dataset.connectorArtifact);}
@@ -10872,6 +11000,7 @@ async function jumpToMessage(chatId,seq){
   // replace its row; retain the cue by message identity until its timer ends.
   const highlight={chatId,seq,token};quoteHighlight=highlight;syncQuotedHighlight();
   quoteHighlightTimer=setTimeout(()=>{if(quoteHighlight===highlight){quoteHighlight=null;syncQuotedHighlight();}},1600);
+  highlightPassage(target,passage);
 }
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.message-action-menu,.message-actions'))closeMessageMenu();});
 $('content').addEventListener('scroll',()=>positionMessageMenu());window.addEventListener('resize',()=>positionMessageMenu());

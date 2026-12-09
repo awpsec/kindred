@@ -8,7 +8,7 @@ const {server,token}=require('./fixtures/desktop.cjs');const assert=require('nod
  await p.goto('http://127.0.0.1:'+server.address().port);await p.waitForFunction(()=>document.querySelector('#heading').textContent==='Piper');
  await p.locator('#bot-details').click();await p.locator('#details-panel .bot-center-actions').getByRole('button',{name:'Bot settings',exact:true}).click();await p.locator('[data-bot-settings-group=identity]>summary').click();
  const toggle=p.getByRole('switch',{name:'Use as primary bot'});await toggle.check();
- await p.waitForFunction(()=>!!document.querySelector('#heading .primary-bot-badge'));
+ await p.waitForFunction(()=>!!document.querySelector('#heading + .primary-bot-badge'));
  assert.equal(primary,'piper');assert.equal(await p.locator('#bots .character>.primary-bot-badge').count(),1);
  assert(await p.locator('#bots .bot-title-row>.primary-bot-mark').isVisible());assert(!await p.locator('#bots .character>.primary-bot-badge').isVisible());
  assert.equal(await p.getByRole('button',{name:'Piper, primary bot'}).count(),1);
@@ -19,7 +19,7 @@ const {server,token}=require('./fixtures/desktop.cjs');const assert=require('nod
  await p.evaluate(()=>document.documentElement.dataset.theme='light');await p.screenshot({path:'/opt/kindred/testing/primary-bot/compact-light.png'});
  await p.evaluate(()=>(()=>{const shell=document.querySelector('.shell');shell.classList.remove('sidebar-rail','sidebar-sized');shell.style.removeProperty('--sidebar-width');})());
  await p.waitForTimeout(400);await p.screenshot({path:'/opt/kindred/testing/primary-bot/expanded-light.png'});
- await toggle.uncheck();await p.waitForFunction(()=>!document.querySelector('#heading .primary-bot-badge'));assert.equal(primary,null);
+ await toggle.uncheck();await p.waitForFunction(()=>!document.querySelector('#heading + .primary-bot-badge'));assert.equal(primary,null);
  fail=true;await toggle.click();await p.waitForTimeout(600);assert(!await toggle.isChecked());assert.equal(primary,null);assert.deepEqual(errors,[]);
  console.log('Primary bot: save, clear, failure recovery, header and compact sidebar passed');
 }finally{await browser.close();server.close();}})().catch(e=>{console.error(e);server.close();process.exitCode=1;});

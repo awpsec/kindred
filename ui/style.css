@@ -478,7 +478,7 @@ kbd {
 }
 .bot-heading > span:last-child {
   display: flex;
-  flex-direction: column;
+  align-items: center;
 }
 #header-avatar { display:flex; align-items:center; }
 .bot-heading {min-width:0;max-width:calc(100% - 100px);}
@@ -3455,12 +3455,24 @@ html[data-motion='off'] .color-option {transition:none;scale:1;}
 /* Compact message actions and an inset quoted-reply composer. */
 .message-row.has-message-actions {align-items:center;gap:6px;}
 .has-message-actions > .message-bubble,.has-message-actions > .question-card {max-width:min(720px,calc(100% - 88px));min-width:0;}
-.message-actions {display:flex;align-items:center;flex:none;gap:1px;width:80px;opacity:0;transition:opacity .12s;}
-.message-actions.has-queued-edit {width:107px;}
-.message-actions .icon-button {width:26px;height:28px;padding:5px;color:var(--muted);border-radius:7px;}
-.message-actions .icon-button svg {width:16px;height:16px;}
+/* A zero-width anchor beside the bubble holds a small toolbar (time, react, reply,
+   copy) on the bubble's top trailing corner. It reserves no space in the row. */
+.message-actions-anchor {position:relative;z-index:3;flex:none;align-self:flex-start;width:0;height:0;}
+.message-actions {position:absolute;top:-21px;display:flex;align-items:center;gap:1px;padding:2px;border-radius:10px;background:var(--panel);border:1px solid var(--line);box-shadow:0 4px 14px #0000002b;white-space:nowrap;-webkit-user-select:none;user-select:none;opacity:0;transform:translateY(3px);pointer-events:none;transition:opacity .12s ease-out,transform .16s cubic-bezier(.22,1,.36,1);}
+.message-row:not(.user) .message-actions {right:12px;}
+.message-row.user .message-actions {left:12px;}
+.message-actions .icon-button {width:28px;height:24px;padding:5px;color:var(--muted);border-radius:7px;}
+.message-actions .icon-button svg {width:15px;height:15px;}
 .message-actions .icon-button:hover,.message-actions .icon-button:focus-visible {color:var(--fg);background:var(--hover);}
-.message-group:hover .message-actions,.message-group:focus-within .message-actions,.message-menu-open .message-actions {opacity:1;}
+.message-action-time {align-self:stretch;display:flex;align-items:center;padding:0 8px 0 7px;margin-right:2px;border-right:1px solid var(--line);font-size:calc(11px * var(--text-scale, 1));color:var(--muted);font-variant-numeric:tabular-nums;cursor:default;}
+.message-group:hover .message-actions,.message-group:focus-within .message-actions,.message-menu-open .message-actions {opacity:1;transform:none;pointer-events:auto;}
+/* Replying to a selected passage. */
+.selection-reply {position:fixed;z-index:140;display:flex;align-items:center;gap:6px;height:30px;padding:0 11px 0 9px;border-radius:10px;background:var(--panel);border:1px solid var(--line);box-shadow:0 6px 18px #0003;color:var(--fg);font-size:calc(12px * var(--text-scale, 1));font-weight:500;opacity:0;transform:translateY(3px);transition:opacity .12s ease-out,transform .16s cubic-bezier(.22,1,.36,1);}
+.selection-reply.visible {opacity:1;transform:none;}
+.selection-reply svg {width:14px;height:14px;color:var(--muted);}
+.selection-reply:hover,.selection-reply:focus-visible {background:var(--hover);}
+::highlight(kindred-passage) {background-color:color-mix(in srgb,var(--accent, #2475ff) 32%,transparent);}
+.message-quote.is-passage .message-quote-content > span,.composer-reply.is-passage .composer-reply-text {font-style:italic;}
 .message-group:focus {outline:none;}
 html:not([data-input-modality=pointer]) .message-group:focus-visible > .message-row > .message-bubble {outline:1px solid var(--muted);outline-offset:3px;}
 .message-action-menu {position:fixed;z-index:130;min-width:190px;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px #0003;}
@@ -3494,13 +3506,15 @@ html:not([data-input-modality=pointer]) .message-group:focus-visible > .message-
 @media(max-width:620px),(hover:none){
   .message-row.has-message-actions {flex-wrap:wrap;gap:2px 6px;}
   .has-message-actions > .message-bubble,.has-message-actions > .question-card {max-width:100%;}
-  .message-actions,.message-actions.has-queued-edit {opacity:1;order:2;width:100%;padding-left:6px;margin-top:2px;}
-  .message-row.user > .message-actions {justify-content:flex-end;padding-right:6px;}
+  .message-actions-anchor {order:2;width:100%;height:auto;align-self:auto;}
+  .message-actions {position:static;opacity:1;transform:none;pointer-events:auto;padding:0 0 0 6px;margin-top:2px;background:none;border:0;box-shadow:none;}
+  .message-row.user .message-actions {justify-content:flex-end;padding:0 6px 0 0;}
+  .message-action-time {order:9;border:0;margin:0 0 0 6px;padding:0;}
   .message-actions .icon-button {width:32px;height:30px;}
   .message-group:has(.message-reactions) .message-actions {margin-top:19px;}
 }
-html[data-motion="off"] .message-actions {transition:none;}
-@media(prefers-reduced-motion:reduce){.message-actions {transition:none;}}
+html[data-motion="off"] :is(.message-actions,.selection-reply) {transition:none;}
+@media(prefers-reduced-motion:reduce){:is(.message-actions,.selection-reply) {transition:none;}}
 
 /* The composer opens upward. The text caret marks editing; the surface stays quiet on hover and focus.
    Retain the transparent border width so entering text never shifts the layout. */
@@ -5037,13 +5051,6 @@ details.composio-service>summary.composio-service-summary::before{display:none}
 @media(prefers-reduced-motion:reduce){#notice.continuation-confirmation{animation:none}}
 html[data-motion=off] #notice.continuation-confirmation{animation:none}
 
-/* Keep the action icons slightly above center, with time revealed below them. */
-.message-actions{position:relative;transform:translateY(-8px)}
-.message-action-time{position:absolute;top:100%;left:0;width:100%;text-align:center;font-size:10px;line-height:14px;white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums}
-@media(max-width:620px),(hover:none){
- .message-actions{transform:none}
- .message-action-time{position:static;width:auto;margin-left:6px;line-height:18px}
-}
 /* Settings header art: a still pile of translucent bots between the title and close button. */
 .settings-main > header:has(.settings-header-art) {position:relative;isolation:isolate;overflow:hidden;}
 .settings-main > header:has(.settings-header-art) > :not(.settings-header-art) {position:relative;z-index:1;}
@@ -5430,7 +5437,7 @@ html[data-mobile] .conversation-header { -webkit-app-region:no-drag; }
 /* Primary is a profile role, separate from unread, muted and online status. */
 .primary-bot-badge,.primary-bot-mark{display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--muted);vertical-align:middle;pointer-events:none}
 .primary-bot-badge svg,.primary-bot-mark svg{width:10px;height:10px;display:block}
-#heading>.primary-bot-badge{width:12px;height:12px;margin:-2px 0 0 6px;pointer-events:auto}
+#heading+.primary-bot-badge{width:12px;height:12px;margin:-2px 0 0 6px;pointer-events:auto}
 /* Expanded rows carry the mark beside the name; the avatar corner is reserved for pinned tiles and the rail. */
 .bot-title-row:has(>.primary-bot-mark){grid-template-columns:minmax(0,max-content) auto minmax(0,1fr) auto}
 .bot-title-row>.primary-bot-mark{grid-column:2;grid-row:1;margin-left:-1px;pointer-events:auto}
@@ -5455,7 +5462,7 @@ html[data-system-text-size] .sidebar-top {height:auto;min-height:57px;flex-shrin
 html[data-system-text-size] .search {height:auto;min-height:33px;flex-shrink:0;padding-top:6px;padding-bottom:6px;}
 html[data-system-text-size] .search input {line-height:1.4;}
 html[data-system-text-size] .computer-panel.expanded .computer-routines:has(> .section-toolbar:only-child) {max-height:none;flex-shrink:0;}
-html[data-system-text-size] .message-action-time {font-size:calc(10px * var(--text-scale,1));line-height:1.4;}
+html[data-system-text-size] .message-action-time {font-size:calc(11px * var(--text-scale,1));}
 html[data-large-text] .nav-entry .bot-link {padding-right:38px;}
 html[data-large-text] .nav-entry .bot-title-row {display:block;}
 html[data-large-text] .nav-entry :is(.bot-time,.bot-label) {display:none;}

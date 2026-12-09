@@ -219,6 +219,29 @@ details.activity-reminder>.activity-reminder-heading::before{display:none}
 .past-interruption>summary::before{display:none}
 .past-interruption[open]>summary>svg{transform:rotate(90deg)}
 .past-interruption-body{overflow:hidden}
+/* Consecutive failures: one line for the earlier ones, the latest in full. */
+.failure-stack{margin:16px 0}
+.failure-stack>.chat-status-group{margin:0}
+.failure-stack-earlier>summary{display:flex;align-items:center;gap:6px;list-style:none;color:var(--muted);font-size:calc(11px * var(--text-scale,1));width:fit-content;padding:0 0 6px 14px;cursor:pointer}
+.failure-stack-earlier>summary::-webkit-details-marker{display:none}
+.failure-stack-earlier>summary::before{display:none}
+.failure-stack-earlier>summary>svg{transition:transform .15s ease-out}
+.failure-stack-earlier[open]>summary>svg{transform:rotate(90deg)}
+.failure-stack-earlier>summary:hover{color:var(--fg)}
+.failure-stack-body{overflow:hidden;display:flex;flex-direction:column;gap:4px;padding-bottom:10px}
+.failure-stack-item{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;align-items:baseline}
+.failure-stack-item>*{grid-column:2}
+.failure-stack-item>.failure-stack-time{grid-column:1;grid-row:1;padding-left:14px;min-width:58px;color:var(--muted);font-size:calc(11px * var(--text-scale,1));font-variant-numeric:tabular-nums}
+.failure-stack-item.same-reason{display:flex;flex-wrap:wrap;align-items:center;column-gap:10px}
+.failure-stack-item.same-reason>div:not(.chat-status-notice):not(.routine-incident-content){flex-basis:100%;order:9}
+.failure-stack-item.same-reason>div:empty{display:none}
+.failure-stack-item.same-reason .chat-status-copy{display:none}
+.failure-stack-item.same-reason .chat-status-notice{padding-block:0}
+.failure-stack-item.same-reason>button{padding-block:2px;font-size:calc(12px * var(--text-scale,1))}
+.failure-stack-item.same-reason .routine-incident-content{display:flex;align-items:center;gap:10px}
+.failure-stack-item.same-reason .routine-incident-actions{margin:0}
+.failure-stack-lead-time{font-weight:400}
+@media(prefers-reduced-motion:reduce){.failure-stack-earlier>summary>svg{transition:none}}
 .connector-stack-failures{color:var(--muted);font-size:inherit}
 
 /* Milestones read as one chronological journal beneath the Gather deck. */
@@ -245,19 +268,13 @@ details.activity-reminder>.activity-reminder-heading::before{display:none}
 @media(prefers-reduced-motion:reduce){.task-update-tools-chevron{transition:none}}
 @media(max-width:520px){#content .task-commentary-block .message-group.task-commentary{padding-inline:20px 12px}.task-gather .summary-progress-activity{padding-inline-start:20px}}
 
-/* Message actions float beside the journal rather than stealing its time column. */
+/* The message toolbar floats on the journal's top corner, keeping its time column. */
 .task-commentary .message-row{position:relative}
 #content .task-commentary .message-row>.message-bubble{flex:1;max-width:100%}
-.task-commentary .message-row>.message-actions{position:absolute;right:0;top:100%;transform:none;z-index:2;background:var(--bg);border-radius:8px}
 details.task-update-tools>.task-update-tools-heading{padding-inline-start:0;min-height:20px}
 details.task-update-tools>.task-update-tools-heading::before{display:none}
 
 #content .task-commentary-block>.message-group.task-commentary:first-child{margin-block-start:0}
-/* On narrow/touch layouts the action row remains in flow, so it cannot cover
-   the next milestone. Desktop hover actions can use the free side space. */
-@media(max-width:760px),(hover:none){
- .task-commentary .message-row>.message-actions{position:static;inset:auto;transform:none;background:none;z-index:auto}
-}
 
 /* One connector ledger within Gather; progress narration stays uninterrupted. */
 .task-gather .task-connector-drawer{margin:18px 14px 10px 42px;color:var(--muted);font-size:calc(11px * var(--text-scale,1));min-width:0}
