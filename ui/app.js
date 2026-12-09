@@ -848,8 +848,19 @@ function workLine(bot, run, {secondary = false} = {}) {
     for(let i=0;i<3;i++)dots.append(node('i'));
     slot.append(buddy(bot,32,true),dots);line.append(slot,label);
   }
-  line.append(taskStopButton(bot,run));updateWorkLabel(label);
+  line.append(taskStopButton(bot,run));updateWorkLabel(label);applySteerPause(line);
   return line;
+}
+// When a steered message reaches a running task, its working bubbles stop for
+// a beat and start again, like someone pausing mid-reply to read a new text.
+const steerPauses=new Map(),STEER_PAUSE_MS=950;
+function applySteerPause(line) {
+  const id=line.dataset.workLine,at=steerPauses.get(id);if(!at)return;
+  const age=Date.now()-at;if(age>=STEER_PAUSE_MS){steerPauses.delete(id);return;}
+  if(line._steerAt===at||chatMotionReduced())return;line._steerAt=at;line.dataset.steerPause='';
+  const frames=[{opacity:1,transform:'scale(1)'},{opacity:0,transform:'scale(.55)',offset:.22},{opacity:0,transform:'scale(.55)',offset:.58},{opacity:1,transform:'scale(1.08)',offset:.82},{opacity:1,transform:'scale(1)'}];
+  for(const target of [line.querySelector('.work-visual'),line.querySelector('.work-label')])target?.animate(frames,{duration:STEER_PAUSE_MS,delay:-age,easing:'ease-in-out'});
+  setTimeout(()=>delete line.dataset.steerPause,STEER_PAUSE_MS-age);
 }
 function taskStopButton(bot,run) {
   const stopping=run.status==='cancelling'||stoppingTasks.has(run.id);
@@ -955,6 +966,10 @@ function prepareChatPresentation(entry,runs,messages,mode) {
     // a second empty row behind it.
   }
   entry.workingRuns=new Map(workers.map(r=>[r.id,r]));
+  // A user message newly delivered into a running task is a steer pickup.
+  const pickups=new Set();for(const m of messages)if(m.sender==='user')for(const d of m.delivery||[])if(d.into_run_id)pickups.add(m.seq+':'+d.into_run_id);
+  if(entry.steerPickups&&sameView)for(const key of pickups)if(!entry.steerPickups.has(key)){const run=key.slice(key.indexOf(':')+1);if(workers.some(r=>r.id===run&&active(r))){steerPauses.set(run,now);requestAnimationFrame(()=>{for(const line of document.querySelectorAll('[data-work-line]'))applySteerPause(line);});}}
+  entry.steerPickups=pickups;
   if(animate && mode==='sync' && entry.renderedIds)for(const m of messages){
     if(entry.renderedIds.has(m.seq)||m.created<entry.latestRenderedTime)continue;
     if(ordinaryMessageArrival(m))entry.replyArrivals.set(m.seq,now);

@@ -44,7 +44,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await page.waitForFunction(()=>document.querySelector('[data-connector-artifact="receipt-1"] .status-failed'));
   const failed=page.locator('[data-connector-artifact="receipt-1"]');assert.match(await failed.innerText(),/Check outcome/);assert.match(await failed.innerText(),/final external state is unconfirmed/i);
   // Keep an open editor and its focused draft while a sibling receipt completes.
-  const draft=page.locator('[data-connector-artifact="pending-edit"]');await draft.getByRole('button',{name:'Review',exact:true}).click();await draft.getByRole('button',{name:'Edit draft'}).click();const form=draft.getByRole('form',{name:'Edit email draft'});const body=form.getByLabel('Message',{exact:true});await body.fill('A longer draft retained during refresh.');await body.focus();
+  const draft=page.locator('[data-connector-artifact="pending-edit"]');await draft.getByRole('button',{name:/full email$/}).click();await draft.getByRole('button',{name:'Edit draft'}).click();const form=draft.getByRole('form',{name:'Edit email draft'});const body=form.getByLabel('Message',{exact:true});await body.fill('A longer draft retained during refresh.');await body.focus();
   cards['receipt-2'].status='failed';cards['receipt-2'].error='Sibling correction';
   await page.waitForFunction(()=>document.querySelector('[data-connector-artifact="receipt-2"] .status-failed'));
   assert.equal(await body.inputValue(),'A longer draft retained during refresh.');assert(await form.isVisible());

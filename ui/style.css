@@ -6463,6 +6463,18 @@ html[data-motion="off"] .client-update span{transition:none}
 .email-terminal .email-review-toggle{margin-left:auto}
 @media(max-width:540px){.email-notice>.connector-artifact-header{grid-template-columns:minmax(0,1fr);gap:4px}.email-notice .connector-card-status{margin-left:0;text-align:left;max-width:none}}
 @media(pointer:coarse){.email-review-final>button{min-width:44px;min-height:44px}.email-options-panel>button{min-height:44px}}
+.email-notice>.connector-artifact-header{grid-template-columns:minmax(0,1fr) auto auto;align-items:center}
+.email-notice .email-review-toggle{width:30px;height:30px;padding:0;display:inline-grid;place-items:center;border-radius:8px;color:var(--muted)}
+.email-notice .email-review-toggle:hover{color:var(--fg);background:var(--hover)}
+.email-notice:not(.email-terminal)>.connector-artifact-header,.email-notice:not(.email-review-open)>.email-notice-preview{cursor:pointer}
+.email-quick-actions{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
+.email-quick-actions>.email-icon-action,.email-quick-actions>.email-send-icon{width:34px;height:34px;min-height:34px;padding:0;display:inline-grid;place-items:center;border-radius:50%}
+.email-quick-actions>.email-icon-action{border:1px solid var(--line);background:transparent;color:var(--muted)}
+.email-quick-actions>.email-icon-action:hover{color:var(--fg);background:var(--hover)}
+.email-quick-actions>.email-send-icon{margin-left:2px}
+.email-review-final>.email-quick-actions>.primary{margin-left:0}
+@media(pointer:coarse){.email-quick-actions>.email-icon-action,.email-quick-actions>.email-send-icon{width:44px;height:44px}}
+@media(max-width:540px){.email-notice>.connector-artifact-header{grid-template-columns:minmax(0,1fr) auto}.email-notice>.connector-artifact-header>.connector-card-status{grid-column:1}.email-notice>.connector-artifact-header>.email-review-toggle{grid-column:2;grid-row:1}}
 
 /* The live catalog is the browse surface; no second, hard-coded app list. */
 .marketplace-controls{display:flex;align-items:flex-end;gap:12px;margin:10px 0 18px}

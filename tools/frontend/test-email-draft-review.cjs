@@ -1,3 +1,4 @@
+async function showFull(view){await view.page().mouse.move(0,0);await view.page().waitForTimeout(300);const b=view.getByRole('button',{name:'Show full email',exact:true});await view.getByRole('button',{name:/full email$/}).waitFor();if(await b.count())await b.click();}
 async function emailAction(view,name){const action=view.getByRole('button',{name,exact:true});if(!await action.isVisible())await view.getByRole('button',{name:'More email options',exact:true}).click();await action.click();}
 const {chromium,webkit}=require(process.env.KINDRED_PLAYWRIGHT_MODULE||'playwright');
 const {server,token}=require('./fixtures/desktop.cjs');
@@ -11,7 +12,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  await page.addInitScript(t=>sessionStorage.setItem('kindred-token',t),token);
  await page.route(origin+'/api/chats/dm-piper*',r=>r.fulfill({json:{chat:{id:'dm-piper',name:'Piper',members:['piper']},messages:messages(),page:{has_before:false,has_after:false}}}));
  await page.route(origin+'/api/chats/dm-piper/messages*',r=>r.fulfill({json:{messages:messages(),page:{has_before:false,has_after:false}}}));
- let rejectEdit=true;await page.route(origin+'/api/connector-artifacts/*',r=>{const v=r.request().postDataJSON();actions.push(v);assert.equal(v.revision,card.revision);if(v.action==='edit'&&rejectEdit){rejectEdit=false;return r.fulfill({status:409,json:{error:'This draft changed. Review the current card.'}});}if(v.action==='remove_attachments')card.input.attachments=[];else if(v.action==='edit'){Object.assign(card.input,v.fields);fields();}else if(v.action==='changes')card.status='changes_requested';else if(v.action==='approve')card.status='ready';else throw new Error('Unexpected action');card.revision++;return r.fulfill({json:card});});
+ let rejectEdit=true;await page.route(origin+'/api/connector-artifacts/*',r=>{const v=r.request().postDataJSON();actions.push(v);assert.equal(v.revision,card.revision);if(v.action==='edit'&&rejectEdit){rejectEdit=false;return r.fulfill({status:409,json:{error:'This draft changed. Review the current card.'}});}if(v.action==='remove_attachments')card.input.attachments=[];else if(v.action==='edit'){Object.assign(card.input,v.fields);fields();}else if(v.action==='changes')card.status='changes_requested';else if(v.action==='approve')card.status='ready';else if(v.action==='deny')card.status='denied';else throw new Error('Unexpected action');card.revision++;return r.fulfill({json:card});});
  await page.route(origin+'/api/approvals',r=>r.fulfill({json:[{id:'approval-email',run_id:'preview',tool:'claude_connector',status:'pending',args:{artifact_id:card.id},connector_artifact:card}]}));
  await page.route(origin+'/api/runs/preview',r=>r.fulfill({json:{run:{id:'preview',bot_id:'piper',chat_id:'dm-piper',status:'awaiting_approval',prompt:'Review email',output:'',error:'',depth:0,created:1789050000},events:[],attachments:[],approvals:[]}}));
  await page.route(origin+'/api/runs',r=>r.fulfill({json:[{id:'preview',bot_id:'piper',chat_id:'dm-piper',status:'awaiting_approval',prompt:'Review email',output:'',error:'',depth:0,created:1789050000}]}));
@@ -28,13 +29,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  const view=page.locator('[data-connector-artifact="email-review"]');await view.getByText('Email draft · Not sent',{exact:true}).waitFor();assert.equal(await view.locator('.email-notice-recipient').textContent(),'To jordan@example.invalid · 1 attachment');
  assert(await view.getByRole('button',{name:'Send email',exact:true}).isVisible(),'Send is first-class before Review');
  const more=view.getByRole('button',{name:'More email options',exact:true}),options=view.getByRole('group',{name:'Email options',exact:true});
- await more.focus();await more.press('Enter');await options.waitFor();assert(await view.getByRole('button',{name:'Edit draft',exact:true}).evaluate(n=>n===document.activeElement),'Opening options focuses the first action');
+ await more.focus();await more.press('Enter');await options.waitFor();assert(await view.getByRole('button',{name:'Chat about this',exact:true}).evaluate(n=>n===document.activeElement),'Opening options focuses the first action');
  await page.keyboard.press('Escape');await options.waitFor({state:'hidden'});assert(await more.evaluate(n=>n===document.activeElement),'Escape returns focus to the trigger');
  await more.click();await more.click();await options.waitFor({state:'hidden'});
  await more.click();await view.locator('.email-notice-title').click();await options.waitFor({state:'hidden'});assert.equal(actions.length,0,'Dismissing options cannot send or edit');
 await emailAction(view,'Edit draft');await view.getByRole('form',{name:'Edit email draft'}).getByRole('button',{name:'Close',exact:true}).click();
  assert.equal(await view.locator('.connector-email-subject').count(),0,'Subject appears once in the email header');assert.equal(actions.length,0,'Opening and closing the editor does not save or send');
- await view.getByRole('button',{name:'Review',exact:true}).click();assert.equal(await view.getByText('<sender.user>',{exact:true}).count(),0);assert.equal(await view.getByText('casey@example.invalid',{exact:true}).count(),1);
+ await showFull(view);assert.equal(await view.getByText('<sender.user>',{exact:true}).count(),0);assert.equal(await view.getByText('casey@example.invalid',{exact:true}).count(),1);
  assert.equal(await page.locator('[data-approval="approval-email"]').count(),1,'Only the email card owns this approval');
  const output=process.env.KINDRED_TEST_ARTIFACTS||'/opt/kindred/testing/email-review';fs.mkdirSync(output,{recursive:true});
  for(const theme of ['dark','light']){await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);await view.screenshot({path:path.join(output,'email-draft-'+theme+'.png')});}
@@ -44,14 +45,14 @@ await emailAction(view,'Edit draft');await view.getByRole('form',{name:'Edit ema
  await editor.getByLabel('Message',{exact:true}).fill('Updated draft, still not sent.');await editor.getByRole('button',{name:'Save edits',exact:true}).click();await editor.getByRole('alert').waitFor();assert.equal(await editor.getByLabel('Message',{exact:true}).inputValue(),'Updated draft, still not sent.','A revision conflict preserves the unsaved draft');await editor.getByRole('button',{name:'Save edits',exact:true}).click();await view.getByText('Updated draft, still not sent.',{exact:true}).waitFor();
  await view.getByRole('button',{name:'Remove attachments',exact:true}).click();await view.getByText('project-summary.pdf',{exact:true}).waitFor({state:'detached'});
  assert.equal(card.status,'pending');assert.deepEqual(actions.map(a=>a.action),['edit','edit','remove_attachments']);
- for(const width of [390,1000])for(const scale of [1,1.5]){await page.setViewportSize({width,height:900});await page.evaluate(scale=>document.documentElement.style.setProperty('--text-scale',scale),scale);await page.waitForTimeout(400);const review=await view.getByRole('button',{name:'Hide details',exact:true}).boundingBox(),send=await view.getByRole('button',{name:'Send email',exact:true}).boundingBox();assert(review&&send);assert(Math.abs(review.y+review.height/2-send.y-send.height/2)<=2,'Review and Send share one stable row');assert(review.x+review.width<send.x,'Send remains the trailing action');assert(await view.getByRole('button',{name:'Edit draft',exact:true}).isHidden(),'Secondary actions are disclosed on demand');}await page.evaluate(()=>document.documentElement.style.removeProperty('--text-scale'));await page.setViewportSize({width:390,height:900});await view.screenshot({path:path.join(output,'email-draft-mobile.png')});
+ for(const width of [390,1000])for(const scale of [1,1.5]){await page.setViewportSize({width,height:900});await page.evaluate(scale=>document.documentElement.style.setProperty('--text-scale',scale),scale);await page.waitForTimeout(400);const boxes=await Promise.all(['Edit draft','Discard draft','Send email'].map(name=>view.getByRole('button',{name,exact:true}).boundingBox()));assert(boxes.every(Boolean));assert(boxes.every(b=>Math.abs(b.y+b.height/2-boxes[2].y-boxes[2].height/2)<=2),'Edit, Discard and Send share one row');assert(boxes[0].x<boxes[1].x&&boxes[1].x<boxes[2].x,'Send is the trailing action');const card=await view.boundingBox();assert(boxes[2].x+boxes[2].width<=card.x+card.width+1,'Actions stay inside the card');}await page.evaluate(()=>document.documentElement.style.removeProperty('--text-scale'));await page.setViewportSize({width:390,height:900});await view.screenshot({path:path.join(output,'email-draft-mobile.png')});
  await page.setViewportSize({width:320,height:900});await page.evaluate(()=>document.documentElement.style.setProperty('--text-scale',1.5));await more.click();await options.waitFor();
  assert(await options.evaluate(n=>{const r=n.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight&&n.scrollWidth<=n.clientWidth;}),'Options fit the narrow viewport at larger text size');
  await page.screenshot({path:path.join(output,'email-options-narrow.png')});await page.keyboard.press('Escape');await page.evaluate(()=>document.documentElement.style.removeProperty('--text-scale'));await page.setViewportSize({width:390,height:900});
 assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  // Explicit Save repairs a pre-upgrade stale alternative even when the visible
  // text is unchanged; merely opening/closing still writes nothing.
- card.body_resave_required=true;await page.reload();await view.getByRole('button',{name:'Review',exact:true}).click();
+ card.body_resave_required=true;await page.reload();await showFull(view);
  await emailAction(view,'Edit draft');
  await view.getByRole('form',{name:'Edit email draft'}).getByRole('button',{name:'Save edits',exact:true}).click();
  await page.waitForFunction(()=>!document.querySelector('.connector-card-editor'));
@@ -60,11 +61,11 @@ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)
  card.body_resave_required=false;
  card.input={to:['jordan@example.invalid'],subject:'HTML-only review',htmlBody:'<p>Visible <strong>formatted</strong> message</p>'};
  card.email={to:{key:'to',text:'jordan@example.invalid',editable:true},subject:{key:'subject',text:card.input.subject,editable:true},body:{key:'htmlBody',text:card.input.htmlBody,format:'html',editable:true}};
- await page.reload();await view.getByRole('button',{name:'Review',exact:true}).click();
+ await page.reload();await showFull(view);
  assert.equal(await view.locator('.connector-email-body strong').textContent(),'formatted');
  assert.equal(await view.getByText(card.input.htmlBody,{exact:true}).count(),0,'HTML-only preview renders metadata-marked HTML rather than source');
  card.input={draft_id:'opaque-draft-id'};card.email={};await page.reload();
- await view.getByRole('button',{name:'Review',exact:true}).click();await view.getByText('Email preview unavailable',{exact:true}).waitFor();
+ await showFull(view);await view.getByText('Email preview unavailable',{exact:true}).waitFor();
  assert(await view.getByRole('button',{name:'Send email',exact:true}).isDisabled());
  assert.equal(await view.getByText('opaque-draft-id',{exact:true}).count(),0);
  assert.equal(await page.locator('[data-approval="approval-email"]').count(),1);
@@ -78,13 +79,29 @@ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)
  card.email.to={text:'primary@example.invalid',editable:false};card.email.cc={text:'copy@example.invalid',editable:false};await page.reload();await send.waitFor();assert.match(await view.locator('.email-notice-recipient').textContent(),/To primary@example.invalid · Cc copy@example.invalid · Bcc review@example.invalid/);
  assert.equal(await view.getByRole('button',{name:'Edit draft',exact:true}).count(),0);
  for(const width of [390,1000,1260]){await page.setViewportSize({width,height:900});await view.screenshot({path:path.join(output,'remote-draft-compact-'+width+'.png')});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
- await view.getByRole('button',{name:'Review',exact:true}).click();await view.getByText('report.docx',{exact:true}).waitFor();assert.equal(await view.getByRole('button',{name:'Remove attachments',exact:true}).count(),0);
- await view.getByRole('button',{name:'Hide details',exact:true}).click();
- card.draft_contract_changed=true;await page.reload();await send.waitFor();assert(await send.isDisabled(),'A changed provider draft cannot be sent from the old review');await view.getByRole('button',{name:'Review',exact:true}).click();await view.getByText('This draft changed after review. Load the updated preview before sending.',{exact:true}).waitFor();
+ await showFull(view);await view.getByText('report.docx',{exact:true}).waitFor();assert.equal(await view.getByRole('button',{name:'Remove attachments',exact:true}).count(),0);
+ await view.getByRole('button',{name:'Hide full email',exact:true}).click();
+ card.draft_contract_changed=true;await page.reload();await send.waitFor();assert(await send.isDisabled(),'A changed provider draft cannot be sent from the old review');await showFull(view);await view.getByText('This draft changed after review. Load the updated preview before sending.',{exact:true}).waitFor();
  card.draft_contract_changed=false;await page.reload();await send.waitFor();
  await send.evaluate(b=>{b.click();b.click();});await view.getByText('Sending…',{exact:true}).waitFor();
  assert.equal(actions.at(-1).review_digest,card.review_digest,'Approval binds the exact reviewed draft');
  assert.equal(actions.filter(a=>a.action==='approve').length,1,'Double tap sends one approval');
  assert.deepEqual(card.input,{draft_id:'opaque-draft-id'},'Preview never rewrites provider draft reference');
+ // One card: hover shows the full email, the editor sends what is on screen, X discards.
+ await page.setViewportSize({width:1260,height:1080});
+ Object.assign(card,{status:'pending',remote_draft_preview:false,review_digest:undefined,input:{to:['jordan@example.invalid'],subject:'Hover check',body:'Short note for hover.'}});fields();card.email.from={text:'casey@example.invalid',editable:false};
+ await page.reload();const hoverCard=view;await hoverCard.getByRole('button',{name:'Send email',exact:true}).waitFor();
+ assert(await hoverCard.locator('.connector-artifact-content').isHidden(),'Starts collapsed');
+ await hoverCard.locator('.email-notice-title').hover();await hoverCard.locator('.connector-email-body').waitFor();await page.waitForTimeout(700);assert(await hoverCard.locator('.connector-email-body').isVisible(),'Hover expansion holds steady while the pointer stays on the card');
+ await page.mouse.move(5,5);await hoverCard.locator('.connector-artifact-content').waitFor({state:'hidden'});
+ await emailAction(hoverCard,'Edit draft');const sendEditor=hoverCard.getByRole('form',{name:'Edit email draft'});await page.mouse.move(5,5);await page.waitForTimeout(400);assert(await sendEditor.isVisible(),'Moving away does not close an open editor');
+ await sendEditor.getByLabel('Message',{exact:true}).fill('Edited and sent from the card.');const before=actions.length;await sendEditor.getByRole('button',{name:'Send',exact:true}).click();
+ await hoverCard.getByText('Sending…',{exact:true}).waitFor();assert.deepEqual(actions.slice(before).map(a=>a.action),['edit','approve'],'Send saves the edit, then sends that revision');assert.equal(card.input.body,'Edited and sent from the card.');
+ card.status='pending';card.revision++;await page.reload();const discardBefore=actions.length;await hoverCard.getByRole('button',{name:'Discard draft',exact:true}).click();await page.waitForFunction(n=>true,null);await hoverCard.getByText('Cancelled · Not sent',{exact:true}).or(hoverCard.getByText('Declined',{exact:true})).or(hoverCard.locator('.status-denied')).first().waitFor();assert.equal(actions[discardBefore].action,'deny');
+ await page.setViewportSize({width:390,height:900});card.status='pending';card.revision++;await page.reload();await page.mouse.move(0,0);
+ // Tapping the summary opens and keeps it open; tapping the header closes it.
+ await hoverCard.locator('.email-notice-excerpt').click();await page.mouse.move(0,0);await page.waitForTimeout(400);assert(await hoverCard.locator('.connector-email-body').isVisible(),'A tapped card stays open');
+ await hoverCard.locator('.email-notice-title').click();await hoverCard.locator('.connector-artifact-content').waitFor({state:'hidden'});
+ await hoverCard.screenshot({path:path.join(output,'email-draft-collapsed-mobile.png')});
  console.log('Email draft: saving and removing attachments never send; pending state, light/dark/mobile previews passed');
 }finally{await browser.close();server.closeAllConnections();server.close();}})().catch(e=>{console.error(e);process.exit(1)});

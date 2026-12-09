@@ -19,7 +19,7 @@ const output=process.env.KINDRED_TEST_ARTIFACTS||path.join(require('node:os').tm
   };
   const render=()=>document.querySelector('#demo').replaceChildren(connectorCard(card,{button,api,onChange:render,onDiscuss:()=>{},botName:'Piper',heading:()=>{const n=document.createElement('strong');n.textContent='Gmail';return n;},sanitizeHtml:text=>document.createTextNode(text)}));render();
  });
- await p.getByRole('button',{name:'Review',exact:true}).click();await p.getByRole('button',{name:'Edit draft',exact:true}).click();
+ await p.getByRole('button',{name:/full email$/}).click();await p.getByRole('button',{name:'Edit draft',exact:true}).click();
  const form=p.getByRole('form',{name:'Edit email draft'}),to=form.getByRole('combobox',{name:'To',exact:true});
  const subject=form.getByLabel('Subject',{exact:true}),body=form.getByLabel('Message',{exact:true});
  assert((await to.boundingBox()).y<(await subject.boundingBox()).y);assert((await subject.boundingBox()).y<(await body.boundingBox()).y);
