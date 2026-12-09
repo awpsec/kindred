@@ -237,6 +237,23 @@ fn alert_payload(
     json!({"id":id,"title":clean(title,60),"kind":kind,"preview":clean(body,160),"avatar":avatar,"queued":queued})
 }
 
+/// Alerts retired because Kindred came forward stay openable briefly: the
+/// click that opens one is usually what brought Kindred forward, and macOS
+/// activates the app on mouse-down, before the click reaches the surface.
+#[cfg(any(target_os = "macos", test))]
+const RETIRED_OPENABLE: std::time::Duration = std::time::Duration::from_secs(10);
+
+#[cfg(any(target_os = "macos", test))]
+fn recall<T>(
+    retired: &mut std::collections::VecDeque<(std::time::Instant, String, T)>,
+    id: &str,
+    now: std::time::Instant,
+) -> Option<T> {
+    retired.retain(|(at, ..)| now.saturating_duration_since(*at) < RETIRED_OPENABLE);
+    let at = retired.iter().position(|(_, key, _)| key == id)?;
+    retired.remove(at).map(|(.., value)| value)
+}
+
 /// One fixed window under the camera, tall enough for the largest shape.
 #[cfg(any(target_os = "macos", test))]
 fn frame(x: f64, y: f64, width: f64, height: f64, inset: f64, bridge: f64) -> [f64; 5] {
@@ -303,6 +320,7 @@ pub mod native {
         pub enabled: bool,
         pub activity_enabled: bool,
         pub queue: VecDeque<Alert>,
+        retired: VecDeque<(Instant, String, Option<(u64, Value)>)>,
         activity: Vec<Value>,
         activity_at: Option<(Instant, u64)>,
         reduced_motion: bool,
@@ -326,6 +344,7 @@ pub mod native {
                 enabled: saved["enabled"] == true,
                 activity_enabled: saved["activity"] != false,
                 queue: VecDeque::new(),
+                retired: VecDeque::new(),
                 activity: Vec::new(),
                 activity_at: None,
                 reduced_motion: false,
@@ -461,6 +480,15 @@ pub mod native {
         // Explicit tests must remain visible even from the focused settings window.
         // Real alerts are discarded when the app becomes active; working bots
         // are kept and return beside the notch when Kindred is in the background.
+        // A shown alert stays openable for a moment: clicking it is often what
+        // made Kindred active, and its "open" must still reach the right chat.
+        let now = Instant::now();
+        let shown: Vec<_> = inner.queue.iter()
+            .filter(|alert| alert.presented && !alert.test)
+            .map(|alert| (now, alert.id.clone(), alert.destination.clone()))
+            .collect();
+        inner.retired.extend(shown);
+        while inner.retired.len() > 12 { inner.retired.pop_front(); }
         inner.queue.retain(|alert| alert.test);
         if !inner.queue.is_empty() { return Ok(false); }
         drop(inner);
@@ -517,6 +545,7 @@ pub mod native {
             let state = app.state::<Notch>();
             let mut inner = state.0.lock().unwrap();
             inner.queue.clear();
+            inner.retired.clear();
             inner.activity.clear();
             inner.activity_at = None;
         }
@@ -705,6 +734,15 @@ pub mod native {
             }
             "hold" | "release" | "dismiss" | "open" => {
                 let Some(alert) = inner.queue.front_mut().filter(|a| id == Some(a.id.as_str())) else {
+                    // The click activated Kindred and the alert was retired a
+                    // moment before its "open" arrived: still go where it points.
+                    if action == "open" {
+                        let destination = id.and_then(|id| super::recall(&mut inner.retired, id, Instant::now()));
+                        drop(inner);
+                        if let Some(destination) = destination {
+                            crate::desktop::open_notification(app, &destination);
+                        }
+                    }
                     return Ok(Value::Null);
                 };
                 if matches!(action, "hold" | "release") {
@@ -922,6 +960,21 @@ mod tests {
         let many: Vec<Value> = (0..10).map(|i| json!({"id":format!("r{i}"),"bot_id":format!("b{i}"),"name":"x"})).collect();
         assert_eq!(activity(&Value::Array(many)).len(), 6);
         assert!(activity(&json!({"id":"run"})).is_empty());
+    }
+    #[test]
+    fn a_retired_alert_stays_openable_briefly_and_once() {
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        let mut retired = std::collections::VecDeque::new();
+        retired.push_back((start, "ochrane".to_string(), "dm-ochrane"));
+        retired.push_back((start, "perseus".to_string(), "dm-perseus"));
+        // Clicking the Ochrane alert opens Ochrane, not whatever was retired first.
+        assert_eq!(recall(&mut retired, "ochrane", start + Duration::from_millis(300)), Some("dm-ochrane"));
+        assert_eq!(recall(&mut retired, "ochrane", start + Duration::from_millis(400)), None);
+        assert_eq!(recall(&mut retired, "unknown", start), None);
+        // Too late: a stale click must not navigate.
+        assert_eq!(recall(&mut retired, "perseus", start + Duration::from_secs(11)), None);
+        assert!(retired.is_empty());
     }
     #[test]
     fn only_known_kinds_and_modes_are_accepted() {

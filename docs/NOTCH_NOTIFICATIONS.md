@@ -152,3 +152,18 @@ a notched Mac: click-through beside the wings (menu bar items and status icons
 stay clickable), hover-to-panel responsiveness, wings hiding/returning on app
 switches and fullscreen Spaces, an external display (no wings), whether the
 main window keeps the working list fresh while hidden, and VoiceOver.
+
+## Clicking a notch alert opened the wrong conversation (2026-12-09)
+
+Report: clicking an Ochrane or Perseus notch alert brought Kindred forward on
+whichever chat was already open (Helia) instead of the bot that sent it.
+Server routing was correct (each event resolves to the sender's chat) and the
+shared UI opens the right chat when it receives the click. The click was lost
+natively: macOS activates Kindred on mouse-down; an active Kindred retires notch
+alerts (any `state`/`release` call, or the activation watch, runs the
+foreground rule), and the surface sent `open` only after its fold animation, so
+`open` no longer found the alert. Now the surface sends `open` (and
+`open_activity`) at the click, and native code keeps alerts it retires on
+activation openable by id for 10 seconds. Regression coverage: a browser test
+retires the queue 60 ms after the click and requires the right alert to open;
+a Rust test covers the retired-alert lookup. Native Mac confirmation pending.

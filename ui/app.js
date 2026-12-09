@@ -10666,7 +10666,7 @@ async function openNotificationChat(item){
     if(token!==state.token)return;
     if(target.request_id){
       if(target.status!=='pending'){
-        const message=target.status==='resumed'&&target.outcome==='done'?'This request was already completed.':target.status==='resumed'&&target.outcome==='skipped'?'This step was skipped.':target.status==='ready'?'Already done · '+(bot?.name||'Your bot')+' is continuing.':target.status==='cancelled'?'This request was cancelled.':target.status==='expired'?'This request expired.':'This request is no longer waiting for you.';
+        const message=target.status==='resumed'&&target.outcome==='done'?'This request was already completed.':target.status==='resumed'&&target.outcome==='skipped'?'This step was skipped.':target.status==='ready'?'Already done · '+(state.bots.find(b=>b.id===target.bot_id)?.name||'Your bot')+' is continuing.':target.status==='cancelled'?'This request was cancelled.':target.status==='expired'?'This request expired.':'This request is no longer waiting for you.';
         notice(message);return;
       }
       followChatLatest();await renderChat(true);if(token!==state.token)return;

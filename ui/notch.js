@@ -235,6 +235,9 @@ async function collapse(ticket){
 async function close(action='dismiss',deliberate=false){
   if(view!=='card'||!alert||closing||(action==='dismiss'&&!deliberate&&engaged()))return;
   closing=true;const id=alert.id,ticket=++revision;clearTimeout(timer);
+  // Open at once. The click is what brings Kindred forward, and an active
+  // Kindred retires notch alerts; the destination must not wait for the fold.
+  if(action==='open')void invoke('open',id).catch(()=>{});
   const handoff=action==='dismiss'&&(alert.queued|0)>0;
   if(handoff)await reveal(card,false,motion()?140:120);
   else if(action==='dismiss'&&activity.length){
@@ -244,14 +247,15 @@ async function close(action='dismiss',deliberate=false){
   }else if(!await collapse(ticket))return;
   if(ticket!==revision)return;
   alert=null;closing=false;
-  await invoke(action,id);
+  if(action!=='open')await invoke(action,id);
   if(view==='wings')await invoke('mode',null,'wings');
   await refresh();
 }
 async function openActivity(id){
   const ticket=++revision;
+  void invoke('open_activity',id).catch(()=>{});
   if(view!=='hidden')await collapse(ticket);
-  await invoke('open_activity',id);await refresh();
+  await refresh();
 }
 
 async function refresh(){

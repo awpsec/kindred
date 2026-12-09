@@ -33,6 +33,7 @@ const avatars={ochrane:{name:'Ochrane',shape:'capsule',color:'#7960ff',eyes:'cur
     if(a==='open_activity')return null;
     if(current?.id!==args.id)return null;
     if(['hold','release'].includes(a))window.lastRenewed=Date.now();
+    if(a==='open')(window.opened||=[]).push(args.id);
     if(['open','dismiss'].includes(a)){queue.shift();setTimeout(()=>changed(),0);}
     return null;
    }}};
@@ -128,6 +129,17 @@ const avatars={ochrane:{name:'Ochrane',shape:'capsule',color:'#7960ff',eyes:'cur
   await p.waitForFunction(()=>calls.some(c=>c.action==='open'&&c.id==='next'));
   await p.locator('#alert').waitFor({state:'hidden'});
 
+  // Clicking a card brings Kindred forward, and an active Kindred retires notch
+  // alerts almost at once (macOS activates on mouse-down). The click must still
+  // open the conversation it names, not leave you on whatever chat was open.
+  for(const [id,title] of [['ochrane-click','Ochrane'],['perseus-click','Perseus']]){
+   await p.evaluate(([id,title])=>{queue.push({id,title,kind:'run_finished',preview:title+' finished.',avatar:avatars.piper});changed();},[id,title]);
+   await p.waitForFunction(id=>calls.some(c=>c.action==='present'&&c.id===id),id);await settled();
+   await p.evaluate(()=>document.querySelector('#alert').addEventListener('click',()=>setTimeout(()=>{queue=queue.filter(a=>a.test);},60),{once:true,capture:true}));
+   await p.locator('#alert').click({position:{x:W/2,y:32+40}});
+   await p.waitForFunction(id=>(window.opened||[]).includes(id),id);
+   await p.locator('#alert').waitFor({state:'hidden'});await p.mouse.move(W-1,H-1);
+  }
   // Working bots: wings sprout beside the notch, the lead avatar on the left
   // and live bars with a count on the right.
   await p.evaluate(()=>{const now=Date.now()/1000;activity=[{id:'run-ochrane',name:'Ochrane',avatar:avatars.ochrane,label:'Drafting the Q4 client summary',started:now-134},{id:'run-piper',name:'Piper',avatar:avatars.piper,label:'Checking the inbox',started:now-41}];changed();});
