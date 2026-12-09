@@ -577,6 +577,10 @@ async function connect() {
   await profilesUI.connected();
   mobileSession(state.token);
   void openMobileNotification();
+  // macOS can end a background page's process; the desktop then reloads it and
+  // a notification click sent meanwhile never reached this page. Open it now,
+  // after the restored conversation, so the click wins. Older clients lack this.
+  if(window.__KINDRED_DESKTOP)void window.__TAURI__?.core?.invoke('take_notification_open').then(item=>{if(item&&(item.chat_id||item.bot_id))void openNotificationChat(item);}).catch(()=>{});
   if(window.__KINDRED_DESKTOP)await nativeInvoke("start_desktop",{token:state.token});
   else void pollBrowserNotifications();
 }
@@ -599,6 +603,9 @@ async function chooseBot(b) {
   state.bot = b;
   state.chat = null;
   restoreDraft();
+  // A reload (for example after macOS ends a background page) returns here,
+  // not to the conversation where a message was last sent.
+  persistConversation();
   state.chatKey = "";
   state.headerKey = "";
   state.panelKey = "";
@@ -5182,6 +5189,7 @@ async function chooseChat(chat) {
   state.chat = chat;
   state.bot = state.bots.find((b) => b.id === chat.members[0]) || state.bot;
   restoreDraft();
+  persistConversation();
   state.chatKey = "";
   state.headerKey = "";
   state.panelKey = "";
@@ -8831,6 +8839,9 @@ function persistConversation(){
   if(!state.reloadResumeKey)return;
   try{const snapshot=JSON.stringify(conversationSnapshot());sessionStorage.setItem(state.reloadResumeKey,snapshot);const key=state.mobileDraftKey;if(key)localStorage.setItem(key,snapshot);}catch{/* Storage failure cannot block sending or navigation. */}
 }
+// Desktop pages can be ended in the background without pagehide; keep the
+// conversation and drafts current whenever the window is hidden.
+if(!window.__KINDRED_MOBILE)document.addEventListener('visibilitychange',()=>{if(document.hidden)persistConversation();});
 let mobileDraftTimer;
 if(window.__KINDRED_MOBILE){
   $('prompt').addEventListener('input',()=>{clearTimeout(mobileDraftTimer);mobileDraftTimer=setTimeout(persistConversation,300);});
@@ -10675,7 +10686,8 @@ async function openNotificationChat(item){
   });
 }
 if(window.__KINDRED_DESKTOP&&window.__TAURI__?.event?.listen){
-  void window.__TAURI__.event.listen('kindred-notification-open',event=>void openNotificationChat(event.payload));
+  // Taking the click clears the native copy kept for a page that was reloading.
+  void window.__TAURI__.event.listen('kindred-notification-open',event=>{window.__TAURI__.core?.invoke('take_notification_open').catch(()=>{});void openNotificationChat(event.payload);});
 }
 // macOS notch: tell the native surface which bots are working so it can show
 // them beside the camera while Kindred is in the background. Only a name,

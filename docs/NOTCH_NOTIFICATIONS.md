@@ -155,7 +155,7 @@ main window keeps the working list fresh while hidden, and VoiceOver.
 
 ## Clicking a notch alert opened the wrong conversation (2026-12-09)
 
-Report: clicking an Ochrane or Perseus notch alert brought Kindred forward on
+Report: clicking an Ochrane or Perseus alert brought Kindred forward on
 whichever chat was already open (Helia) instead of the bot that sent it.
 Server routing was correct (each event resolves to the sender's chat) and the
 shared UI opens the right chat when it receives the click. The click was lost
@@ -167,3 +167,18 @@ foreground rule), and the surface sent `open` only after its fold animation, so
 activation openable by id for 10 seconds. Regression coverage: a browser test
 retires the queue 60 ms after the click and requires the right alert to open;
 a Rust test covers the retired-alert lookup. Native Mac confirmation pending.
+
+The reporter was clicking ordinary macOS banners, not the notch, so the notch
+race above was a real but separate bug. The banner cause: while Kindred sits in
+the background macOS can end its web content process; Tauri then reloads the
+page. The click event emitted during that reload has no listener and is lost,
+and the reloaded page restores the last saved conversation. On desktop that
+snapshot was only written on send, queue edits and unload, so it kept pointing
+at Helia. Fixes: native code now remembers the last activated destination for
+60 seconds (same session only) and the page claims it with
+`take_notification_open` on connect; the live event path also claims it so it
+cannot open twice. The page now saves the open conversation whenever the bot or
+chat changes and when the window is hidden. Regression coverage:
+`tools/frontend/test-notification-reload.cjs` (switch chats then reload keeps
+the current chat; a pending click after reload opens the sender's chat).
+Native Mac confirmation pending.

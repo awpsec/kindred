@@ -55,10 +55,9 @@ pub fn set_notch_activity(
     reduced_motion: Option<bool>,
 ) -> Result<(), String> {
     crate::desktop::trusted(&window, &state)?;
-    let items = activity(&items);
     #[cfg(target_os = "macos")]
     {
-        return native::set_activity(window.app_handle(), items, reduced_motion == Some(true));
+        return native::set_activity(window.app_handle(), activity(&items), reduced_motion == Some(true));
     }
     #[cfg(not(target_os = "macos"))]
     {
