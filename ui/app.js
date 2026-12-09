@@ -3013,7 +3013,9 @@ function subscriptionWindows(provider,data) {
   }
   return windows.map(w=>{
     const left=Math.min(100,Math.max(0,Math.round(w.remaining)));
-    const title=w.mins===300?'5h':w.mins===10080?'Week':w.name || (w.mins?w.mins+'m':'Limit');
+    // Model-scoped weekly rows keep their model name ("Weekly · Fable").
+    const scoped=w.name?.startsWith('Weekly · ')?'Week · '+w.name.slice(9):'';
+    const title=scoped || (w.mins===300?'5h':w.mins===10080?'Week':w.name || (w.mins?w.mins+'m':'Limit'));
     return {left,reset:w.reset,label:title+' · '+left+'% left'};
   });
 }
@@ -8665,10 +8667,16 @@ async function renderProviderUsage(root,provider) {
     try{data=await api('/provider-cli/'+provider.id+'/usage','POST',{});}
     catch{data={usage_message:'Account limits are temporarily unavailable.'};}
     const account=node('section','usage-account');
+    // Same meter as Codex: remaining share, bar and reset time per window.
     for(const w of data.windows || []) {
-      const used=Number(w.used),limit=Number(w.limit),row=node('div','usage-window');
-      row.append(node('div','usage-line',w.label+' · '+(limit>0?Math.max(0,Math.round((1-used/limit)*100))+'% remaining':'Not reported')));
-      if(w.reset_hint)row.append(node('p','muted small',w.reset_hint));account.append(row);
+      const used=Number(w.used),limit=Number(w.limit),row=node('div','usage-window'),line=node('div','usage-line');
+      const remaining=limit>0&&Number.isFinite(used)?Math.max(0,Math.min(100,Math.round((1-used/limit)*100))):null;
+      line.append(node('span','',w.label),node('strong','',remaining===null?'Not reported':remaining+'% remaining'));
+      row.append(line);
+      if(remaining!==null){const meter=node('div','usage-meter'),fill=node('i');fill.style.width=remaining+'%';meter.append(fill);row.append(meter);}
+      if(Number.isFinite(w.resets_at))row.append(node('p','muted small','Resets '+new Date(w.resets_at*1000).toLocaleString(undefined,{timeZone:botTimezone(),weekday:'short',hour:'numeric',minute:'2-digit'})));
+      else if(w.reset_hint)row.append(node('p','muted small',w.reset_hint));
+      account.append(row);
     }
     if(!data.windows?.length)account.append(node('p','muted small',data.usage_url?'Account limits are available on the provider’s website.':data.usage_message||'Account limits are not reported.'));
     if(data.usage_url){const link=node('a','usage-provider-link',provider.id==='claude-code'?'View Claude usage':'View '+provider.name+' usage');link.href=data.usage_url;link.target='_blank';link.rel='noopener noreferrer';link.append(icon('link',14));account.append(link);}
