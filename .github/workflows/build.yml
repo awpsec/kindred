@@ -208,7 +208,7 @@ jobs:
         run: cargo build --manifest-path desktop/Cargo.toml --release --locked --target x86_64-pc-windows-msvc
       - name: Verify actual native interface discovery and explicit Compose replacement
         shell: bash
-        run: python scripts/release/test-native-network.py --target ${{ matrix.target }} --output native-network-validation
+        run: python .release-tools/scripts/release/test-native-network.py --source . --target ${{ matrix.target }} --output native-network-validation
       - name: Preserve native network evidence including gaps
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

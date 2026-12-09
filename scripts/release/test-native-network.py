@@ -3,8 +3,8 @@ Never applies settings, starts containers, or accesses an owner profile.
 """
 import argparse, hashlib, json, os, subprocess, tempfile, tomllib
 from pathlib import Path
-p=argparse.ArgumentParser();p.add_argument('--target',required=True);p.add_argument('--output',required=True);a=p.parse_args()
-repo=Path(__file__).resolve().parents[2];src=repo/'desktop/src';out=Path(a.output).resolve();out.mkdir(parents=True,exist_ok=True)
+p=argparse.ArgumentParser();p.add_argument('--target',required=True);p.add_argument('--output',required=True);p.add_argument('--source',help='Application checkout (defaults to this repository)');a=p.parse_args()
+repo=Path(a.source).resolve() if a.source else Path(__file__).resolve().parents[2];src=repo/'desktop/src';out=Path(a.output).resolve();out.mkdir(parents=True,exist_ok=True)
 lock=tomllib.loads((repo/'desktop/Cargo.lock').read_text());versions={r['name']:r['version'] for r in lock['package']}
 h=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
 receipt={'source_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=repo,text=True).strip(),'target':a.target,'production_module_sha256':{n:h(src/n) for n in ['network_interfaces.rs','network_plan.rs','setup_progress.rs','profiles.rs','standalone_network.rs']},'owner_state_mutated':False,'docker_desktop_forwarding_proven':False,'passed':False}
@@ -13,6 +13,9 @@ with tempfile.TemporaryDirectory(prefix='kindred-native-network-') as temp:
  root=Path(temp);(root/'src').mkdir()
  deps='\n'.join(f'{n} = {{ version = "={versions[n]}"'+(', features = ["derive"]' if n=='serde' else ', features = ["v4"]' if n=='uuid' else '')+' }' for n in ['serde','serde_json','uuid','libc'])
  (root/'Cargo.toml').write_text('[package]\nname="kindred-native-network-proof"\nversion="0.0.0"\nedition="2024"\n[dependencies]\n'+deps+'\n')
+ # Start from the app's own lockfile: exact versions stay selectable even after
+ # crates.io yanks one, as they are for the locked application build.
+ (root/'Cargo.lock').write_bytes((repo/'desktop/Cargo.lock').read_bytes())
  hidden=(src/'profiles.rs').read_text();hidden=hidden[hidden.index('pub(crate) fn hidden('):hidden.index('\nfn restart(',hidden.index('pub(crate) fn hidden('))]
  compose=(src/'standalone_network.rs').read_text();compose=compose[compose.index('fn compose_override('):compose.index('\nfn check_compose(',compose.index('fn compose_override('))]
  modules='\n'.join('#[path='+json.dumps(str(src/n))+'] mod '+n[:-3]+';' for n in ['network_interfaces.rs','network_plan.rs','setup_progress.rs'])
