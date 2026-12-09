@@ -8,15 +8,20 @@
   <link rel="stylesheet" href="notch.css">
 </head>
 <body>
-  <button id="alert" type="button" aria-label="Open Kindred" hidden>
-    <span class="notch-bridge" aria-hidden="true"></span>
-    <span class="notch-card">
-      <span id="open">
-        <span id="avatar"></span>
-        <span class="notch-copy"><strong id="title"></strong><span id="message">sent you a message.</span></span>
-      </span>
+  <!-- One black silhouette that grows out of the camera housing. Its clip-path
+       is the visible shape; everything inside is positioned around the notch. -->
+  <div id="alert" role="button" tabindex="0" aria-label="Open Kindred" hidden>
+    <span id="avatar" aria-hidden="true"></span>
+    <span id="ear" aria-hidden="true">
+      <span class="bars"><i></i><i></i><i></i></span>
+      <span id="count"></span>
     </span>
-  </button>
+    <span id="card" aria-hidden="true">
+      <span class="card-head"><strong id="title"></strong><span id="kind"></span><span id="when">now</span></span>
+      <span id="preview"></span>
+    </span>
+    <span id="panel" role="list" aria-label="Bots working"></span>
+  </div>
   <span id="announce" class="visually-hidden" role="status" aria-live="polite"></span>
   <script type="module" src="notch.js"></script>
 </body>

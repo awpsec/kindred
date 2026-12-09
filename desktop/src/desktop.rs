@@ -434,7 +434,7 @@ pub fn watch(app: tauri::AppHandle) {
                             portraits.get(index).and_then(|p| p.as_deref()),
                             Some((
                                 generation,
-                                json!({"id":item["id"],"chat_id":item["chat_id"],"bot_id":item["bot_id"],"avatar":item["avatar"],"reduced_motion":item["reduced_motion"]}),
+                                json!({"id":item["id"],"chat_id":item["chat_id"],"bot_id":item["bot_id"],"kind":item["kind"],"avatar":item["avatar"],"reduced_motion":item["reduced_motion"]}),
                             )),
                             false,
                         )

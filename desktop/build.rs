@@ -71,6 +71,7 @@ fn main() {
             "wake_notifications",
             "test_notification",
             "set_notch_notifications",
+            "set_notch_activity",
             "notch_action",
             "open_linux_update",
             "linux_update_state",
