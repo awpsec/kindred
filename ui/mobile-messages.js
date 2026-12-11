@@ -97,7 +97,7 @@
   const initialize = () => {
     const style = document.createElement('style');
     style.textContent = `
-      html[data-kindred-mobile-messages] #content .message-actions { display:none !important; }
+      html[data-kindred-mobile-messages] #content :is(.message-actions,.message-actions-anchor) { display:none !important; }
       html[data-kindred-mobile-messages] #content .message-group { position:relative; }
       html[data-kindred-mobile-messages] #content .message-row.has-message-actions { flex-wrap:nowrap; gap:0; transform:translateX(var(--mobile-message-offset,0px)); transition:transform 160ms ease-out; }
       html[data-mobile-message-dragging] #content .message-row.has-message-actions { transition:none; }

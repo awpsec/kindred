@@ -6765,3 +6765,6 @@ details.account-connectors>summary::before {top:calc(50% - 7px)}
 .settings-tab{border-radius:10px}
 .key-entry{background:var(--bg);border-color:transparent}
 .key-entry:focus-within{border-color:var(--line)}
+/* Touch layouts hide message actions; the anchor must go too or it crushes the bubble.
+   Kept here as well as in mobile-messages.js because iOS may run its bundled copy. */
+html[data-kindred-mobile-messages] #content .message-actions-anchor{display:none!important}
