@@ -3401,6 +3401,10 @@ html[data-motion='off'] .color-option {transition:none;scale:1;}
 .bot-text-actions > span { margin-right:auto; }
 .bot-text-dialog { overflow-y:auto; }
 .bot-text-dialog .run-error:empty { display:none; }
+.memory-add { display:flex;flex-direction:column;gap:10px;margin-top:6px; }
+.bot-text-dialog .memory-add textarea { min-height:84px;max-height:40dvh; }
+.bot-text-dialog > p.muted { margin:0 0 4px; }
+.memory-add .bot-text-actions .danger { color:var(--danger); }
 .memory-archive { display:flex;flex-direction:column;gap:10px;margin-top:22px;padding-top:18px;border-top:1px solid var(--line); }
 .memory-archive-head { display:flex;align-items:baseline;gap:10px; }
 .memory-archive-head h3 { margin:0;font-size:15px; }
