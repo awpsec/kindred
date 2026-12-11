@@ -2359,7 +2359,9 @@ input[type="checkbox"]:checked::after {
 #prompt li, #prompt p { margin:0; }
 ::highlight(kindred-composer-link) {text-decoration:underline;text-decoration-color:var(--fg);}
 #prompt.is-formatting-list .mention-badge { display:inline; }
-#prompt.is-formatting-list .mention-badge .character { display:inline-block; }
+/* The native list formatter splits a mention around the avatar canvas.
+   Hide its inline-styled box only during the editing transaction. */
+#prompt.is-formatting-list .mention-badge .character { display:none!important; }
 .artifact-library-toolbar > .icon-button { flex:none; width:34px; height:34px; }
 .mention-badge {
   display: inline-flex;

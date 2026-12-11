@@ -4803,6 +4803,13 @@ $("composer").onsubmit = (e) => {
     await refresh(true);
   }, $("send"));
 };
+// WKWebView paints native text feedback separately from the DOM. Keep the
+// Mac writing surface at its final coordinates, including during reply changes.
+// Inline predictions are independent of autocorrect and spelling underlines.
+const macComposer=window.__KINDRED_DESKTOP?.platform==='macos';
+if(macComposer)$('prompt').setAttribute('writingsuggestions','false');
+const composerMotionAllowed=()=>!macComposer&&motionAllowed();
+
 function resizeComposer(refit=false) {
   const editor=$('prompt'),form=$('composer');
   const text=composerText(editor).replace(/\u200b/g,'');
@@ -4825,6 +4832,19 @@ function resizeComposer(refit=false) {
       if(!refit&&previousText&&text.startsWith(previousText))return;
       const expanded=getComputedStyle(editor);
       if(text.includes('\n')||editor.scrollHeight>Math.ceil(parseFloat(expanded.minHeight))+1)return;
+      if(macComposer){
+        // A line may fit above the controls but not between them. Measuring by
+        // collapsing the live editor briefly gives AppKit the wrong text rect.
+        // Grid column two remains available for measurement in both layouts.
+        const column=parseFloat(getComputedStyle(form).gridTemplateColumns.split(' ')[1]);
+        const room=column-parseFloat(expanded.paddingLeft)-parseFloat(expanded.paddingRight);
+        // A block left by deleting a newline occupies the entire row. Measure
+        // the text inside it, leaving the current native selection untouched.
+        let row=editor;
+        while(row.childElementCount===1&&row.firstElementChild.matches('div,p'))row=row.firstElementChild;
+        const line=document.createRange();line.selectNodeContents(row);
+        if(line.getBoundingClientRect().width>room)return;
+      }
       form.classList.remove('is-multiline');
     }
     const css=getComputedStyle(editor),line=parseFloat(css.lineHeight)+parseFloat(css.paddingTop)+parseFloat(css.paddingBottom);
@@ -4842,8 +4862,13 @@ function resizeComposer(refit=false) {
   form.classList.remove('is-multiline');
   form.classList.toggle('is-multiline',editor.scrollHeight>Math.ceil(line)+1);
 }
-$('prompt').addEventListener('compositionstart',()=>{$('prompt').dataset.composing='true';});
-$('prompt').addEventListener('compositionend',()=>{delete $('prompt').dataset.composing;resizeComposer(true);});
+$('prompt').addEventListener('compositionstart',()=>{
+  $('prompt').dataset.composing='true';$('mention-options').hidden=true;
+});
+$('prompt').addEventListener('compositionend',()=>{
+  delete $('prompt').dataset.composing;
+  updateMentions();resizeComposer(true);
+});
 let composerWidth=0,composerFont='',composerMode='';
 function updateComposerLayout(){
   const form=$('composer'),width=form.clientWidth,font=getComputedStyle($('prompt')).fontSize,
@@ -4859,7 +4884,7 @@ const composerLayout=new ResizeObserver(()=>{
 });
 new MutationObserver(updateComposerLayout).observe($('composer'),{attributes:true,attributeFilter:['class']});
 composerLayout.observe($('composer'));document.fonts.ready.then(resizeComposer);
-const composerResizeMotion=installComposerResizeMotion($('composer'),$('prompt'),{allowed:motionAllowed,chat:()=>state.token+':'+composerChatId()});
+const composerResizeMotion=installComposerResizeMotion($('composer'),$('prompt'),{allowed:composerMotionAllowed,chat:()=>state.token+':'+composerChatId()});
 // Align the desktop reading column with its composer on overlay and classic
 // scrollbar platforms. Height-only composer changes do no measurement or style
 // work here; native mobile retains its existing layout entirely.
@@ -4999,26 +5024,27 @@ function wakeCuriousBot() {
   if(!alreadyTyping)updateReactions();
 }
 $("prompt").addEventListener("blur",()=>{typingReactionChat=null;updateReactions();});
-$("prompt").oninput = () => {
+$("prompt").oninput = (e) => {
   if(questionComposerMode()){saveDraft();resizeComposer();syncQuestionComposer();return;}
-  updateMentions();
+  // An exact @name replaces its text node with a chip. Leave marked text and
+  // its selection under the input method's control until compositionend.
+  if(!e.isComposing&&!$("prompt").dataset.composing)updateMentions();
   resizeComposer();
   wakeCuriousBot();
 };
 $("prompt").onkeydown = (e) => {
+  if(e.isComposing||$("prompt").dataset.composing)return;
   if(questionComposerMode()){
-    if(e.isComposing)return;
     if(e.key==='Escape'){e.preventDefault();if(!questionPending.has(questionComposerMode().q.id))leaveQuestionComposer(true);return;}
     if(e.key==='Enter'&&!e.shiftKey&&window.__KINDRED_MOBILE_PLATFORM!=='ios'){e.preventDefault();$('composer').requestSubmit();}return;
   }
   if(commandsUI?.keydown(e))return;
-  if(!e.isComposing&&!$("mention-options").hidden&&['ArrowDown','ArrowUp'].includes(e.key)){
+  if(!$("mention-options").hidden&&['ArrowDown','ArrowUp'].includes(e.key)){
     e.preventDefault();const list=$("mention-options"),items=[...list.querySelectorAll('button')];
     const index=(Number(list.dataset.selected||0)+(e.key==='ArrowDown'?1:-1)+items.length)%items.length;
     list.dataset.selected=index;items.forEach((item,i)=>item.classList.toggle('selected',i===index));items[index]?.scrollIntoView({block:'nearest'});return;
   }
   if (
-    !e.isComposing &&
     (e.key === "Enter" || e.key === "Tab") &&
     !$("mention-options").hidden
   ) {
@@ -5028,7 +5054,7 @@ $("prompt").onkeydown = (e) => {
   }
   if (e.key === "Escape") $("mention-options").hidden = true;
   if(composerLists?.keydown(e))return;
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && window.__KINDRED_MOBILE_PLATFORM !== "ios") {
+  if (e.key === "Enter" && !e.shiftKey && window.__KINDRED_MOBILE_PLATFORM !== "ios") {
     e.preventDefault();
     $("composer").requestSubmit();
   }
@@ -10942,7 +10968,7 @@ function changeComposerReply(update,animate){
   const quoteBounds=replyPreview.getBoundingClientRect(),quoteOpacity=getComputedStyle(replyPreview).opacity;
   const outgoing=!replyPreview.hidden?replyPreview.cloneNode(true):null;
   stopComposerMotion();update();resizeComposer();
-  if(!animate||!motionAllowed()||document.documentElement.dataset.motion==='off')return;
+  if(!animate||!composerMotionAllowed())return;
   const desktop=!document.documentElement.hasAttribute('data-mobile')&&window.__KINDRED_MOBILE_PLATFORM!=='ios';
   const after=form.getBoundingClientRect(),duration=desktop?240:320,easing='cubic-bezier(.22,1,.36,1)';
   const play=(n,frames,ms=duration)=>{const a=n.animate(frames,{duration:ms,easing,fill:'forwards'});composerMotion.push(a);return a;};

@@ -33,6 +33,14 @@ at narrow widths. Linux now defaults to 115% reading size; saved preferences are
 not overwritten. The default change applies to shared chat UI and bundled
 Accounts/permissions pages.
 
+## Typing on the Mac
+
+The Mac desktop composer keeps spelling underlines and manual corrections.
+It turns off inline predictions in this field only. Wrapping, shrinking and
+starting a reply place the editor at its final position immediately. The
+composer measures the text before moving it back between the controls.
+Mentions wait until the input method finishes composing the name.
+
 ## Opening conversations
 
 A small animated version of the selected bot appears while an uncached
@@ -64,6 +72,14 @@ before retrying. A change waiting for page recovery is reported as not sent if t
 page leaves first. Neither state automatically repeats a write.
 
 ## Verification scope
+
+`tools/frontend/test-mac-composer-typing.cjs` exercises the Mac desktop
+layout in Chromium and WebKit. It checks the position of the text at the
+first wrap, replacement edits, shrinking, replies and mention composition.
+To check the native animation on a Mac, type in a short draft and again
+near the first line break. Correct a word, then keep typing and delete back
+to one line. Check that spelling marks stay with the word and the caret
+stays visible. Browser fixtures cannot draw the macOS correction overlay.
 
 `tools/frontend/test-composer-lists.cjs` runs in Chromium and WebKit with Linux,
 Windows, and macOS platform fixtures. It checks typed line breaks, intentional

@@ -24,7 +24,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    await page.locator('input[type="file"]').setInputFiles({name:'project-notes.txt',mimeType:'text/plain',buffer:Buffer.from('Notes for the proposal')});await page.getByRole('button',{name:'Remove project-notes.txt',exact:true}).waitFor();await editor.fill('Please review these notes.');await capture(theme+'-attachment');b=await bounds();assert(b.text.bottom<=b.plus.y);await page.getByRole('button',{name:'Remove project-notes.txt',exact:true}).click();await compact();await editor.fill('');await compact();
   }
   await editor.fill('\n');assert(await expanded(),'explicit newline expands even without text');await editor.fill('');await compact();
-  await editor.dispatchEvent('compositionstart');await editor.evaluate(n=>{n.textContent='Composing a long draft '.repeat(30);n.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true}));});assert.equal(await expanded(),false,'IME defers layout state');await editor.dispatchEvent('compositionend');assert(await expanded());
+  // Marked text must have room immediately. Only shrinking waits for commit.
+  await editor.dispatchEvent('compositionstart');
+  await editor.evaluate(n=>{n.textContent='Composing a long draft '.repeat(30);n.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true}));});
+  assert(await expanded(),'Long marked text expands before commit');
+  await editor.evaluate(n=>{n.firstChild.data='Short';n.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true}));});
+  assert(await expanded(),'Keep the editor expanded while composing');
+  await editor.dispatchEvent('compositionend');await compact();
   await editor.fill('short');await page.evaluate(async()=>{const m=await import('/app.js');window.originalChat=m.state.chat;m.state.chat={id:'other-chat'};m.resizeComposer();});await compact();await page.evaluate(async()=>{const m=await import('/app.js');m.state.chat=window.originalChat;m.resizeComposer();});
   await editor.fill('');await editor.fill('A draft that fits comfortably at this window width');await compact();await page.setViewportSize({width:500,height:800});await settle();assert(await expanded(),'narrowing expands wrapped draft');await page.setViewportSize({width:1100,height:800});await settle();await compact();await editor.fill('');await compact();
   await editor.fill('https://github.com/awpsec/kindred');await page.waitForFunction(()=>[...(CSS.highlights.get('kindred-composer-link')||[])].some(r=>r.toString().includes('github.com')));await editor.focus();await editor.press('ControlOrMeta+End');await page.keyboard.insertText(' notes');await editor.press('ControlOrMeta+z');assert.equal(await editor.innerText(),'https://github.com/awpsec/kindred','native undo preserved');
