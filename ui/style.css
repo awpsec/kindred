@@ -3441,6 +3441,39 @@ html[data-motion='off'] .color-option {transition:none;scale:1;}
 .question-receipt > span:not(.question-letter) {flex:1;overflow-wrap:anywhere;white-space:pre-wrap;}
 .question-receipt > svg {flex:none;color:var(--soft);}
 
+/* Secure entry: a private card for passwords, codes and keys. */
+.secret-card {width:min(460px,100%);box-sizing:border-box;padding:14px 15px 13px;border-radius:18px;background:var(--bubble);color:var(--fg);border:1px solid var(--line);}
+.secret-card-head {display:flex;flex-direction:column;align-items:flex-start;gap:7px;}
+.secret-card-badge {display:inline-flex;align-items:center;gap:5px;padding:3px 8px 3px 6px;border-radius:999px;background:var(--hover);color:var(--soft);font-size:calc(11px * var(--text-scale, 1));letter-spacing:.01em;}
+.secret-card-title {font-size:calc(14px * var(--text-scale, 1));line-height:1.4;overflow-wrap:anywhere;}
+.secret-card-reason {margin:6px 0 0;color:var(--soft);font-size:calc(13px * var(--text-scale, 1));line-height:1.5;overflow-wrap:anywhere;}
+.secret-card-link {display:inline-flex;align-items:center;gap:6px;margin-top:9px;color:var(--fg);font-size:calc(12px * var(--text-scale, 1));text-decoration:underline;text-underline-offset:3px;}
+.secret-card-form {display:flex;flex-direction:column;gap:11px;margin-top:13px;}
+.secret-field {display:flex;flex-direction:column;gap:6px;margin:0;}
+.secret-field-label {font-size:calc(12px * var(--text-scale, 1));color:var(--soft);}
+.secret-field-note {font-size:calc(11px * var(--text-scale, 1));color:var(--muted);}
+.secret-field-input {position:relative;display:flex;align-items:center;}
+.secret-field-input input {flex:1;min-width:0;box-sizing:border-box;height:40px;padding:0 42px 0 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font:inherit;font-size:calc(14px * var(--text-scale, 1));letter-spacing:.02em;}
+.secret-field-input input:focus {outline:none;border-color:var(--fg);box-shadow:0 0 0 1px var(--fg);}
+.secret-reveal {position:absolute;right:4px;width:34px;height:34px;display:grid;place-items:center;border-radius:8px;color:var(--soft);}
+.secret-reveal:hover,.secret-reveal:focus-visible {background:var(--hover);color:var(--fg);}
+.secret-card-foot {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:2px;}
+.secret-card-note {display:flex;align-items:flex-start;gap:6px;flex:1 1 200px;margin:0;color:var(--muted);font-size:calc(11.5px * var(--text-scale, 1));line-height:1.45;}
+.secret-card-note svg {flex:none;margin-top:1px;}
+.secret-card-actions {display:flex;align-items:center;gap:6px;margin-left:auto;}
+.secret-card-actions button {margin:0;white-space:nowrap;}
+.secret-send {display:inline-flex;align-items:center;gap:6px;}
+.secret-card-feedback:empty {display:none;}
+.secret-card-feedback {margin:0;color:var(--soft);font-size:calc(12px * var(--text-scale, 1));}
+.secret-card .verification-code-entry {width:min(100%,calc(var(--code-columns)*42px));}
+.secret-card .verification-code-slot {height:42px;font-size:20px;}
+.secret-card[aria-busy="true"] .secret-card-form {opacity:.6;}
+.secret-card.is-resolved {padding:11px 14px;}
+.secret-card.is-resolved .secret-card-head {flex-direction:row;align-items:center;gap:9px;}
+.secret-card.is-resolved .secret-card-title {font-size:calc(13px * var(--text-scale, 1));font-weight:500;}
+.secret-card-receipt {display:flex;align-items:center;gap:6px;margin:7px 0 0;color:var(--soft);font-size:calc(12px * var(--text-scale, 1));}
+@media (pointer:coarse) {.secret-field-input input {height:46px;font-size:16px;} .secret-reveal {width:40px;height:40px;} .secret-card-actions button {min-height:44px;}}
+
 .question-response {margin-top:12px;display:flex;flex-direction:column;gap:8px;}
 .question-response textarea {display:block;box-sizing:border-box;width:100%;min-height:68px;max-height:240px;resize:none;overflow-y:auto;padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font:inherit;font-size:calc(13px * var(--text-scale, 1));line-height:1.5;}
 .question-response textarea:focus {outline:2px solid var(--muted);outline-offset:2px;}
