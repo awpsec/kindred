@@ -140,7 +140,15 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
    clearPanel();const form=el('form','connector-card-editor'),inputs={};form.setAttribute('aria-label',card.kind==='email'?'Edit email draft':'Edit connector fields');
    const recipientFields=descriptors.filter(f=>f.recipients),recipients=recipientFields.length?emailRecipients({fields:recipientFields,api:path=>api(path)}):null;if(recipients)form.append(recipients.element);form.addEventListener('input',()=>form.querySelector('[role=alert]')?.remove());
    for(const field of descriptors){if(field.recipients)continue;const label=el('label',card.kind==='email'?'email-field email-field-'+field.key:'',field.label),type=field.type==='textarea'?'textarea':'input',input=el(type);input.value=field.text;input.maxLength=field.type==='textarea'?100000:8000;input.name=field.key;input.dataset.editLabel=field.label;if(type==='textarea')input.rows=card.kind==='email'?5:10;input.autocomplete='off';input.spellcheck=field.key==='body'||field.key==='subject';label.append(input);form.append(label);inputs[field.label]=input;}
-   const controls=el('div','connector-card-actions');const save=button(retry?'Request new review':card.kind==='email'?'Save edits':'Save field changes',()=>{},'primary small-button');save.type='submit';controls.append(button('Close',clearPanel,'subtle-button'),save);form.append(el('p','muted small',card.kind==='email'?'Saving changes keeps this email here for review. It does not send it.':'Saving changes keeps this action here for review.'),controls);
+   const controls=el('div','connector-card-actions'),sendable=card.email_send&&pending&&!previewMissing;const save=button(retry?'Request new review':card.kind==='email'?'Save edits':'Save field changes',()=>{},sendable?'outline-button small-button':'primary small-button');save.type='submit';controls.append(button('Close',clearPanel,'subtle-button'),save);
+   // Sending from the editor saves exactly what is on screen, then sends that revision.
+   if(sendable){const sendNow=button('Send',async()=>{if(sending||!form.reportValidity())return;form.querySelector('[role=alert]')?.remove();const problem=recipients?.validate();if(problem){showError(form,new Error(problem.message));problem.focus();return;}
+    const fields={...recipients?.changes(),...Object.fromEntries(descriptors.filter(f=>!f.recipients&&(inputs[f.label].value!==f.text||(card.body_resave_required&&f.key==='body'))).map(f=>[f.key,inputs[f.label].value]))};
+    sending=true;for(const b of root.querySelectorAll('button'))b.disabled=true;const path='/connector-artifacts/'+encodeURIComponent(card.id);
+    try{let current=card;if(Object.keys(fields).length)current=await api(path,'POST',{action:'edit',revision:card.revision,fields});const sent=await api(path,'POST',{action:'approve',revision:current.revision,...(current.review_digest?{review_digest:current.review_digest}:{})});sending=false;clearPanel();await onChange(sent);}
+    catch(error){sending=false;syncActionState();showError(form,error);}
+   },'primary small-button email-editor-send');sendNow.dataset.emailAction='send';controls.append(sendNow);}
+   form.append(el('p','muted small',sendable?'Send uses the email exactly as shown here. Save keeps it here unsent.':card.kind==='email'?'Saving changes keeps this email here for review. It does not send it.':'Saving changes keeps this action here for review.'),controls);
    const unknown=retry&&card.delivery_state!=='not_sent';let confirmUnknown=null;
    if(unknown){const warning=el('label','email-retry-confirm');confirmUnknown=el('input');confirmUnknown.type='checkbox';confirmUnknown.required=true;warning.append(confirmUnknown,document.createTextNode('This may already have been sent. I checked my Sent folder and want a new review.'));controls.before(warning);}
    form.onsubmit=async e=>{e.preventDefault();if(sending||!form.reportValidity())return;form.querySelector('[role=alert]')?.remove();const problem=recipients?.validate();if(problem){showError(form,new Error(problem.message));problem.focus();return;}
@@ -164,10 +172,21 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
   const previewText=content.querySelector('.connector-email-body')?.textContent?.replace(/\s+/g,' ').trim()||'';
   const attachmentCount=content.querySelectorAll('.connector-attachment-chip').length;
   const terminal=card.status==='completed',mounted=document.querySelector('[data-connector-artifact="'+CSS.escape(card.id)+'"]'),settling=terminal&&mounted?.dataset.emailStatus&&mounted.dataset.emailStatus!=='completed';root.classList.toggle('email-terminal',terminal);root.dataset.emailStatus=card.status;
-  const toggle=el('button','subtle-button email-review-toggle',terminal?'Details':'Review');toggle.type='button';toggle.onclick=event=>{model.open=!model.open;paint(event.detail!==0);if(model.open)content.focus({preventScroll:true});};
+  const glyph=name=>button('',()=>{},'',name).querySelector('svg');
+  const toggle=el('button','icon-button email-review-toggle');toggle.type='button';toggle.onclick=event=>{if(model.open&&!model.pinned){model.pinned=true;return;}model.open=!model.open;model.pinned=model.open;model.hoverOff=!model.open;paint(event.detail!==0);if(model.open&&event.detail===0)content.focus({preventScroll:true});};
   const send=[...footer.children].find(b=>b.classList.contains('primary'));
+  // A held draft is one card: read it, edit it, discard it or send it here.
+  const quick=el('span','email-quick-actions'),draftActions=card.email_send&&pending;
+  if(draftActions){
+   const byText=text=>[...footer.children].find(b=>b.textContent===text);
+   const iconize=(b,name,label)=>{if(!b)return;b.replaceChildren(glyph(name));b.className='icon-button email-icon-action email-action-'+name;b.setAttribute('aria-label',label);b.title=label;quick.append(b);};
+   const edit=byText('Edit draft');
+   iconize(edit,'edit','Edit draft');iconize(byText('Decline'),'close','Discard draft');
+   if(edit){const openEditor=edit.onclick;edit.onclick=event=>{model.open=true;model.pinned=true;paint(false);return openEditor(event);};}
+   if(send){send.replaceChildren(glyph('send'));send.classList.add('email-send-icon');send.setAttribute('aria-label','Send email');send.title='Send email';quick.append(send);}
+  }
   const options=el('div','email-options-panel');options.popover='auto';options.id='email-options-'+card.id;options.setAttribute('role','group');options.setAttribute('aria-label','Email options');
-  for(const action of [...footer.children])if(action!==send)options.append(action);
+  for(const action of [...footer.children])if(action!==send&&!quick.contains(action))options.append(action);
   const more=button('',()=>{
    if(options.matches(':popover-open')){options.hidePopover();return;}
    options.showPopover();
@@ -183,10 +202,18 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
   options.addEventListener('toggle',()=>more.setAttribute('aria-expanded',String(options.matches(':popover-open'))));
   options.addEventListener('click',event=>{if(event.target.closest('button'))options.hidePopover();});
   options.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();options.hidePopover();more.focus({preventScroll:true});}});
-  const final=el('div','email-review-final');final.append(toggle);if(options.children.length)final.append(more);root.append(options);
+  const final=el('div','email-review-final');if(options.children.length)final.append(more);root.append(options);
   if(pending&&previewMissing)final.append(button('Load preview',()=>act('changes',{feedback:'Load the full email draft using this same connection, then present it for my review again. Do not send it yet.'}),'outline-button email-load-preview'));
-  if(send)final.append(send);footer.replaceChildren(final);footer.classList.add('email-review-footer');
-  if(terminal)header.append(toggle);
+  if(send&&!quick.contains(send))quick.append(send);if(quick.children.length)final.append(quick);footer.replaceChildren(final);footer.classList.add('email-review-footer');
+  header.append(toggle);
+  // Pointer users expand by hovering; touch users tap the summary. Opening on
+  // purpose (tap, chevron, edit) pins it until closed the same way.
+  const setOpen=open=>{if(model.open===open)return;model.open=open;paint();};let hoverTimer=0;
+  if(matchMedia('(hover: hover) and (pointer: fine)').matches){
+   root.addEventListener('mouseenter',()=>{clearTimeout(hoverTimer);hoverTimer=setTimeout(()=>{if(root.isConnected&&!model.hoverOff)setOpen(true);},120);});
+   root.addEventListener('mouseleave',()=>{clearTimeout(hoverTimer);model.hoverOff=false;hoverTimer=setTimeout(()=>{if(root.isConnected&&!model.pinned&&!editorOpen&&!sending&&!options.matches(':popover-open')&&!root.querySelector(':focus-visible'))setOpen(false);},220);});
+  }
+  for(const area of [header,preview])area.addEventListener('click',event=>{if(event.composedPath().some(n=>n instanceof Element&&n.matches('button,a,input,textarea,select,summary')))return;clearTimeout(hoverTimer);if(model.open&&!model.pinned){model.pinned=true;return;}model.pinned=!model.open;model.hoverOff=model.open;setOpen(!model.open);});
   if(card.retry_unknown){const warning=el('p','connector-outcome-warning','This may already have been sent. Check your Sent folder before sending again.');footer.before(warning);}
   let disclosureMotion=null;
   function paint(animate=true){
@@ -194,7 +221,7 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
    if(options.matches(':popover-open'))options.hidePopover();
    content.hidden=!model.open;footer.hidden=terminal&&!model.open;
    if(send)send.hidden=!card.email_send&&!model.open;
-   root.classList.toggle('email-review-open',model.open);toggle.textContent=model.open?'Hide details':terminal?'Details':'Review';toggle.setAttribute('aria-expanded',String(model.open));
+   root.classList.toggle('email-review-open',model.open);toggle.replaceChildren(glyph(model.open?'chevronUp':'chevronDown'));toggle.setAttribute('aria-label',model.open?'Hide full email':'Show full email');toggle.title=model.open?'Hide full email':'Show full email';toggle.setAttribute('aria-expanded',String(model.open));
    preview.replaceChildren();preview.hidden=model.open||terminal;
    if(!preview.hidden){
     const recipients=['to','cc','bcc'].filter(k=>email[k]?.text?.trim()).map(k=>`${fieldNames[k]} ${email[k].text}`).join(' · ');if(recipients)preview.append(el('p','email-notice-recipient',`${recipients}${attachmentCount?' · '+attachmentCount+' '+(attachmentCount===1?'attachment':'attachments'):''}`));if(previewMissing)preview.append(el('p','muted email-preview-missing','The draft needs to be loaded before you can send it.'));
