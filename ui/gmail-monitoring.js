@@ -1,4 +1,13 @@
 // Gmail background monitoring is independent of the bot's conversational provider.
+// A natural wrapping point on narrow screens without changing the copied address.
+export function monitorMailbox(node,address){
+  const inbox=node('span','monitor-mailbox');
+  inbox.title=address;
+  const at=address.indexOf('@');
+  if(at>0)inbox.append(address.slice(0,at+1),node('wbr'),address.slice(at+1));
+  else inbox.textContent=address;
+  return inbox;
+}
 export function openGmailConnection(env){
   const {node,button,field,modal,api,publicUrl='',onConnected=()=>{}}=env;
   const d=modal('Connect Gmail monitoring','slack-connection-dialog slack-monitor-dialog'),form=node('form','slack-monitor-form');
@@ -37,7 +46,7 @@ export async function mountGmailMonitoring(root,env){
   const add=button('',()=>connected.length?editMonitor(null,data,{bot_id:botId}):connect(),'icon-button','plus');add.title='Add Gmail monitor';add.setAttribute('aria-label','Add Gmail monitor');top.append(add);section.append(top,node('p','muted small','New Gmail messages wake your bot. No repeated AI checks. Works with every bot provider.'));
   for(const w of data.items.filter(w=>!botId||w.bot_id===botId)){
     const row=node('details','slack-monitor-row'),summary=node('summary','monitor-heading'),body=node('div','slack-monitor-body');row.dataset.monitorId=w.id;row.open=expanded.has(w.id);
-    summary.append(routineAssignee(w.bot_id),node('span','monitor-mailbox',w.mailbox||w.name),node('span','monitor-status',!w.enabled?'Paused':w.error?'Needs attention':w.checked_at?'Monitoring':'Starting'),node('span','slack-rule-overview','New messages → Inbox'));row.append(summary);
+    summary.append(routineAssignee(w.bot_id),monitorMailbox(node,w.mailbox||w.name||'Gmail'),node('span','monitor-status',!w.enabled?'Paused':w.error?'Needs attention':w.checked_at?'Monitoring':'Starting'),node('span','slack-rule-overview','New messages → Inbox'));row.append(summary);
     body.append(node('p','muted small',w.instructions),node('p','muted small',w.checked_at?'Last checked '+new Date(w.checked_at*1000).toLocaleString():'No successful check yet.'));
     if(w.error)body.append(node('p','run-error small',w.error));
     if(w.pending_messages)body.append(node('p','muted small',`${w.pending_messages} new messages waiting for this bot.`));

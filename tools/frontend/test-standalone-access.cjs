@@ -1,24 +1,189 @@
 const {chromium,webkit}=require(process.env.KINDRED_PLAYWRIGHT_MODULE||'playwright');
-const {server}=require('./fixtures/desktop.cjs');const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-(async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port,engine=process.env.WEBKIT?'webkit':'chromium',browser=await(process.env.WEBKIT?webkit:chromium).launch({headless:true});
- const out=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../../test-results/standalone-access');fs.mkdirSync(out,{recursive:true});
- try{const p=await browser.newPage({viewport:{width:1100,height:900}});await p.goto(origin+'/profile-home.html');
- await p.evaluate(async()=>{const {mountPhoneAccess,mountLocalServer}=await import('/standalone-access.js');window.calls=[];window.fixture={access:'local',bind:'127.0.0.1',active:'127.0.0.1',pending:false,addresses:[],tailnet:{state:'unavailable',message:'Install Tailscale on this computer, then check again.'},ready_to_pair:false};window.operation={status:'idle',local_server:{version:'0.85.3',desktop_version:'0.85.4',update_available:true}};
- window.confirmations=[];window.confirm=message=>{confirmations.push(message);return true;};const css=document.createElement('link');css.rel='stylesheet';css.href='/style.css';document.head.append(css);document.body.innerHTML='<dialog open class="settings-dialog"><section class="settings-main"><div id="phone"></div><section class="local-server-admin" id="local"><h3>Local server</h3></section></section></dialog>';
- const invoke=async(name,args)=>{calls.push({name,args});if(name==='standalone_status')return structuredClone(operation);if(['prepare_local_server','restart_local_server'].includes(name)){operation={status:'working',stage:'Local server restarting · reconnecting…',completed_stages:2,stage_count:5};return;}
- if(args.enableTailnet){await new Promise(r=>setTimeout(r,3000));fixture={...fixture,access:'tailnet',pending:true,addresses:['https://computer.tailnet.ts.net']};}
- if(args.restart)fixture={...fixture,pending:false,ready_to_pair:true};if(args.disableTailnet)fixture={...fixture,tailnet:{state:'not_set_up',address:'https://computer.tailnet.ts.net'},ready_to_pair:false};return structuredClone(fixture);};
- mountPhoneAccess(document.querySelector('#phone'),{nativeInvoke:invoke,dialog:document.querySelector('dialog'),workingBots:()=>2,onPair:()=>calls.push({name:'pair'})});mountLocalServer(document.querySelector('#local'),{nativeInvoke:invoke,dialog:document.querySelector('dialog'),workingBots:()=>2});});
- const capture=async(stage)=>{await p.evaluate(stage=>{const phone=document.querySelector('#phone'),local=document.querySelector('#local');if(phone)phone.hidden=stage.startsWith('local-');if(local){local.hidden=!stage.startsWith('local-');local.style.padding='24px';}document.querySelector('dialog').style.overflow='auto';},stage);for(const theme of ['dark','light'])for(const scale of [1,1.5]){await p.evaluate(({theme,scale})=>{document.documentElement.dataset.theme=theme;document.documentElement.style.setProperty('--text-scale',scale);document.documentElement.dataset.motion='off';for(const a of document.getAnimations())if(Number.isFinite(a.effect?.getComputedTiming().endTime))a.finish();},{theme,scale});await p.screenshot({path:path.join(out,`${engine}-${stage}-${theme}-${scale}.png`)});}};
- await p.getByText('Off · Kindred listens on this computer only.',{exact:true}).waitFor();assert.equal(await p.evaluate(()=>calls.filter(c=>Object.keys(c.args||{}).length).length),0,'Opening must not mutate');
- await p.getByRole('radio',{name:'My devices with Tailscale (recommended)'}).check();assert(await p.getByRole('button',{name:'Turn on phone access',exact:true}).isDisabled());assert((await p.locator('.access-status').innerText()).includes('Install Tailscale'));await p.locator('#local').evaluate(n=>n.hidden=true);await p.getByRole('button',{name:'Check again',exact:true}).click();assert(await p.getByRole('radio',{name:'My devices with Tailscale (recommended)'}).isChecked(),'Read-only checking preserves an unsaved access choice');
- await p.getByText('Install Tailscale on this computer, then check again.',{exact:false}).waitFor();await capture('missing');
- await p.evaluate(()=>fixture={...fixture,access:'tailnet',tailnet:{state:'not_set_up',address:'https://computer.tailnet.ts.net',message:'Turn on phone access to share privately.'}});await p.getByRole('button',{name:'Check again',exact:true}).click();assert.equal(await p.getByRole('button',{name:'Copy address',exact:true}).isVisible(),false);assert((await p.locator('.phone-address').innerText()).startsWith('Will be:'));await capture('not-set-up');await p.getByRole('button',{name:'Turn on phone access',exact:true}).click();await p.getByText('Setting up private phone access…',{exact:true}).waitFor();await capture('setting-up');await p.getByText('Needs restart · Saved — restart Kindred to apply.',{exact:true}).waitFor();assert.equal(await p.getByRole('button',{name:'Connect mobile app',exact:true}).isVisible(),false);assert.equal(await p.getByRole('button',{name:'Turn on phone access',exact:true}).isVisible(),false);await capture('needs-restart');
- await p.evaluate(()=>fixture.tailnet={state:'shared',address:'https://computer.tailnet.ts.net'});await p.getByRole('button',{name:'Restart Kindred',exact:true}).click();await p.getByText('Ready to pair · Opens this same workspace on your phone',{exact:true}).waitFor();await capture('ready');assert((await p.evaluate(()=>confirmations))[0].includes('2 bots are working'));await p.getByRole('button',{name:'Connect mobile app',exact:true}).click();assert.equal(await p.evaluate(()=>calls.filter(c=>c.name==='pair').length),1);
- assert.deepEqual(await p.evaluate(()=>calls.find(c=>c.args?.enableTailnet).args),{access:'tailnet',addresses:[],enableTailnet:true});
- await p.getByRole('button',{name:'Turn off phone access',exact:true}).click();assert.equal(await p.getByRole('button',{name:'Connect mobile app',exact:true}).isVisible(),false);
- await p.evaluate(()=>fixture={...fixture,tailnet:{state:'problem',message:'Another service already uses this phone address.'}});await p.getByRole('button',{name:'Check again',exact:true}).click();await capture('problem');
- await p.locator('#phone').evaluate(n=>n.hidden=true);await p.locator('#local').evaluate(n=>n.hidden=false);await p.getByRole('button',{name:'Update local server',exact:true}).click();await p.getByText('Local server restarting · reconnecting…',{exact:true}).waitFor();assert(await p.getByRole('button',{name:'Update local server',exact:true}).isDisabled());await capture('local-restarting');await p.evaluate(()=>operation={status:'awaiting_restart',message:'Prepared',local_server:{version:'0.85.3',desktop_version:'0.85.4',update_available:true}});await p.getByText('Update ready · restart the local server to apply.',{exact:true}).waitFor();await capture('local-awaiting-restart');await p.getByRole('button',{name:'Restart local server',exact:true}).click();
- await p.evaluate(()=>operation={status:'ready',local_server:{version:'0.85.4',desktop_version:'0.85.4',update_available:false}});await p.getByText('Updated to 0.85.4',{exact:true}).waitFor();assert.equal(await p.evaluate(()=>calls.filter(c=>c.name==='prepare_local_server').length),1);assert.equal(await p.getByRole('button',{name:'Update local server',exact:true}).isVisible(),false);
- await capture('local-updated');await p.evaluate(()=>operation={status:'error',message:'Disposable fixture download failed. Retry from Repair.',detail:'Offline fixture: download unavailable. No host operation ran.'});await p.getByText('Disposable fixture download failed. Retry from Repair.',{exact:true}).waitFor();await p.getByText('Troubleshooting',{exact:true}).click();await p.getByText('Progress details',{exact:true}).click();await capture('local-error');await p.evaluate(async()=>{document.querySelector('dialog').close();const {mountLocalServer}=await import('/standalone-access.js');operation={status:'working',stage:'Local server restarting · reconnecting…'};const d=document.createElement('dialog'),root=document.createElement('section');d.className='settings-dialog';root.className='local-server-admin';d.append(root);document.body.append(d);d.showModal();mountLocalServer(root,{nativeInvoke:async name=>{calls.push({name});return structuredClone(operation);},dialog:d});});await p.getByText('Local server restarting · reconnecting…',{exact:true}).waitFor();await capture('local-reopened');assert.equal(await p.evaluate(()=>calls.filter(c=>c.name==='prepare_local_server').length),1);fs.writeFileSync(path.join(out,engine+'-confirmations.json'),JSON.stringify(await p.evaluate(()=>confirmations),null,2));console.log(JSON.stringify({passed:true,engine,openingReadOnly:true,explicitEnable:true,pendingNotReady:true,inlineNativeProgress:true,duplicateGuard:true}));
- }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());
+const {server}=require('./fixtures/desktop.cjs');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const address='https://computer.tailnet.ts.net';
+const missing='Install Tailscale on this computer, then check again.';
+(async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const origin='http://127.0.0.1:'+server.address().port,engine=process.env.WEBKIT?'webkit':'chromium';
+ const browser=await(process.env.WEBKIT?webkit:chromium).launch({headless:true});
+ const out=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../../test-results/standalone-access');
+ fs.mkdirSync(out,{recursive:true});
+ try{
+  const p=await browser.newPage({viewport:{width:1100,height:900}}),errors=[];
+  p.on('pageerror',e=>errors.push(e.message));
+  await p.route('**/standalone-fixture.html',r=>r.fulfill({contentType:'text/html',body:`<!doctype html>
+   <html data-theme="dark" data-motion="off"><head><link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/style.css"></head>
+   <body><dialog class="settings-dialog server-admin-dialog"><section class="settings-main">
+   <header><h2>Networking</h2></header><div class="server-admin-content">
+   <div class="server-admin-page" id="phone"></div>
+   <div class="server-admin-page" id="updates" hidden><section class="local-server-admin"><h3>Local server</h3></section></div>
+   </div></section></dialog></body></html>`}));
+  await p.goto(origin+'/standalone-fixture.html');
+  await p.evaluate(async({address,missing})=>{
+   const {mountPhoneAccess,mountLocalServer}=await import('/standalone-access.js');
+   window.calls=[];
+   window.fixture={connection_access_supported:true,connection_access_server_supported:true,access:'local',
+    active_bindings:['127.0.0.1'],active_origins:[],applied_addresses:[],pending:false,
+    tailnet:{state:'unavailable',message:missing},tailnet_https:false,tailnet_address_ready:false};
+   window.operation={status:'idle',local_server:{version:'0.85.3',desktop_version:'0.85.4',update_available:true}};
+   window.confirmations=[];
+   window.confirm=message=>{confirmations.push(message);return true;};
+   const dialog=document.querySelector('dialog');
+   dialog.showModal();
+   const nativeInvoke=async(name,args={})=>{
+    calls.push({name,args});
+    if(name==='standalone_status')return structuredClone(operation);
+    if(['prepare_local_server','restart_local_server'].includes(name)){
+     operation={status:'working',stage:'Local server restarting · reconnecting…',completed_stages:2,stage_count:5};
+     return;
+    }
+    if(name!=='standalone_network')throw Error('Unexpected command '+name);
+    if(args.applyAccess){
+     if(window.failSave)throw Error('Could not save this access choice.');
+     // Hold the save through every screenshot, independent of rendering speed.
+     if(args.tailnetHttps)await new Promise(resolve=>window.releaseSave=resolve);
+     fixture={...fixture,access:args.access,tailnet_https:args.tailnetHttps,pending:args.tailnetHttps,
+      tailnet:{state:args.tailnetHttps?'shared':'not_set_up',address},tailnet_address_ready:false,
+      active_origins:[],applied_addresses:[]};
+    }
+    return structuredClone(fixture);
+   };
+   const options={nativeInvoke,dialog,workingBots:()=>2};
+   mountPhoneAccess(document.querySelector('#phone'),{...options,onPair:()=>calls.push({name:'pair'})});
+   window.mountUpdates=()=>mountLocalServer(document.querySelector('.local-server-admin'),options);
+   mountUpdates();
+  },{address,missing});
+  const capture=async stage=>{
+   for(const theme of ['dark','light'])for(const scale of [1,1.5]){
+    await p.evaluate(async({theme,scale})=>{
+     document.documentElement.dataset.theme=theme;
+     document.documentElement.style.setProperty('--text-scale',scale);
+     await document.fonts.ready;
+     for(const a of document.getAnimations())if(Number.isFinite(a.effect?.getComputedTiming().endTime))a.finish();
+    },{theme,scale});
+    await p.screenshot({path:path.join(out,`${engine}-${stage}-${theme}-${scale}.png`)});
+   }
+  };
+  const button=name=>p.getByRole('button',{name,exact:true});
+  const check=button('Check again'),save=button('Save'),pair=button('Connect mobile app'),copy=button('Copy address');
+  const tailscale=p.getByRole('radio',{name:/My devices with Tailscale/});
+  const writes=()=>p.evaluate(()=>calls.filter(c=>c.name==='standalone_network'&&Object.keys(c.args).length).map(c=>c.args));
+  const confirmation=p.getByRole('dialog',{name:'Confirm connection access'});
+  await p.getByText('Currently: only this computer.',{exact:true}).waitFor();
+  assert.deepEqual(await p.evaluate(()=>[...new Set(calls.map(c=>c.name))].sort()),['standalone_network','standalone_status']);
+  assert.deepEqual(await writes(),[],'Opening must not mutate');
+  await tailscale.check();
+  await p.getByText(missing,{exact:true}).waitFor();
+  assert(await save.isDisabled());
+  await check.click();
+  assert(await tailscale.isChecked(),'Checking preserves an unsaved access choice');
+  await capture('missing');
+
+  await p.evaluate(address=>fixture.tailnet={state:'not_set_up',address},address);
+  await check.click();
+  await p.getByText('Will be: '+address,{exact:true}).waitFor();
+  assert(await copy.isHidden());
+  assert(await pair.isDisabled());
+  await capture('not-set-up');
+  await save.click();
+  await confirmation.getByText(address,{exact:true}).waitFor();
+  await confirmation.getByText(/2 bots are working and will be interrupted/).waitFor();
+  assert.deepEqual(await writes(),[],'Changing access requires explicit confirmation');
+  await confirmation.getByRole('button',{name:'Save and restart',exact:true}).click();
+  await p.getByText('Saving…',{exact:true}).waitFor();
+  assert(await save.isDisabled());
+  assert(await check.isDisabled());
+  await capture('setting-up');
+  await p.evaluate(()=>releaseSave());
+  await p.getByText('Saved settings, but access is not confirmed yet. Check Currently before trying again.',{exact:true}).waitFor();
+  assert(await pair.isDisabled());
+  assert(await copy.isHidden());
+  const request={applyAccess:true,access:'tailnet',addresses:[],interfaces:[],allNetworks:false,tailnetHttps:true,confirmedHttpOrigins:[]};
+  assert.deepEqual(await writes(),[request]);
+  await capture('needs-restart');
+
+  await p.evaluate(address=>Object.assign(fixture,{pending:false,active_origins:[address],applied_addresses:[address],tailnet_address_ready:true}),address);
+  await check.click();
+  await p.getByText('Listening · Encrypted · Tailscale HTTPS',{exact:true}).waitFor();
+  assert.equal(await p.locator('.access-status').textContent(),'','A confirmed address clears the pending warning');
+  assert(await copy.isEnabled());
+  await capture('ready');
+  await pair.click();
+  assert.equal(await p.evaluate(()=>calls.filter(c=>c.name==='pair').length),1);
+  await p.getByRole('radio',{name:/^Only this computer/}).check();
+  await save.click();
+  await confirmation.getByRole('button',{name:'Save and restart',exact:true}).click();
+  await p.getByText('Saved. Kindred is listening on this computer.',{exact:true}).waitFor();
+  assert(await pair.isDisabled());
+  assert(await copy.isHidden());
+  assert.deepEqual(await writes(),[request,{...request,access:'local',tailnetHttps:false}]);
+  await p.evaluate(()=>{
+   fixture.sharing_unknown=true;
+   fixture.tailnet={state:'problem',message:'Another service already uses this phone address.'};
+  });
+  await check.click();
+  await p.locator('.access-current').filter({hasText:'Another service already uses this phone address.'}).waitFor();
+  assert.equal(await p.locator('.access-status').textContent(),'','A fresh check supersedes the previous success message');
+  await capture('problem');
+
+  await p.evaluate(address=>{
+   fixture.sharing_unknown=false;
+   fixture.tailnet={state:'not_set_up',address};
+   window.failSave=true;
+  },address);
+  await check.click();
+  await tailscale.check();
+  await save.click();
+  await confirmation.getByRole('button',{name:'Save and restart',exact:true}).click();
+  const partial='Some changes may not have been applied. Check Currently before trying again.';
+  await p.getByText(partial,{exact:true}).waitFor();
+  await check.click();
+  assert(await tailscale.isChecked(),'Checking after a failed save preserves the pending choice');
+  assert.equal(await p.locator('.access-status').textContent(),partial);
+  assert(await p.getByText('Could not save this access choice.',{exact:true}).isVisible());
+  assert.deepEqual(await writes(),[request,{...request,access:'local',tailnetHttps:false},request],'No retry on refresh');
+
+  await p.evaluate(()=>{
+   document.querySelector('#phone').hidden=true;
+   document.querySelector('#updates').hidden=false;
+   document.querySelector('header h2').textContent='Updates';
+  });
+  const restarting='Local server restarting · reconnecting…';
+  await button('Update local server').click();
+  await p.getByText(restarting,{exact:true}).waitFor();
+  assert(await button('Update local server').isDisabled());
+  await capture('local-restarting');
+  await p.evaluate(()=>operation={status:'awaiting_restart',message:'Prepared',local_server:{version:'0.85.3',desktop_version:'0.85.4',update_available:true}});
+  await p.getByText('Update ready · restart the local server to apply.',{exact:true}).waitFor();
+  await capture('local-awaiting-restart');
+  await button('Restart local server').click();
+  await p.evaluate(()=>operation={status:'ready',local_server:{version:'0.85.4',desktop_version:'0.85.4',update_available:false}});
+  await p.getByText('Updated to 0.85.4',{exact:true}).waitFor();
+  assert(await button('Update local server').isHidden());
+  await capture('local-updated');
+  await p.evaluate(()=>operation={status:'error',message:'Disposable fixture download failed. Retry from Repair.',detail:'Offline fixture: download unavailable. No host operation ran.'});
+  await p.getByText('Disposable fixture download failed. Retry from Repair.',{exact:true}).waitFor();
+  await p.getByText('Troubleshooting',{exact:true}).click();
+  await p.getByText('Progress details',{exact:true}).click();
+  await p.getByText('Offline fixture: download unavailable. No host operation ran.',{exact:true}).waitFor();
+  await capture('local-error');
+  await p.evaluate(async restarting=>{
+   const dialog=document.querySelector('dialog');
+   await new Promise(resolve=>{dialog.addEventListener('close',resolve,{once:true});dialog.close();});
+   operation={status:'working',stage:restarting};
+   document.querySelector('.local-server-admin').innerHTML='<h3>Local server</h3>';
+   dialog.showModal();
+   mountUpdates();
+  },restarting);
+  await p.getByText(restarting,{exact:true}).waitFor();
+  await capture('local-reopened');
+  assert.deepEqual(await p.evaluate(()=>calls.map(c=>c.name).filter(name=>name.endsWith('_local_server'))),['prepare_local_server','restart_local_server']);
+  const confirmations=await p.evaluate(()=>window.confirmations);
+  assert.equal(confirmations.length,2);
+  for(const message of confirmations)assert.match(message,/2 bots are working/);
+  fs.writeFileSync(path.join(out,engine+'-confirmations.json'),JSON.stringify(confirmations,null,2));
+  assert.deepEqual(errors,[]);
+  console.log(JSON.stringify({passed:true,engine,openingReadOnly:true,explicitEnable:true,pendingNotReady:true,inlineNativeProgress:true,duplicateGuard:true}));
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());

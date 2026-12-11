@@ -73,7 +73,7 @@ fs.mkdirSync(artifacts,{recursive:true});
 
     // The teammate entry preassigns new rules; switching scope exposes the other saved monitors.
     await filter.selectOption('empty');await section.getByText('No Slack monitors for this bot yet.',{exact:true}).waitFor();
-    await section.getByRole('button',{name:'Add monitor',exact:true}).click();
+    await section.getByRole('button',{name:'Add Slack monitor',exact:true}).click();
     const editor=page.getByRole('dialog',{name:'Slack monitoring',exact:true});
     assert.equal(await editor.getByLabel('Bot',{exact:true}).inputValue(),'empty');
     assert(await editor.getByLabel('Bot',{exact:true}).isDisabled());

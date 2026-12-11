@@ -4,7 +4,7 @@ import {createNametagStatus} from './nametag-status.js';
 import {nativeFileDelivery,responseFileBlob,fileDownload} from './file-downloads.js';
 import {installComposerResizeMotion} from './composer-resize-motion.js';
 import {mountSlackMonitoring,slackSetupCard} from './slack-monitoring.js';
-import {mountGmailMonitoring,openGmailConnection} from './gmail-monitoring.js';
+import {mountGmailMonitoring,openGmailConnection,monitorMailbox} from './gmail-monitoring.js';
 import {createNavigationSearch} from './navigation-search.js';
 import {createBotCenter,libraryItems} from './bot-center.js';
 import {createComputerPopout} from './computer-popout.js';
@@ -2553,11 +2553,20 @@ async function openSettings(page = "general", options={}) {
   const loading=node('p','muted','Loading…');loading.setAttribute('role','status');
   $("settings-content").replaceChildren(loading);
   $("settings-content").scrollTop=0;
+  const activeTab=$('settings-nav').querySelector('[aria-current="page"]');
   if (!$('settings-dialog').open) {
     $('settings-dialog').showModal();
     // WebKit can restore focus to a previous form control and scroll the new
     // page halfway down. Give a fresh visit a stable navigation target instead.
-    $('settings-nav').querySelector('[aria-current="page"]')?.focus({preventScroll:true});
+    activeTab?.focus({preventScroll:true});
+  }
+  // Keep the selected page visible when the sidebar becomes a scrolling strip
+  // or a text size change moves it beyond the edge of the window.
+  if(activeTab){
+    const revealTab=new ResizeObserver(()=>activeTab.scrollIntoView({block:'nearest',inline:'nearest'}));
+    revealTab.observe($('settings-dialog').querySelector('.settings-nav'));
+    revealTab.observe(activeTab);
+    settingsRequest.signal.addEventListener('abort',()=>revealTab.disconnect(),{once:true});
   }
   let revealed=false;
   const reveal=()=>{
@@ -2588,8 +2597,9 @@ async function settingsArchived(revision=settingsRevision) {
   if(revision!==settingsRevision||state.settings!=='archived')return;
   const root=$('settings-content');root.replaceChildren();
   const archived=bots.filter(b=>profile(b).archived);
-  root.append(node('h3','archive-section-title','Bots'));
-  if(!archived.length)root.append(node('p','muted','No archived bots.'));
+  const botGroup=settingsGroup('Bots'),chatGroup=settingsGroup('Chats');
+  root.append(botGroup.root,chatGroup.root);
+  if(!archived.length)botGroup.body.append(node('p','settings-empty muted small','No archived bots.'));
   for(const bot of archived){
     const row=node('div','archived-bot-row'),copy=node('div','archived-bot-copy'),actions=node('div','archived-bot-actions');
     copy.append(node('strong','',bot.name),node('span','muted small',profile(bot).label||'Archived bot'));
@@ -2599,12 +2609,11 @@ async function settingsArchived(revision=settingsRevision) {
       await refresh(true);await settingsArchived(revision);notice(bot.name+' restored.');
     },'archive-restore','restore'),iconButton('trash','Delete permanently',()=>confirmDeleteArchivedBot(bot)));
     actions.lastElementChild.classList.add('archive-delete');
-    row.append(buddy(bot,36),copy,actions);root.append(row);
+    row.append(buddy(bot,32),copy,actions);botGroup.body.append(row);
   }
   const archivedChats=[...chats,...state.chats.filter(c=>c.shared)].filter(c=>c.archived&&!c.id.startsWith('dm-'));
-  root.append(node('h3','archive-section-title','Chats'));
-  if(!archivedChats.length)root.append(node('p','muted','No archived chats.'));
-  for(const chat of archivedChats){const row=node('div','archived-bot-row');row.append(node('strong','archived-bot-copy',chat.name),button('Restore',async()=>{const fresh=chat.shared?chat:(await api('/chats/'+chat.id+'?limit=1')).chat;await api('/chats/'+chat.id,'PUT',chat.shared?{archived:false}:{...fresh,archived:false});await refresh(true);await settingsArchived(revision);},'archive-restore','restore'));root.append(row);}
+  if(!archivedChats.length)chatGroup.body.append(node('p','settings-empty muted small','No archived chats.'));
+  for(const chat of archivedChats){const row=node('div','archived-bot-row');row.append(node('strong','archived-bot-copy',chat.name),button('Restore',async()=>{const fresh=chat.shared?chat:(await api('/chats/'+chat.id+'?limit=1')).chat;await api('/chats/'+chat.id,'PUT',chat.shared?{archived:false}:{...fresh,archived:false});await refresh(true);await settingsArchived(revision);},'archive-restore','restore'));chatGroup.body.append(row);}
 }
 function confirmDeleteArchivedBot(bot){
   const d=modal('Permanently delete '+bot.name+'?','text-dialog'),form=node('form'),name=field('Type '+bot.name+' to confirm','','input',{autocomplete:'off'}),error=node('p','run-error');
@@ -3525,7 +3534,19 @@ function settingsGmailConnection(root,{botId='',showGmail=false}={}) {
   const bots=state.bots.filter(b=>!profile(b).archived),filter=select([['','All bots'],...bots.map(b=>[b.id,b.name])],botId),label=node('label','','Show monitors for');filter.setAttribute('aria-label','Show Gmail monitors for');label.append(filter);row.body.append(label);
   let revision=0,timer;
   const current=()=>state.token===token&&row.card.isConnected&&state.settings==='connections'&&$('settings-dialog').open;
-  const refresh=async()=>{clearTimeout(timer);const ticket=++revision,scope=filter.value;if(!current())return;await mountGmailMonitoring(row.body,{api,node,button,field,modal,state,routineAssignee,botId:scope,isCurrent:()=>current()&&filter.value===scope,isLatest:()=>current()&&revision===ticket,onChanged:refresh,onStatus:data=>row.status((data.connections||[]).some(a=>a.status==='connected'),`${(data.connections||[]).filter(a=>a.status==='connected').length} accounts · ${data.items.filter(w=>!filter.value||w.bot_id===filter.value).length} monitors`),editMonitor:(w,data,draft={})=>editInboxMonitor(w,data,{},draft,refresh)});if(current()&&revision===ticket&&row.card.open)timer=setTimeout(refresh,15000);};
+  const refresh=async()=>{
+    clearTimeout(timer);
+    const ticket=++revision,scope=filter.value;
+    if(!current())return;
+    await mountGmailMonitoring(row.body,{api,node,button,field,modal,state,routineAssignee,botId:scope,
+      isCurrent:()=>current()&&filter.value===scope,isLatest:()=>current()&&revision===ticket,onChanged:refresh,
+      onStatus:data=>{
+        const accounts=(data.connections||[]).filter(a=>a.status==='connected').length;
+        const monitors=data.items.filter(w=>!scope||w.bot_id===scope).length;
+        row.status(accounts>0,`${accounts} account${accounts===1?'':'s'} · ${monitors} monitor${monitors===1?'':'s'}`);
+      },editMonitor:(w,data,draft={})=>editInboxMonitor(w,data,{},draft,refresh)});
+    if(current()&&revision===ticket&&row.card.open)timer=setTimeout(refresh,15000);
+  };
   filter.onchange=()=>void refresh();row.card.addEventListener('toggle',()=>{clearTimeout(timer);if(row.card.open)void refresh();});settingsRequest?.signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});void refresh();
 }
 function settingsSlackConnection(root,{botId='',showSlack=false}={}) {
@@ -3587,7 +3608,7 @@ async function settingsRoutines(revision) {
     const bot=state.bots.find(b=>b.id===watch.bot_id),account=accounts.find(a=>a.id===watch.account_id);
     const overdue=watch.enabled&&watch.checked_at&&Date.now()/1000>watch.next_check+60;
     const mailbox=watch.mailbox||account?.name||'Gmail';
-    const inbox=node('span','monitor-mailbox',mailbox);inbox.title=mailbox;
+    const inbox=monitorMailbox(node,mailbox);
     heading.append(routineAssignee(watch.bot_id),inbox,node('span','monitor-status'+(watch.error||watch.status==='error'||overdue?' run-error':''),!watch.enabled?'Paused':watch.error||watch.status==='error'||overdue?'Needs attention':watch.status==='starting'?'Starting':'Monitoring'));row.append(heading,body);
     body.append(node('p','muted small'+(watch.status==='error'||overdue?' run-error':''),overdue?'Check overdue':labels[watch.status]||watch.status));
     const time=value=>value?new Date(value*1000).toLocaleString(undefined,{timeZone:botTimezone()}):'Not yet';
@@ -3889,86 +3910,198 @@ async function settingsDesktopPermissions(){
   try{await nativeInvoke('open_local_access',{theme:document.documentElement.dataset.theme||'dark',bounds:bounds()});opening=false;if(closed)await nativeInvoke('position_local_access',{bounds:null});else resize();}
   catch(e){await cleanup();content.replaceChildren(node('p','run-error','Desktop permissions could not open. '+String(e)),button('Back to Computer',()=>openSettings('computer'),'outline-button'));}
 }
-async function settingsComputer(){
-  const root=$('settings-content');root.replaceChildren();
-  const access=settingsPane('Local access'),toggle=settingSwitch('Allow local access',state.general.local_access===true);
-  access.body.append(toggle.label,node('p','muted small settings-device-status','Bots also need Local access enabled and a desktop selected in their own settings.'));
-  toggle.input.onchange=async()=>{const enabled=toggle.input.checked;toggle.input.disabled=true;try{const current=await api('/settings');state.general=await api('/settings','PUT',{...current,local_access:enabled});}catch(e){toggle.input.checked=!enabled;notice(e.message,true);}finally{toggle.input.disabled=false;}};
-  root.append(access.root);
-  const computers=settingsPane('Saved computers'),list=node('div','saved-computers');computers.body.append(list);root.append(computers.root);
-  const modes={off:'Off',workspace:'Workspace files only',ask:'Ask before commands',full:'Full desktop access'};
-  const permissions={off:'Files and commands are blocked.',workspace:'Files stay inside the Kindred workspace. Commands are blocked.',ask:'Outside files and every command require desktop approval.',full:'Desktop files and commands are allowed. Bot and connector policies still apply.'};
-  const render=async()=>{
-    const [value,current]=await Promise.all([api('/local/devices'),window.__KINDRED_LOCAL_ACCESS?nativeInvoke('local_access_status').catch(e=>({error:String(e?.message||e)})):Promise.resolve(null)]);
-    if(!list.isConnected||list.querySelector('.computer-rename'))return;
-    const devices=[...(value.devices||[])];
-    if(current?.device_id&&!devices.some(d=>d.id===current.device_id))devices.unshift({id:current.device_id,name:'This computer',mode:current.mode,online:false,pending:true});
-    devices.sort((a,b)=>Number(b.id===current?.device_id)-Number(a.id===current?.device_id));
-    list.replaceChildren();
-    if(current?.error)list.append(node('p','run-error', 'This computer’s local connection is unavailable: '+current.error));
-    else if(current&&!current.device_id)list.append(node('p','muted small','Starting this computer’s local connection…'));
-    if(!devices.length)list.append(node('p','muted small settings-device-status','Open the Kindred desktop app in this workspace to save a computer.'));
-    for(const d of devices){
-      const here=d.id===current?.device_id,card=node('div','saved-computer'),header=node('div','saved-computer-heading'),copy=node('div');
-      copy.append(node('strong','',d.name),node('span','muted small',here?(current.error?'Current computer · disconnected':d.online?'Current computer · online':'Current computer · connecting'):d.online?'Online':'Offline'));header.append(copy);
-      if(!d.pending){const rename=button('Rename',()=>{const form=node('form','computer-rename'),name=field('Computer name',d.name,'input',{required:true,maxLength:100}),save=button('Save',()=>{},'outline-button');save.onclick=null;save.type='submit';form.append(name.label,save);header.replaceChildren(form);name.input.focus();form.onsubmit=e=>{e.preventDefault();if(!form.checkValidity())return;void perform(async()=>{await api('/local/devices/'+d.id,'PUT',{name:name.input.value.trim()});form.remove();await render();},save);};},'subtle-button');header.append(rename);}
-      card.append(header);
-      const details=node('div','saved-computer-permissions'),copyAccess=node('div');copyAccess.append(node('span','setting-label','Execution on this computer'),node('p','muted small',permissions[d.mode]||'Open this desktop to check its permissions.'));details.append(copyAccess);
-      if(here){const change=button(modes[d.mode]||'Desktop permissions',()=>settingsDesktopPermissions(),'outline-button computer-permission-button','chevron');change.setAttribute('aria-label','Desktop permissions');details.append(change);}
-      else details.append(node('span','computer-permission-value',modes[d.mode]||d.mode));
-      card.append(details);
-      const assigned=state.bots.filter(b=>!profile(b).archived&&profile(b).local_access&&(profile(b).local_device_id===d.id||profile(b).local_device_id==='*'));
-      const badges=node('div','assigned-computer-bots');
-      if(assigned.length){badges.append(node('span','muted small','Enabled for:'));for(const bot of assigned){const badge=node('span','assigned-bot-badge');badge.append(character(portrait(bot),18),node('span','',bot.name));badges.append(badge);}}else badges.append(node('span','muted small','No bots have local access enabled for this computer.'));
-      card.append(badges);
-      list.append(card);
-    }
-    if(devices.some(d=>d.id!==current?.device_id))computers.root.querySelector('.remote-permission-note')?.remove();
-    if(devices.some(d=>d.id!==current?.device_id)){const note=node('p','muted small remote-permission-note','Change another computer’s execution permissions from Kindred on that computer.');computers.root.append(note);}
+function addComputerDialog(){
+  const dialog=modal('Add computer','text-dialog computer-device-dialog');
+  const address=field('Server address',state.status.public_url||location.origin,'input',{readOnly:true});
+  address.input.onclick=()=>address.input.select();
+  const actions=node('div','computer-device-actions'),status=node('p','muted small');
+  status.setAttribute('role','status');
+  const create=button('Create one-use device link',async()=>{
+    status.textContent='';
+    try{
+      const result=await api('/devices/link','POST',{});
+      if(!dialog.open)return;
+      const link=field('Private device link',result.url,'input',{readOnly:true});
+      link.input.onclick=()=>link.input.select();
+      const copy=button('Copy device link',async()=>{
+        try{await copyText(result.url);status.textContent='Copied. Open the link on your other computer.';}
+        catch{link.input.select();status.textContent='Select and copy the link manually.';}
+      },'primary','copy');
+      actions.before(link.label);
+      actions.replaceChildren(button('Done',()=>dialog.close()),copy);
+      copy.focus();
+    }catch(error){status.textContent=error.message;}
+  },'primary');
+  actions.append(create);
+  dialog.append(node('p','muted small','Open Kindred on your other computer and connect to the same Tailscale network as this server.'),
+    address.label,node('p','small','The link grants full access to this workspace. Use it only on your own device. It works once and expires in 10 minutes.'),actions,status);
+}
+function renameComputerDialog(device,onSaved){
+  const dialog=modal('Rename computer','text-dialog computer-device-dialog'),form=node('form','computer-rename');
+  const name=field('Computer name',device.name,'input',{required:true,maxLength:100}),actions=node('div','computer-device-actions');
+  const save=node('button','primary','Save'),error=node('p','run-error small');
+  save.type='submit';error.setAttribute('role','alert');
+  name.input.oninput=()=>{save.disabled=!name.input.value.trim();error.textContent='';};
+  actions.append(button('Cancel',()=>dialog.close()),save);form.append(name.label,error,actions);dialog.append(form);
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(save.disabled||!form.reportValidity())return;
+    save.disabled=name.input.disabled=true;
+    try{
+      const value=name.input.value.trim();
+      await api('/local/devices/'+encodeURIComponent(device.id),'PUT',{name:value});
+      dialog.close();onSaved(value);
+    }catch(e){error.textContent=e.message;save.disabled=name.input.disabled=false;name.input.focus();}
   };
-  await render();
-  const timer=setInterval(()=>{if(!list.isConnected){clearInterval(timer);return;}if(!list.querySelector('.computer-rename'))void render().catch(()=>{});},3000);
-  const devices = section("Add another computer");
-  devices.append(
-    node(
-      "p",
-      "muted small",
-      "Open Kindred from your MacBook, PC or another browser. Each linked device opens this same workspace; local execution still follows its desktop permissions. Keep your devices connected to the server’s Tailscale network.",
-    ),
-  );
-  const address = field("Server address", state.status.public_url, "input", {
-    readOnly: true,
-  });
-  devices.append(address.label);
-  const linkBox = node("div", "device-link");
-  devices.append(
-    button(
-      "Create one-use device link",
-      async () => {
-        const result = await api("/devices/link", "POST", {});
-        const link = field("Private device link", result.url, "input", {
-          readOnly: true,
+  name.input.select();
+}
+const desktopAccessModes={
+  off:['Off','Files and commands are blocked.'],
+  workspace:['Workspace only','Bots can use files in the Kindred workspace. Commands are blocked.'],
+  ask:['Ask first','You approve each command and any access outside the workspace.'],
+  full:['Full desktop','Bots can use files and run commands on this desktop. Bot and connector policies still apply.'],
+};
+function savedComputerRow(device,onRenamed){
+  const card=node('details','saved-computer'),summary=node('summary','saved-computer-heading computer-columns');
+  card.name='saved-computers';
+  const name=node('strong'),here=node('span','computer-current muted'),identity=node('span','computer-name'),copy=node('span');
+  const status=node('span','computer-online'),access=node('span','computer-access'),count=node('span','computer-bot-count');
+  const stack=node('span','computer-bot-stack'),number=node('span');
+  copy.append(name,here);identity.append(copy);count.append(stack,number);
+  const meta=node('span','computer-metadata');meta.append(status,access);
+  summary.append(identity,meta,count,icon('chevron',14));
+  const details=node('div','saved-computer-details'),explanation=node('p','muted'),bottom=node('div','saved-computer-bottom');
+  const bots=node('div','assigned-computer-bots'),actions=node('div','computer-device-actions');
+  const rename=button('Rename',()=>renameComputerDialog(device,onRenamed),'subtle-button','edit');
+  const permissions=button('Permissions',settingsDesktopPermissions,'computer-permission-button');
+  permissions.setAttribute('aria-label','Desktop permissions');permissions.append(icon('chevron',14));
+  actions.append(rename);bottom.append(bots,actions);details.append(explanation,bottom);card.append(summary,details);
+  let previous;
+  function update(next,current,enabled,assigned){
+    device=next;
+    const local=current?.device_id===device.id;
+    const signature=JSON.stringify([device,local,local&&current.mode,local&&current.error,enabled,assigned.map(b=>[b.id,b.name,b.profile.avatar,b.profile.shape,b.profile.color,b.profile.eyes])]);
+    if(signature===previous)return;
+    previous=signature;
+    if(name.textContent!==device.name){
+      name.textContent=device.name;name.title=device.name;
+      const kind=/\b(macbook|laptop|notebook)\b/i.test(device.name)?'laptop':/\bmac mini\b/i.test(device.name)?'mini':'computer';
+      identity.querySelector('svg')?.remove();identity.prepend(icon(kind,21));
+    }
+    const mode=local?current.mode||device.mode:device.mode;
+    const [label,notice]=desktopAccessModes[mode]||['Unknown','Open this desktop to check its permissions.'];
+    here.textContent=local&&!device.pending?(window.__KINDRED_DESKTOP?.platform==='macos'?'This Mac':'This computer'):'';
+    status.textContent=local&&current.error?'Disconnected':device.online?'Online':local?'Connecting':'Offline';
+    status.classList.toggle('online',status.textContent==='Online');
+    access.textContent=enabled?label:'Paused';
+    explanation.textContent=enabled?notice:'Local access is paused. Saved permission · '+label;
+    rename.hidden=!!device.pending;
+    if(local&&!permissions.parentElement)actions.append(permissions);
+    if(!local)permissions.remove();
+    stack.replaceChildren();bots.replaceChildren();
+    number.textContent=String(assigned.length);
+    count.setAttribute('aria-label',assigned.length+(assigned.length===1?' bot assigned':' bots assigned'));
+    count.title=assigned.map(b=>b.name).join(', ');
+    if(!assigned.length)bots.append(node('span','muted','No bots assigned'));
+    for(const [index,bot] of assigned.entries()){
+      const badge=node('span','assigned-bot-badge'),still={...portrait(bot),animated:false};
+      if(index<3)stack.append(character(still,23));
+      badge.append(character(still,23),node('span','',bot.name));bots.append(badge);
+    }
+  }
+  return {card,update};
+}
+async function settingsComputer(){
+  const root=$('settings-content'),signal=settingsRequest.signal;
+  const access=node('div','settings-pane computer-local-access'),toggle=settingSwitch('Allow local access',state.general.local_access===true);
+  const help=node('span','muted settings-device-status');help.id='local-access-help';
+  toggle.input.setAttribute('aria-label','Allow local access');toggle.input.setAttribute('aria-describedby',help.id);
+  toggle.label.firstElementChild.append(help);access.append(toggle.label);
+  const group=settingsGroup('Saved computers',[button('Add computer',addComputerDialog,'subtle-button','plus')]);
+  const total=node('span','computer-total'),list=node('div','saved-computers'),labels=node('div','computer-columns computer-labels');
+  group.root.classList.add('computer-devices');group.root.querySelector('h3').append(total);
+  for(const label of ['Name','Status','Access','Bots'])labels.append(node('span','',label));
+  labels.setAttribute('aria-hidden','true');
+  const info=node('p','muted small computer-device-info'),note=node('p','muted remote-permission-note');
+  info.setAttribute('role','status');info.textContent='Loading computers…';
+  note.append(icon('lock',13),node('span','','Change permissions on the computer they apply to.'));
+  note.hidden=labels.hidden=true;
+  group.body.append(info,labels,list);group.root.append(note);
+  root.replaceChildren(access,group.root);
+  let devices=[],current=null,revision=0,timer,opened=false;
+  const rows=new Map();
+  function setInfo(message){
+    if(info.textContent!==message)info.textContent=message;
+  }
+  function refreshAccess(){
+    const text=toggle.input.checked?'Bots also need Local access enabled and a computer assigned in their settings.':'Access is paused on all computers. Your assignments are saved.';
+    if(help.textContent!==text)help.textContent=text;
+  }
+  function paint(){
+    refreshAccess();
+    const bots=state.bots.filter(b=>!profile(b).archived&&profile(b).local_access);
+    const ids=new Set(devices.map(d=>d.id));
+    for(const [id,row] of rows)if(!ids.has(id)){row.card.remove();rows.delete(id);}
+    if(total.textContent!==String(devices.length))total.textContent=String(devices.length);
+    labels.hidden=!devices.length;
+    note.hidden=!devices.some(d=>d.id!==current?.device_id);
+    for(const [index,device] of devices.entries()){
+      let row=rows.get(device.id);
+      if(!row){
+        row=savedComputerRow(device,value=>{
+          const saved=devices.find(d=>d.id===device.id);
+          if(saved&&list.isConnected){saved.name=value;paint();void refreshDevices();}
         });
-        link.input.onclick = () => link.input.select();
-        linkBox.replaceChildren(
-          link.label,
-          button("Copy device link", async () => {
-            await navigator.clipboard.writeText(result.url);
-            notice("Device link copied. Open it on your other device.");
-          }),
-          node(
-            "p",
-            "muted small",
-            "Expires in 10 minutes and works once. Only share it with your own device; it grants full access.",
-          ),
-        );
-      },
-      "outline-button",
-    ),
-    linkBox,
-  );
-  root.append(devices);
- }
+        rows.set(device.id,row);
+      }
+      row.update(device,current,toggle.input.checked,bots.filter(b=>[device.id,'*'].includes(b.profile.local_device_id)));
+      const before=list.children[index];
+      if(before!==row.card)list.insertBefore(row.card,before||null);
+      if(!opened&&device.id===current?.device_id){
+        if(!list.querySelector('[open]'))row.card.open=true;
+        opened=true;
+      }
+    }
+  }
+  async function refreshDevices(){
+    clearTimeout(timer);
+    const mine=++revision;
+    try{
+      const [result,local]=await Promise.all([
+        api('/local/devices','GET',undefined,{signal}),
+        window.__KINDRED_LOCAL_ACCESS?nativeInvoke('local_access_status').catch(e=>({error:e.message})):null,
+      ]);
+      if(signal.aborted||mine!==revision||!list.isConnected)return;
+      current=local;devices=[...(result.devices||[])];
+      if(local?.device_id&&!devices.some(d=>d.id===local.device_id))devices.unshift({id:local.device_id,name:'This computer',online:false,pending:true});
+      devices.sort((a,b)=>Number(b.id===local?.device_id)-Number(a.id===local?.device_id));
+      info.classList.toggle('run-error',!!local?.error);
+      setInfo(local?.error?'This computer’s local connection is unavailable: '+local.error:
+        local&&!local.device_id?'Starting this computer’s local connection…':
+        devices.length?'':'Open the Kindred desktop app in this workspace to save a computer.');
+      paint();
+    }catch(error){
+      if(!signal.aborted&&mine===revision&&list.isConnected){
+        info.classList.add('run-error');setInfo('Could not refresh computers. '+error.message);
+      }
+    }finally{
+      if(!signal.aborted&&mine===revision&&list.isConnected)timer=setTimeout(refreshDevices,3000);
+    }
+  }
+  signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+  toggle.input.onchange=async()=>{
+    const enabled=toggle.input.checked;
+    toggle.input.disabled=true;
+    try{
+      const settings=await api('/settings');
+      state.general=await api('/settings','PUT',{...settings,local_access:enabled});
+      toggle.input.checked=state.general.local_access===true;
+    }catch(e){toggle.input.checked=!enabled;notice(e.message,true);}
+    finally{toggle.input.disabled=false;paint();}
+  };
+  refreshAccess();
+  await refreshDevices();
+}
 // Launching QEMU does not prove the guest booted. Check the guest RPC without
 // rebooting, reinstalling, or changing its disk; stale checks cannot overwrite
 // a later shutdown/reboot or a different settings pane.
@@ -10700,7 +10833,7 @@ async function copyText(text) {
   const focused=document.activeElement,selection=getSelection(),ranges=[];
   for(let i=0;i<(selection?.rangeCount||0);i++)ranges.push(selection.getRangeAt(i).cloneRange());
   const input=node('textarea','clipboard-copy');input.value=text;input.readOnly=true;
-  (document.querySelector('dialog[open]')||document.body).append(input);
+  (focused?.closest('dialog[open]')||document.querySelector('dialog[open]')||document.body).append(input);
   try {input.select();if(!document.execCommand('copy'))throw new Error('Could not copy. Select the text and copy it manually.');}
   finally {input.remove();focused?.focus({preventScroll:true});selection?.removeAllRanges();for(const range of ranges)selection?.addRange(range);}
 }

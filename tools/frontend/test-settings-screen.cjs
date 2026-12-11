@@ -4,7 +4,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../../test-results');fs.mkdirSync(artifacts,{recursive:true});
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
- const engine=process.env.WEBKIT?'webkit':'edge',browser=await(process.env.WEBKIT?webkit:chromium).launch(process.env.WEBKIT?{headless:true}:{headless:true,channel:'msedge'});
+ const engine=process.env.WEBKIT?'webkit':process.env.KINDRED_BROWSER_CHANNEL||'edge';
+ const browser=await(process.env.WEBKIT?webkit:chromium).launch({headless:true,...(engine==='edge'?{channel:'msedge'}:{})});
  try{
   const context=await browser.newContext({viewport:{width:1320,height:900}}),p=await context.newPage();p.setDefaultTimeout(12000);const errors=[],sessions=[],shots=[];p.on('pageerror',e=>errors.push(e.message));
   const bots=[{id:'piper',name:'Piper'},{id:'iz',name:'Izabella'},{id:'old',name:'Archived bot'}].map(b=>({...b,provider:'codex',profile:{shape:'pebble',color:'#2475ff',archived:b.id==='old'}}));
@@ -20,8 +21,9 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
    return route.continue();
   });
   await context.addInitScript(t=>sessionStorage.setItem('kindred-token',t),token);await p.goto(origin);
-  await p.locator('#bot-details').click();await p.locator('.bot-identity-form').waitFor();assert.equal(await p.locator('#computer-preview-image').count(),0);
-  hold=true;await (async()=>{await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();})();await p.locator('#settings-dialog').getByRole('button',{name:'Bot Computer',exact:true}).click();
+  await p.locator('#bot-details').click();await p.locator('.bot-center-preferences>summary').click();
+  await p.locator('.bot-identity-form').waitFor();assert.equal(await p.locator('#computer-preview-image').count(),0);
+  hold=true;await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();await p.locator('#settings-dialog').getByRole('button',{name:'Bot Computer',exact:true}).click();
   const choice=p.getByRole('combobox',{name:'Preview bot screen',exact:true});assert.equal(await choice.inputValue(),'piper');assert.deepEqual(await choice.locator('option').allTextContents(),['Piper’s screen','Izabella’s screen']);
   for(let i=0;i<100&&!release;i++)await p.waitForTimeout(20);assert(release,'Piper preview is in flight');
   await choice.selectOption('iz');release();

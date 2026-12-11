@@ -6,7 +6,7 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||'/tmp/kindred-gmail';fs.mkdi
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port,engine=process.env.WEBKIT?'webkit':'chromium';
  const browser=await(process.env.WEBKIT?webkit:chromium).launch({headless:true});let errors=[],saves=[];
  try{for(const [width,height,label] of [[1280,940,'desktop'],[390,844,'phone'],[540,720,'duo']]){
-  let connections=[],items=[];
+  let connections=[],items=[];const initialSaves=saves.length;
   const account={id:'gmail_fixture',name:'Work Gmail',email:'work@example.test',source:'google',status:'connected'};
   const context=await browser.newContext({viewport:{width,height},reducedMotion:'reduce'});await context.addInitScript(t=>sessionStorage.setItem('kindred-token',t),token);
   await context.route(origin+'/**',route=>{const req=route.request(),u=new URL(req.url()),send=json=>route.fulfill({json});
@@ -26,15 +26,32 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||'/tmp/kindred-gmail';fs.mkdi
   const p=await context.newPage();p.setDefaultTimeout(12000);p.on('pageerror',e=>{errors.push(e.message);console.error('PAGE ERROR',e.message);});await p.goto(origin);await p.locator('#app').waitFor({state:'visible'});
   if(await p.locator('#mobile-menu').isVisible())await p.locator('#mobile-menu').click();
   await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();await p.locator('#settings-nav').getByRole('button',{name:'Connections',exact:true}).click();await p.locator('.gmail-account > summary').click();
-  const region=p.getByRole('region',{name:'Gmail monitoring'});await region.getByRole('button',{name:'Add monitor',exact:true}).click();
+  const region=p.getByRole('region',{name:'Gmail monitoring'}),add=region.getByRole('button',{name:'Add Gmail monitor',exact:true});
+  await add.click();
   const auth=p.getByRole('dialog',{name:'Connect Gmail monitoring',exact:true});await auth.getByLabel('Account name',{exact:true}).fill('Work Gmail');await auth.getByLabel('Google client ID',{exact:true}).fill('fixture.apps.googleusercontent.com');await auth.getByLabel('Google client secret',{exact:true}).fill('fixture-secret');
   assert.equal(await auth.getByLabel('Kindred server address',{exact:true}).inputValue(),'https://kindred.example.test');await auth.getByRole('button',{name:'Continue to Google',exact:true}).click();await auth.getByRole('link',{name:'Sign in with Google',exact:true}).waitFor().catch(async e=>{console.error(await auth.innerText());throw e;});assert.equal(await auth.getByLabel('Google client secret',{exact:true}).inputValue(),'');
   await auth.getByRole('button',{name:'Check connection',exact:true}).click();await auth.waitFor({state:'detached'});assert.equal(items.length,0,'Connecting must not start monitoring');
-  await region.getByRole('button',{name:'Add monitor',exact:true}).click();let d=p.getByRole('dialog',{name:'New Gmail monitor',exact:true});await d.getByLabel('Assigned bot',{exact:true}).selectOption('piper');await d.getByLabel('Monitor name',{exact:true}).fill('Work inbox');
-  assert.equal(await d.getByLabel('Detection',{exact:true}).inputValue(),'fast');assert(await d.evaluate(el=>el.scrollWidth<=el.clientWidth+1));assert(await d.getByRole('button',{name:'Create monitor',exact:true}).evaluate(el=>{const r=el.getBoundingClientRect(),d=el.closest('dialog').getBoundingClientRect();return r.bottom<=d.bottom&&r.top>=d.top;}),'Create stays visible without scrolling');await p.screenshot({path:path.join(artifacts,`gmail-${engine}-${label}-editor.png`)});
-  await d.getByRole('button',{name:'Create monitor',exact:true}).click();await d.waitFor({state:'detached'});await region.locator('.slack-monitor-row summary').click();await region.getByRole('button',{name:'Pause',exact:true}).click();await region.getByText('Paused',{exact:true}).waitFor();await region.getByRole('button',{name:'Resume',exact:true}).click();await region.getByText('Monitoring',{exact:true}).waitFor();
-  await region.getByRole('button',{name:'Edit',exact:true}).click();d=p.getByRole('dialog',{name:'Edit Gmail monitor',exact:true});assert(await d.getByLabel('Gmail account',{exact:true}).isDisabled());assert.equal(await d.getByLabel('Monitor name',{exact:true}).inputValue(),'Work inbox');await d.locator('.dialog-header').getByRole('button',{name:'Close',exact:true}).click();
-  await p.screenshot({path:path.join(artifacts,`gmail-${engine}-${label}.png`)});await region.getByRole('button',{name:'Pause',exact:true}).click();await region.getByRole('button',{name:'Remove',exact:true}).click();await region.getByText('No Gmail monitors for this bot yet.',{exact:true}).waitFor();assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await context.close();
+  await add.click();let d=p.getByRole('dialog',{name:'New Gmail monitor',exact:true});await d.getByLabel('Assigned bot',{exact:true}).selectOption('piper');await d.getByLabel('Monitor name',{exact:true}).fill('Work inbox');
+  await d.getByText('Frequency: Constant · Monitor activity',{exact:true}).waitFor();
+  assert(await d.evaluate(el=>el.scrollWidth<=el.clientWidth+1));assert(await d.getByRole('button',{name:'Create monitor',exact:true}).evaluate(el=>{const r=el.getBoundingClientRect(),d=el.closest('dialog').getBoundingClientRect();return r.bottom<=d.bottom&&r.top>=d.top;}),'Create stays visible without scrolling');await p.screenshot({path:path.join(artifacts,`gmail-${engine}-${label}-editor.png`)});
+  await d.getByRole('button',{name:'Create monitor',exact:true}).click();await d.waitFor({state:'detached'});
+  assert.equal(saves.length,initialSaves+1);
+  const created=saves.at(-1);
+  assert.equal(created.mode,'fast');assert.equal(created.enabled,true);assert.equal(created.bot_id,'piper');
+  const monitor=region.locator('[data-monitor-id="watch-1"]');
+  await monitor.getByText(account.email,{exact:true}).click();
+  await monitor.getByRole('button',{name:'Pause',exact:true}).click();
+  await monitor.getByText('Paused',{exact:true}).waitFor();
+  await monitor.getByRole('button',{name:'Resume',exact:true}).click();
+  await monitor.getByText('Monitoring',{exact:true}).waitFor();
+  assert.equal(saves.length,initialSaves+2);
+  assert.deepEqual(saves.at(-1),{...created,id:'watch-1'},'Resume preserves the monitor and its settings');
+  await monitor.getByRole('button',{name:'Edit',exact:true}).click();d=p.getByRole('dialog',{name:'Edit Gmail monitor',exact:true});
+  assert(await d.getByLabel('Gmail account',{exact:true}).isDisabled());assert(await d.getByLabel('Assigned bot',{exact:true}).isDisabled());
+  assert.equal(await d.getByLabel('Monitor name',{exact:true}).inputValue(),'Work inbox');await d.locator('.dialog-header').getByRole('button',{name:'Close',exact:true}).click();
+  await p.screenshot({path:path.join(artifacts,`gmail-${engine}-${label}.png`)});
+  await monitor.getByRole('button',{name:'Pause',exact:true}).click();await monitor.getByRole('button',{name:'Remove',exact:true}).click();
+  await region.getByText('No Gmail monitors for this bot yet.',{exact:true}).waitFor();assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await context.close();
  }
  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,engine,saves:saves.length,desktop:true,phone:true,duo:true,connectDoesNotEnable:true,pauseResumeRemove:true}));
  }finally{await browser.close();server.close();}

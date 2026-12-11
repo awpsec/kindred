@@ -80,9 +80,14 @@ export async function mountSlackMonitoring(root,env){
   let active=(data.connections||[]).filter(a=>a.status!=='disconnected');
   const start=()=>active.length?editMonitor():connectAccount(null,true);section.startMonitor=start;
   if(!env.addFromHeader){const add=button('',start,'icon-button','plus');add.title='Add Slack monitor';add.setAttribute('aria-label','Add Slack monitor');top.append(add);}
-  section.append(node('p','muted small','New Slack messages wake your bot. No repeated AI checks.'));
+  if(!env.addFromHeader)section.append(node('p','muted small','New Slack messages wake your bot. No repeated AI checks.'));
   const status=a=>a?.status==='connected'?'Listening':a?.status==='connecting'?'Connecting':a?.status==='disconnected'?'Disconnected':'Needs attention';
   const watches=(data.items||[]).filter(w=>!botId||w.bot_id===botId);
+  if(env.addFromHeader){
+    const summary=node('p','monitor-empty-line');
+    summary.append(node('strong','','Slack'),node('span','',watches.length?'Message monitoring':'No active monitors'));
+    top.replaceWith(summary);
+  }
   for(const watch of watches){
     const account=data.connections.find(a=>a.id===watch.account_id),row=node('details','slack-monitor-row'),summary=node('summary','monitor-heading');
     row.dataset.slackMonitorId=watch.id;
@@ -103,7 +108,7 @@ export async function mountSlackMonitoring(root,env){
     if(!watch.enabled)actions.append(button('Remove',()=>act('remove'),'subtle-button','trash'));
     body.append(actions,feedback);row.append(body);section.append(row);
   }
-  if(!watches.length)section.append(node('p','monitor-empty-line',botId?'No Slack monitors for this bot yet.':'No Slack monitors yet.'));
+  if(!env.addFromHeader&&!watches.length)section.append(node('p','monitor-empty-line',botId?'No Slack monitors for this bot yet.':'No Slack monitors yet.'));
   const connections=node('details','slack-connections'),heading=node('summary','','Slack connections');connections.open=!!previous?.querySelector('.slack-connections')?.open;connections.append(heading);
   for(const account of data.connections||[]){
     const row=node('div','slack-connection-row');row.append(node('strong','',account.name),node('span','muted small',`${account.user_name} · ${account.team_name} · ${status(account)}`));
