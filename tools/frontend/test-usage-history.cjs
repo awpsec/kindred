@@ -87,7 +87,7 @@ fs.mkdirSync(artifacts,{recursive:true});
   const statusCounts=()=>Object.fromEntries(statusPaths.map(key=>[key,calls.get(key)||0]));
   const openUsage=async()=>{
    if(await p.locator('#identity-menu').count()===0)await p.locator('#identity-button').click();
-   await p.locator('#identity-menu').getByRole('button',{name:'Usage',exact:true}).hover();
+   await p.locator('#identity-menu').getByRole('menuitem',{name:'Usage',exact:true}).hover();
    await p.locator('.provider-usage-list').getByRole('button',{name:'OpenRouter',exact:true}).waitFor();
   };
   const knownCost=b=>b.reported_cost+b.estimated_cost;
@@ -211,7 +211,7 @@ fs.mkdirSync(artifacts,{recursive:true});
 
   await p.setViewportSize({width:390,height:844});
   if(!await p.locator('#identity-button').isVisible())await p.locator('#mobile-menu').click();
-  await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('button',{name:'Usage',exact:true}).click();
+  await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Usage',exact:true}).click();
   await p.locator('.provider-usage-list').getByRole('button',{name:'OpenRouter',exact:true}).click();await dialog.waitFor();await rows.nth(8).waitFor();
   for(const theme of ['dark','light']){
    await p.evaluate(value=>document.documentElement.dataset.theme=value,theme);await p.waitForTimeout(120);await assertBounds(dialog,390,844);

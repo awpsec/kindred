@@ -2981,7 +2981,6 @@ function accountCard(provider) {
     card.classList.toggle('disconnected',!connected);check.textContent=connected?'✓':'○';
     compact.textContent=text || (connected?'Connected':'Not connected');
     summary.setAttribute('aria-label',provider.name+' · '+compact.textContent);
-    provider.connected=connected;
   }
   status(provider.connected===true, provider.connected ? (provider.kind==='api'?(provider.no_auth?'Configured':'Key saved'):'Connected') : 'Not connected');
   return {card,body,status};
@@ -3057,31 +3056,139 @@ async function claudeBrowserSignIn(row,message,check,id='') {
     if(!stopped)timer=setTimeout(poll,1500);
   }catch(e){stop();closePendingPopup();message.textContent=e.message;throw e;}
 }
+// The plan comes from the selected provider account. Recorded Kindred tokens
+// are only a subset of that activity and never determine a remaining balance.
 function subscriptionWindows(provider,data) {
-  let windows;
-  if(provider==='codex'){
-    const limits=data.limits, buckets=limits?.rateLimitsByLimitId;
-    const bucket=limits?.rateLimits || buckets?.codex || Object.values(buckets || {})[0];
-    windows=[bucket?.primary,bucket?.secondary].filter(w=>Number.isFinite(w?.usedPercent))
-      .map(w=>({mins:w.windowDurationMins,remaining:100-w.usedPercent,reset:w.resetsAt}));
-  }else{
-    windows=(data.windows || []).filter(w=>w.limit>0 && Number.isFinite(w.used))
-      .map(w=>({mins:w.minutes,name:w.label,remaining:100-100*w.used/w.limit,reset:w.resets_at}));
+  const windows=[];
+  function add(label,used,limit,reset,hint,group=''){
+    const valid=Number.isFinite(used)&&used>=0&&Number.isFinite(limit)&&limit>0;
+    const seconds=Number.isFinite(reset)&&reset>=0&&reset<1e11?reset:null;
+    const expired=seconds!==null&&seconds*1000<=Date.now();
+    const left=valid&&!expired?Math.max(0,100-used/limit*100):null;
+    windows.push({label,group,left,reset:expired?null:seconds,hint:expired?'':hint});
   }
-  return windows.map(w=>{
-    const left=Math.min(100,Math.max(0,Math.round(w.remaining)));
-    // Model-scoped weekly rows keep their model name ("Weekly · Fable").
-    const scoped=w.name?.startsWith('Weekly · ')?'Week · '+w.name.slice(9):'';
-    const title=scoped || (w.mins===300?'5h':w.mins===10080?'Week':w.name || (w.mins?w.mins+'m':'Limit'));
-    return {left,reset:w.reset,label:title+' · '+left+'% left'};
-  });
+  if(provider==='codex'){
+    const limits=data.limits;
+    const buckets=Object.entries(limits?.rateLimitsByLimitId||{}).filter(([,bucket])=>bucket);
+    if(!buckets.length&&limits?.rateLimits)buckets.push([limits.rateLimits.limitId||'codex',limits.rateLimits]);
+    for(const [key,bucket] of buckets){
+      const group=buckets.length>1||key!=='codex'?bucket.limitName||(key==='codex'?'Codex':key):'';
+      const rows=[bucket.primary,bucket.secondary].filter(Boolean);
+      for(const w of rows){
+        const mins=w.windowDurationMins;
+        const label=mins===10080?'Weekly':!Number.isFinite(mins)||mins<=0?'Usage window':
+          mins%60?mins+' minutes':mins===60?'1 hour':mins/60+' hours';
+        add(label,w.usedPercent,100,w.resetsAt,'',group);
+      }
+    }
+  }else if(Array.isArray(data.windows)){
+    for(const w of data.windows){
+      if(!w)continue;
+      add(w.label||'Usage window',w.used,w.limit,w.resets_at,w.reset_hint);
+    }
+  }
+  return windows;
 }
+function usageWindow(w,compact){
+  const row=node('div',compact?'subscription-window':'usage-window');
+  const left=w.left;
+  let value='Not reported';
+  if(left!==null){
+    // Only an exhausted window should read 0%, and only an unused one 100%.
+    const rounded=Math.round(+left.toFixed(8));
+    const percent=left>0&&rounded===0?'<1%':left<100&&rounded===100?'>99%':rounded+'%';
+    value=percent+(compact?' left':' remaining');
+  }
+  row.append(node('span','window-label',w.label),node('strong','window-value',value));
+  if(left!==null&&left<=15)row.classList.add(left===0?'exhausted':'low');
+  if(left!==null){
+    const meter=node('div','usage-meter'),fill=node('i');
+    meter.setAttribute('role','meter');meter.setAttribute('aria-label',[w.group,w.label,'remaining'].filter(Boolean).join(' · '));
+    meter.setAttribute('aria-valuemin','0');meter.setAttribute('aria-valuemax','100');
+    meter.setAttribute('aria-valuenow',String(+left.toFixed(4)));meter.setAttribute('aria-valuetext',value);
+    fill.style.width=left+'%';meter.append(fill);row.append(meter);
+  }
+  const reset=w.reset?'Resets '+new Date(w.reset*1000).toLocaleString(undefined,{
+    timeZone:botTimezone(),month:'short',day:'numeric',hour:'numeric',minute:'2-digit'
+  }):w.hint;
+  if(reset)row.append(node(compact?'small':'p','muted small window-reset',reset));
+  return row;
+}
+function renderPlanMeters(root,provider,data,compact){
+  root.replaceChildren();
+  const tier=root.parentElement.querySelector('.subscription-tier');
+  if(tier)tier.textContent='';
+  if(data.connected===false||(provider.id==='codex'&&data.account?.type!=='chatgpt')){
+    const unavailable=data.preparing||data.setup==='failed'||(provider.id==='codex'&&!('account' in data));
+    root.append(node('p','muted small',unavailable?'Limits unavailable':'No subscription connected'));
+    return [];
+  }
+  if(provider.id==='codex'){
+    const plan=data.account.planType||data.limits?.rateLimitsByLimitId?.codex?.planType||data.limits?.rateLimits?.planType;
+    const title=plan?'ChatGPT '+plan.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase()):'ChatGPT subscription';
+    if(tier)tier.textContent=plan?title:'';
+    else root.append(node('strong',compact?'usage-section-title':'usage-plan',title));
+  }
+  const windows=subscriptionWindows(provider.id,data);
+  if(data.usage_cached)root.append(node('p','muted small','Showing saved limits. Live limits are unavailable.'));
+  let group;
+  for(const w of windows){
+    if(w.group&&group!==w.group)root.append(node('strong','usage-section-title',w.group));
+    group=w.group;
+    root.append(usageWindow(w,compact));
+  }
+  if(!windows.length)root.append(node('p','muted small',compact?'Limits unavailable':data.usage_url?
+    'Account limits are available on the provider’s website.':data.usage_message||'Account limits are not reported.'));
+  if(!compact&&data.usage_url){
+    const link=node('a','usage-provider-link',provider.id==='claude-code'?'View Claude usage':'View '+provider.name+' usage');
+    link.href=data.usage_url;link.target='_blank';link.rel='noopener noreferrer';link.append(icon('link',14));root.append(link);
+  }
+  return windows;
+}
+// Revalidate a visible panel at reset or after one minute. A closed panel
+// stops polling and checks freshness when it is opened again.
+function planMeters(root,provider,id='',compact=true){
+  root.classList.add('plan-limits');
+  if(compact)root.classList.add('subscription-meters');
+  let revision=0,due=0,expires=0,timer;
+  async function refresh(force=false){
+    if(!force&&Date.now()<due)return;
+    clearTimeout(timer);
+    const mine=++revision;
+    due=Infinity;
+    if(force||Date.now()>=expires)root.textContent='Loading limits…';
+    try{
+      const data=provider.id==='opencode-go'?await api('/opencode/opencode-go/usage'):await accountApi(provider.id,'usage',id);
+      if(mine!==revision||!root.isConnected)return;
+      const windows=renderPlanMeters(root,provider,data,compact);
+      expires=Math.min(...windows.filter(w=>w.reset).map(w=>w.reset*1000));
+      due=Math.min(Date.now()+60000,expires);
+    }catch{
+      if(mine!==revision||!root.isConnected)return;
+      const tier=root.parentElement.querySelector('.subscription-tier');
+      if(tier)tier.textContent='';
+      root.textContent=compact?'Limits unavailable':'Account limits are temporarily unavailable.';
+      due=Date.now()+15000;
+    }
+    timer=setTimeout(()=>{if(!document.hidden&&root.getClientRects().length)void refresh();},Math.max(0,due-Date.now()));
+  }
+  root.addEventListener('checklimits',()=>void refresh());
+  return refresh;
+}
+function checkPlanMeters(container){
+  for(const panel of container.querySelectorAll('.plan-limits'))if(panel.getClientRects().length)panel.dispatchEvent(new Event('checklimits'));
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkPlanMeters(document);});
 function subscriptionAccounts(row,provider) {
   const list=node('div','subscription-accounts'), editor=node('div','subscription-add-editor');
   const add=button('Add account',()=>edit(editor),'subtle-button','plus');
   row.body.append(list,add,editor);
   const refreshers=[];
-  const count=()=>{const n=provider.accounts.length;row.status(true,n+' '+(n===1?'account':'accounts'));};
+  const count=()=>{
+    const n=provider.accounts.length;
+    const connected=provider.accounts.some(a=>accountStatuses.get(accountCacheKey(provider.id,a.id))?.data?.connected);
+    row.status(connected,n+' '+(n===1?'account':'accounts'));
+  };
   function edit(target,account,accepted) {
     if(target.childElementCount){target.replaceChildren();return;}
     const input=field('Nickname',account?.nickname || '','input',{maxLength:48,required:true,placeholder:'Work'}), form=node('form','subscription-editor');
@@ -3105,36 +3212,21 @@ function subscriptionAccounts(row,provider) {
     const card=node('details','subscription-account'),summary=node('summary','subscription-summary');
     const name=node('strong','',account.nickname),body=node('div','subscription-body');
     const meters=node('div','subscription-meters','Loading limits…');
-    summary.append(icon('chevron',13),name);body.append(meters);card.append(summary,body);list.append(card);
+    const heading=node('span','subscription-heading');
+    heading.append(name,node('span','subscription-tier'),icon('chevron',14));
+    summary.append(heading,meters);card.append(summary,body);list.append(card);
     const rename=node('div','subscription-rename');
-    let cycle=0;
-    async function quota() {
-      const mine=++cycle;
-      try{
-        const data=await accountApi(provider.id,'usage',account.id);
-        if(mine!==cycle||!card.isConnected)return;
-        const windows=subscriptionWindows(provider.id,data);
-        meters.replaceChildren();
-        for(const window of windows){
-          const meter=node('div','subscription-window');
-          meter.append(node('span','',window.label));
-          const bar=node('span','usage-meter'),fill=node('i');fill.style.width=window.left+'%';bar.append(fill);meter.append(bar);
-          if(window.reset)meter.append(node('small','muted','Resets '+new Date(window.reset*1000).toLocaleString(undefined,{weekday:'short',hour:'numeric',minute:'2-digit'})));
-          meters.append(meter);
-        }
-        if(!windows.length)meters.textContent='Limits unavailable';
-      }catch{if(mine===cycle)meters.textContent='Limits unavailable';}
-    }
+    const quota=planMeters(meters,provider,account.id);
     const renameButton=iconButton('edit','Rename '+account.nickname,()=>edit(rename,account,()=>{
       name.textContent=account.nickname;
       renameButton.title='Rename '+account.nickname;renameButton.setAttribute('aria-label',renameButton.title);
     }));
-    const check=subscriptionControls({card,body,status:()=>{}},{...provider},account,quota);
+    const check=subscriptionControls({card,body,status:count},{...provider},account,quota);
     const actions=body.querySelector('.row-actions');actions.append(renameButton);actions.after(rename);
     if(provider.id==='claude-code'){
       const link=node('a','usage-provider-link','View Claude usage');link.href='https://claude.ai/settings/usage';link.target='_blank';link.rel='noopener noreferrer';actions.append(link);
     }
-    card.addEventListener('toggle',()=>{if(card.open)void check(false);});
+    card.addEventListener('toggle',()=>{if(card.open){void check(false);void quota();}});
     refreshers.push(quota);
     if(row.card.open)void quota();
     return card;
@@ -3151,7 +3243,7 @@ function subscriptionControls(row,provider,account,refreshUsage) {
   const check=async(force=true)=>{
     if(signingIn)return;
     const started=++revision;
-    if(force && refreshUsage)void refreshUsage();
+    if(force && refreshUsage)void refreshUsage(true);
     try{
       const data=await subscriptionStatus(provider,force,id);
       if(!row.card.isConnected||started!==revision)return;
@@ -3259,7 +3351,12 @@ async function settingsConnections(revision) {
     const row=accountCard(provider);row.card.dataset.provider=provider.id;ai.append(row.card);
     if(provider.kind==='subscription') {
       if(provider.accounts?.length)subscriptionAccounts(row,provider);
-      else subscriptionControls(row,provider);
+      else {
+        const meters=node('div');row.body.append(meters);
+        const quota=planMeters(meters,provider);
+        row.card.addEventListener('toggle',()=>{if(row.card.open)void quota();});
+        subscriptionControls(row,provider,null,quota);
+      }
       if(provider.id==='codex')ai.append(decisions);
     } else if(provider.id==='openrouter') {
       row.body.append(node('p','muted small','API key stored on your Kindred server. Requests require zero data retention support.'));
@@ -3280,11 +3377,17 @@ function openCodeAccount(root,plans) {
   plan.setAttribute('aria-label','OpenCode plan');
   const label=node('label','','Plan');label.append(plan);
   const details=node('div');row.body.append(label,details);
+  row.card.addEventListener('toggle',()=>{if(row.card.open)checkPlanMeters(details);});
   function render() {
     const provider=plans.find(provider=>provider.id===plan.value),go=provider.id==='opencode-go';
     const connected=plans.filter(provider=>provider.connected);
     row.status(connected.length>0,connected.length?connected.map(provider=>provider.id==='opencode-go'?'Go':'Zen').join(' + ')+' · Key saved':'API key');
     details.replaceChildren(node('p','muted small',go?'Use your Go subscription allowance.':'Usage is billed from your Zen balance.'));
+    if(go&&provider.connected){
+      const meters=node('div');details.append(meters);
+      const quota=planMeters(meters,provider);
+      if(row.card.open)void quota();
+    }
     const link=node('a','subtle-button','Get API key');link.href='https://opencode.ai/auth';link.target='_blank';link.rel='noopener noreferrer';
     const key=field('API key','','input',{type:'password',autocomplete:'off',placeholder:provider.connected?'Saved · paste a replacement key':'Paste your OpenCode API key'});
     const feedback=node('p','muted small');feedback.setAttribute('role','status');
@@ -8751,19 +8854,21 @@ function toggleIdentityMenu() {
       const providers=state.providerAccounts||[];
       const connected=providers.filter(p=>p.connected||p.has_usage||p.accounts?.length>1);
       const signature=JSON.stringify(connected.map(p=>[p.id,p.name,p.connected,p.has_usage,p.accounts?.map(a=>[a.id,a.nickname,a.tokens,a.reported_requests])]));
-      if(signature===catalogSignature||fly.contains(document.activeElement))return;
+      if(signature===catalogSignature||fly.contains(document.activeElement)){checkPlanMeters(fly);return;}
       catalogSignature=signature;fly.replaceChildren();
       if(!connected.length)fly.append(node('p','muted small',state.providerAccounts?'No providers connected. Add one in Settings → Connections.':'Provider status will appear here when connected.'));
       for(const provider of connected) {
-        const group=node('div','usage-branch'),item=button(provider.name,()=>provider.kind==='api'?openProviderUsage(provider):open(),'identity-menu-item'),detail=node('div','usage-flyout provider-usage-detail');
-        item.append(icon('chevron',14));item.setAttribute('aria-haspopup',provider.kind==='api'?'dialog':'true');item.setAttribute('aria-expanded','false');
-        if(!provider.connected)item.title='Disconnected · recorded usage available';
+        const historyOnly=provider.kind==='api'&&!(provider.id==='opencode-go'&&provider.connected);
+        const group=node('div','usage-branch'),item=button(provider.name,()=>historyOnly?openProviderUsage(provider):open(),'identity-menu-item'),detail=node('div','usage-flyout provider-usage-detail');
+        item.append(icon('chevron',14));item.setAttribute('aria-haspopup',historyOnly?'dialog':'true');item.setAttribute('aria-expanded','false');
+        if(!provider.connected&&provider.has_usage&&!(provider.accounts?.length>1))item.title='Disconnected · recorded usage available';
         detail.hidden=true;group.append(item,detail);fly.append(group);
         let fetched=false,busy=false,skipFocus=false;
         async function open() {
           for(const other of fly.querySelectorAll('.provider-usage-detail'))if(other!==detail){other.hidden=true;other.previousElementSibling?.setAttribute('aria-expanded','false');}
           detail.hidden=false;item.setAttribute('aria-expanded','true');place(detail,group,provider.kind==='api'?390:330);
-          if(fetched||busy)return;busy=true;
+          if(fetched){checkPlanMeters(detail);return;}
+          if(busy)return;busy=true;
           try {await renderProviderUsage(detail,provider);fetched=true;}catch(e){detail.replaceChildren(node('p','muted small',e.message));}finally{busy=false;}
         }
         group.onmouseenter=()=>perform(open);item.onfocus=()=>{if(skipFocus){skipFocus=false;return;}perform(open);};
@@ -8782,148 +8887,40 @@ function toggleIdentityMenu() {
   menu.style.left = anchor.left + "px";
   menu.style.bottom = innerHeight - anchor.top + 8 + "px";
 }
-function renderCodexUsage(fly,data) {
-      const account = data.account;
-      if (account?.type !== "chatgpt") {
-        fly.append(
-          node("strong", "", "No subscription connected"),
-          node("p", "muted small", "Sign in under Settings → Connections."),
-        );
-        return;
-      }
-      const plan = account.planType
-        ? account.planType.replaceAll("_", " ")
-        : "subscription";
-      fly.append(
-        node(
-          "strong",
-          "usage-plan",
-          "ChatGPT " + plan.replace(/\b\w/g, (c) => c.toUpperCase()),
-        ),
-      );
-      const buckets = data.limits?.rateLimitsByLimitId;
-      const entries =
-        buckets && Object.keys(buckets).length
-          ? Object.entries(buckets)
-          : [["Codex", data.limits?.rateLimits]];
-      let shown = 0;
-      for (const [key, bucket] of entries) {
-        if (!bucket) continue;
-        if (entries.length > 1)
-          fly.append(
-            node(
-              "p",
-              "muted small",
-              bucket.limitName || (key === "codex" ? "Codex" : key),
-            ),
-          );
-        const windows = [bucket.primary, bucket.secondary].filter(Boolean);
-        for (const minutes of [300, 10080])
-          if (!windows.some((w) => w.windowDurationMins === minutes)) {
-            const unavailable = node("div", "usage-line usage-unavailable");
-            unavailable.append(
-              node("span", "", minutes === 300 ? "5 hours" : "Weekly"),
-              node("span", "muted", "Not reported"),
-            );
-            fly.append(unavailable);
-          }
-        for (const w of windows) {
-          if (!w || typeof w.usedPercent !== "number") continue;
-          const remaining = Math.max(0, Math.min(100, 100 - w.usedPercent)),
-            mins = w.windowDurationMins;
-          const label =
-            mins === 300
-              ? "5 hours"
-              : mins === 10080
-                ? "Weekly"
-                : mins
-                  ? `${mins / 60} hours`
-                  : "Usage window";
-          const row = node("div", "usage-window"),
-            line = node("div", "usage-line");
-          line.append(
-            node("span", "", label),
-            node("strong", "", `${Math.round(remaining)}% remaining`),
-          );
-          const meter = node("div", "usage-meter"),
-            fill = node("i");
-          fill.style.width = remaining + "%";
-          meter.append(fill);
-          row.append(line, meter);
-          if (w.resetsAt)
-            row.append(
-              node(
-                "p",
-                "muted small",
-                "Resets " +
-                  new Date(w.resetsAt * 1000).toLocaleString(undefined, {timeZone:botTimezone(),
-                    weekday: "short",
-                    hour: "numeric",
-                    minute: "2-digit",
-                  }),
-              ),
-            );
-          fly.append(row);
-          shown++;
-        }
-      }
-      if (!shown)
-        fly.append(
-          node("p", "muted small", "Usage limits are currently unavailable."),
-        );
-      fly.append(node("p", "muted small", "Shared across your subscription."));
-}
 async function renderProviderUsage(root,provider) {
-  root.replaceChildren(node('strong','usage-plan',provider.name));
+  root.replaceChildren();
+  if(provider.id!=='codex'||provider.accounts?.length>1)root.append(node('strong','usage-plan',provider.name));
   if(provider.accounts?.length>1){
-    const rows=provider.accounts.map(account=>{
-      const row=node('section','usage-account'),name=node('strong','usage-section-title',account.nickname);
-      const summary=node('div','muted small','Loading limits…');
-      row.append(name,summary);root.append(row);
-      return {account,summary};
-    });
-    await Promise.all(rows.map(async({account,summary})=>{
-      let windows=[];
-      try{windows=subscriptionWindows(provider.id,await accountApi(provider.id,'usage',account.id));}catch{}
-      summary.textContent=windows.length?windows.map(w=>w.label).join('  /  '):'Limits unavailable';
+    await Promise.all(provider.accounts.map(account=>{
+      const row=node('section','usage-account'),meters=node('div');
+      const heading=node('div','subscription-heading');
+      heading.append(node('strong','',account.nickname),node('span','subscription-tier'));
+      row.append(heading,meters);root.append(row);
+      return planMeters(meters,provider,account.id)();
     }));
     return;
   }
-  if(provider.id==='codex') {const data=await api('/codex/usage','POST',{});root.replaceChildren();renderCodexUsage(root,data);return;}
-  if(provider.kind==='subscription') {
-    let data;
-    try{data=await api('/provider-cli/'+provider.id+'/usage','POST',{});}
-    catch{data={usage_message:'Account limits are temporarily unavailable.'};}
+  if(provider.kind==='subscription'||(provider.id==='opencode-go'&&provider.connected)){
     const account=node('section','usage-account');
-    // Same meter as Codex: remaining share, bar and reset time per window.
-    for(const w of data.windows || []) {
-      const used=Number(w.used),limit=Number(w.limit),row=node('div','usage-window'),line=node('div','usage-line');
-      const remaining=limit>0&&Number.isFinite(used)?Math.max(0,Math.min(100,Math.round((1-used/limit)*100))):null;
-      line.append(node('span','',w.label),node('strong','',remaining===null?'Not reported':remaining+'% remaining'));
-      row.append(line);
-      if(remaining!==null){const meter=node('div','usage-meter'),fill=node('i');fill.style.width=remaining+'%';meter.append(fill);row.append(meter);}
-      if(Number.isFinite(w.resets_at))row.append(node('p','muted small','Resets '+new Date(w.resets_at*1000).toLocaleString(undefined,{timeZone:botTimezone(),weekday:'short',hour:'numeric',minute:'2-digit'})));
-      else if(w.reset_hint)row.append(node('p','muted small',w.reset_hint));
-      account.append(row);
-    }
-    if(!data.windows?.length)account.append(node('p','muted small',data.usage_url?'Account limits are available on the provider’s website.':data.usage_message||'Account limits are not reported.'));
-    if(data.usage_url){const link=node('a','usage-provider-link',provider.id==='claude-code'?'View Claude usage':'View '+provider.name+' usage');link.href=data.usage_url;link.target='_blank';link.rel='noopener noreferrer';link.append(icon('link',14));account.append(link);}
     root.append(account);
+    await planMeters(account,provider,provider.accounts?.[0]?.id,false)();
+    if(provider.id==='codex')return;
   }
-  const quota=[...root.childNodes],cached=usageSnapshots.get(provider.id);
+  const cached=usageSnapshots.get(provider.id),history=node('section','usage-recorded');
+  root.append(history);
   const paint=data=>{
-    root.replaceChildren(...quota);
-    const history=node('section','usage-recorded');
-    history.append(node('strong','usage-section-title','In Kindred'));
+    history.replaceChildren(node('strong','usage-section-title','In Kindred'));
     if(!data.bots.length)history.append(node('p','muted small','No requests recorded yet.'));
     else history.append(usageTable(sortUsageBots(data.bots,provider.kind==='api'?'cost':'tokens',true).slice(0,5),provider,false));
     if(data.bots.length||provider.kind==='api')history.append(button(data.bots.length>5?'View all '+data.bots.length+' bots':'View usage details',()=>openProviderUsage(provider),'usage-view-all'));
     if(data.bots.length>5)history.append(node('p','muted small','Top 5 by '+(provider.kind==='api'?'known cost.':'recorded tokens.')));
-    root.append(history);
   };
   if(cached?.data)paint(cached.data);
-  else root.append(node('p','muted small','Loading usage…'));
-  try{paint(await recordedProviderUsage(provider));}catch(e){if(!cached?.data)throw e;root.append(node('p','muted small','Showing saved usage. '+e.message));}
+  else history.append(node('p','muted small','Loading usage…'));
+  try{paint(await recordedProviderUsage(provider));}catch(e){
+    if(cached?.data)history.append(node('p','muted small','Showing saved usage. '+e.message));
+    else history.replaceChildren(node('p','muted small','Kindred usage history is temporarily unavailable.'));
+  }
 }
 const usageMoney=value=>new Intl.NumberFormat(undefined,{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:4}).format(value||0);
 const usageNumber=value=>Number(value||0).toLocaleString();

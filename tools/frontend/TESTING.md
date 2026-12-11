@@ -213,6 +213,12 @@ keyless custom settings, global and per-bot desktop binding, provider-filtered c
 usage, token/cost labels and narrow-screen placement in Edge and WebKit. The shared
 fixture now includes the provider catalog and local-device list.
 
+`test-plan-meters.cjs` compares account balances and bar widths in Usage and
+Connections for Codex, Claude Code, Kimi Code and OpenCode Go. It exercises
+separate accounts, model limits, reset and refresh timing, missing and expired
+readings, failed history loads and large text at narrow widths. Run in Chromium
+and WebKit. It uses synthetic provider responses without contacting live accounts.
+
 `test-usage-history.cjs` checks initial/background account prefetch without repeat menu checks,
 pending status reads and a connection change racing an older catalog response,
 keyboard focus retained through a delayed subscription update,

@@ -14,7 +14,7 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
     if(name==='/providers')return route.fulfill({json:{providers:[{id:'claude-code',name:'Claude Code',kind:'subscription',has_usage:true}]}});
     if(name==='/codex/account')return route.fulfill({json:{account:null}});
     if(name==='/provider-cli/claude-code/account')return route.fulfill({json:{connected:true,installed:true}});
-    if(name==='/provider-cli/claude-code/usage')return route.fulfill(scenario==='quota-error'?{status:503,json:{error:'offline'}}:{json:{windows:scenario==='limits'?[{label:'5 hours',minutes:300,used:.32,limit:1,resets_at:1796798400},{label:'Weekly',minutes:10080,used:.635,limit:1,resets_at:1796799600},{label:'Weekly · Fable',minutes:10080,used:1,limit:1}]:[],usage_message:'Claude Code does not expose an account-wide quota query here. Check your Claude usage page.',usage_url:'https://claude.ai/settings/usage'}});
+    if(name==='/provider-cli/claude-code/usage')return route.fulfill(scenario==='quota-error'?{status:503,json:{error:'offline'}}:{json:{windows:scenario==='limits'?[{label:'5 hours',minutes:300,used:.32,limit:1,resets_at:Math.floor(Date.now()/1000)+3600},{label:'Weekly',minutes:10080,used:.635,limit:1,resets_at:Math.floor(Date.now()/1000)+7200},{label:'Weekly · Fable',minutes:10080,used:1,limit:1}]:[],usage_message:'Claude Code does not expose an account-wide quota query here. Check your Claude usage page.',usage_url:'https://claude.ai/settings/usage'}});
     if(name==='/providers/claude-code/usage')return route.fulfill({json:{bots:scenario==='empty'?[]:[{bot_id:'piper',name:'Piper',input_tokens:1000,output_tokens:500,cached_tokens:200,requests:2}],scope:'Recorded Kindred requests only.'}});
     return route.continue();
    });

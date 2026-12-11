@@ -2768,34 +2768,31 @@ input[type="checkbox"]:checked::after {
   margin-bottom: 22px;
   font-size: calc(14px * var(--text-scale, 1));
 }
-.usage-window {
-  margin-bottom: 17px;
+.usage-window,.subscription-window {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:6px 12px;
+  align-items:center;
+  font-size:calc(12px * var(--text-scale,1));
+  line-height:1.4;
+  color:var(--fg);
 }
-.usage-line {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: calc(11px * var(--text-scale, 1));
-}
-.usage-line strong {
-  font-weight: 500;
-}
+.usage-window {margin-bottom:16px}
+.window-label {overflow-wrap:anywhere}
+.window-value {font-weight:550;font-variant-numeric:tabular-nums;text-align:end}
 .usage-meter {
-  height: 5px;
-  background: var(--selected);
-  border-radius: 8px;
-  margin: 9px 0;
+  grid-column:1/-1;
+  height:6px;
+  background:color-mix(in srgb,var(--fg) 12%,transparent);
+  border-radius:8px;
 }
-.usage-meter i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--fg);
-}
-.usage-window p {
-  font-size: calc(10px * var(--text-scale, 1));
-  margin: 7px 0;
-}
+.usage-meter i {display:block;height:100%;border-radius:inherit;background:var(--fg)}
+.low .usage-meter i {background:#daa453}
+.low .window-value {color:#edbd74}
+:root[data-theme=light] .low .window-value {color:#8d5907}
+.exhausted .window-value {color:var(--danger)}
+.exhausted .usage-meter {background:color-mix(in srgb,var(--danger) 23%,transparent)}
+.plan-limits .window-reset {grid-column:1/-1;margin:0;font-size:calc(11px * var(--text-scale,1))}
 .chat-timestamp {
   text-align: center;
   color: var(--muted);
@@ -3599,9 +3596,8 @@ html[data-motion="off"] #composer,html[data-motion="off"] .composer-reply .icon-
 .provider-usage-list {padding:6px;width:210px;overflow:auto;}
 .provider-usage-detail {max-height:min(560px,70vh);overflow:auto;padding:18px;}
 .provider-usage-detail .usage-plan {margin-bottom:12px;}
-.provider-usage-detail .usage-account + .usage-account {margin-top:12px}
 .provider-usage-detail .usage-account .usage-section-title {color:var(--fg);overflow-wrap:anywhere}
-.usage-account p {margin:0 0 10px;line-height:1.5;}
+.usage-account>p {margin:0 0 10px;line-height:1.5;}
 .usage-provider-link {display:inline-flex;align-items:center;gap:8px;font-size:calc(12px * var(--text-scale, 1));color:var(--fg);text-decoration:none;padding:7px 0;}
 .usage-provider-link:hover {text-decoration:underline;}
 .usage-recorded {margin-top:14px;padding-top:14px;border-top:1px solid var(--line);}
@@ -6674,18 +6670,30 @@ label .provider-picker-trigger svg {transform:rotate(90deg);color:var(--muted);f
 .provider-picker-menu button:is(:hover,:focus-visible,.current,[aria-pressed=true]) {background:var(--hover)}
 .provider-picker-choice[aria-pressed=true]::after {content:'✓';color:var(--muted)}
 .provider-picker-menu .provider-picker-back {display:none}
-.subscription-accounts + button {justify-self:start}
-.subscription-add-editor:empty {display:none}
-.subscription-summary {display:flex;align-items:center;gap:6px;padding:10px 0;cursor:pointer;list-style:none}
+.ai-account-body:has(>.subscription-accounts) {padding-block:0 8px;gap:0;grid-template-columns:minmax(0,1fr)}
+.subscription-accounts + button {justify-self:start;margin-top:6px}
+.subscription-add-editor:empty,.subscription-tier:empty {display:none}
+.subscription-summary {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:15px 0;cursor:pointer;list-style:none}
 .subscription-summary::-webkit-details-marker {display:none}
-.subscription-account + .subscription-account {border-top:1px solid var(--line)}
-.subscription-summary strong {font-weight:550;overflow-wrap:anywhere;min-width:0}
-.subscription-meters {display:flex;gap:12px;color:var(--muted);font-size:.8em}
-.subscription-window {display:grid;gap:2px}
-.subscription-window .usage-meter {display:block;margin:0;height:3px}
-.subscription-summary svg {flex-shrink:0}
+.subscription-account {border-bottom:1px solid var(--line)}
+.subscription-heading {display:flex;align-items:center;gap:8px;min-width:0}
+.subscription-heading strong {font-size:calc(13px * var(--text-scale,1));font-weight:600;overflow-wrap:anywhere;min-width:0}
+.subscription-tier {font-size:calc(11px * var(--text-scale,1));color:var(--muted);overflow-wrap:anywhere}
+.subscription-heading svg {margin-left:auto;flex-shrink:0;color:var(--muted)}
 .subscription-account[open] > summary svg {transform:rotate(90deg)}
-.subscription-body {display:grid;gap:8px;padding:2px 0 12px;justify-items:start}
+.plan-limits {min-width:0;max-width:100%;overflow-wrap:anywhere}
+.subscription-meters {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;width:100%;color:var(--muted);font-size:calc(12px * var(--text-scale,1));container-type:inline-size}
+.subscription-meters>:not(.subscription-window) {margin:0}
+.usage-account>.subscription-meters {margin-top:10px}
+.provider-usage-detail .usage-account + .usage-account {margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+@container (min-width:450px) {
+  .subscription-window {grid-template-columns:minmax(85px,1fr) minmax(100px,1.8fr) 6.5em minmax(120px,1.6fr);gap:12px}
+  .subscription-window .window-value {grid-column:3;grid-row:1}
+  .subscription-window .usage-meter {grid-column:2;grid-row:1}
+  .subscription-window .window-reset {grid-column:4;grid-row:1;text-align:right}
+  .subscription-meters:not(:has(.window-reset)) .subscription-window {grid-template-columns:minmax(85px,1fr) minmax(100px,3.4fr) 6.5em}
+}
+.subscription-body {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:0 0 12px;justify-items:start}
 .subscription-body>p,.subscription-body>.row-actions {margin:0}
 .decisions-connection [role=status]:empty,.subscription-status:empty,.subscription-rename:empty {display:none}
 .subscription-actions {align-items:center}
@@ -6702,7 +6710,6 @@ details.account-connectors>summary::before {top:calc(50% - 7px)}
   .provider-picker-menu .provider-picker-back {display:block;color:var(--muted)}
   .provider-picker-menu button {min-height:40px}
   .provider-picker-list + .provider-picker-list:not([hidden]) {border:0;padding:0}
-  .subscription-meters {flex-wrap:wrap;gap:5px 10px}
 }
 /* Not set up yet: the mic and call buttons stay in place, dimmed, and open their settings. */
 #composer .dictation-button.is-setup,#composer .voice-start.is-setup{opacity:.42;background:transparent;color:var(--muted);}

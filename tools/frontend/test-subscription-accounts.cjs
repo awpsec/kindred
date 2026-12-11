@@ -62,14 +62,14 @@ async function check(mobile,duo) {
       const detail=page.locator('.provider-usage-detail:not([hidden])');
       for(const [nickname,remaining] of [['Personal',90],['Work',0]]){
         const row=detail.locator('.usage-account').filter({has:page.getByText(nickname,{exact:true})});
-        await row.getByText('5h · '+remaining+'% left',{exact:true}).waitFor();
+        await row.getByText(remaining+'% left',{exact:true}).waitFor();
       }
       await page.keyboard.press('Escape');
       workLimitsUnavailable=true;
       await page.locator('#identity-button').click();
       await page.getByRole('menuitem',{name:'Usage',exact:true}).hover();
       await page.locator('.provider-usage-list').getByRole('button',{name:'Codex',exact:true}).hover();
-      await detail.getByText('5h · 90% left',{exact:true}).waitFor();
+      await detail.getByText('90% left',{exact:true}).waitFor();
       await detail.getByText('Limits unavailable',{exact:false}).first().waitFor();
       assert.equal(await detail.getByText(/tokens recorded/).count(),0);
       workLimitsUnavailable=false;
@@ -81,8 +81,10 @@ async function check(mobile,duo) {
     await codex.locator(':scope>summary').click();
     const personal=codex.locator('.subscription-account').nth(0),team=codex.locator('.subscription-account').nth(1);
     await page.waitForFunction(()=>document.querySelectorAll('.subscription-meters .subscription-window').length>=2);
-    assert.deepEqual(await codex.locator('.subscription-summary').allTextContents(),['Personal','Work']);
-    assert(await personal.getByText('5h · 90% left',{exact:true}).isHidden());
+    assert.deepEqual(await codex.locator('.subscription-heading strong').allTextContents(),['Personal','Work']);
+    assert(await personal.getByText('90% left',{exact:true}).isVisible(),'All account balances are visible without opening management controls');
+    assert(await personal.getByRole('button',{name:'Check connection'}).isHidden());
+    assert.equal(await personal.locator('.usage-meter i').evaluate(n=>n.style.width),'90%');
     const apiRow=page.locator('.ai-account[data-provider=openai-api]');
     assert(await apiRow.locator(':scope>summary').isVisible());
     assert.equal(await codex.locator('.decisions-connection').count(),0);
@@ -95,7 +97,7 @@ async function check(mobile,duo) {
       return getComputedStyle(s,'::before').content==='none' && Math.abs(center(s.querySelector('svg'))-center(s.querySelector('strong')))<1;
     }));
     await team.locator(':scope>summary').click();
-    await team.getByText('5h · 0% left',{exact:true}).waitFor();
+    await team.getByText('0% left',{exact:true}).waitFor();
     const signOut=team.getByRole('button',{name:'Sign out',exact:true});
     await signOut.waitFor();
     assert.equal(await team.getByText(/tokens recorded/).count(),0);
