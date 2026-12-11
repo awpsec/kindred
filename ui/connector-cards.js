@@ -43,7 +43,7 @@ const emailReviewStates=new Map();
 // Keep local editors mounted without exposing receipt payloads in DOM attributes.
 const cardSignatures=new WeakMap();
 export function connectorCardSignature(root){return cardSignatures.get(root)??root.outerHTML;}
-export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botName,sanitizeHtml,inline=false}){
+export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botName,sanitizeHtml,onEmailOpen,inline=false}){
  inline=inline&&!card.email_send&&!['pending','changes_requested'].includes(card.status);
  // Presentation follows the email content; sending authority stays on email_send.
  const emailNotice=card.email_send||(!inline&&card.kind==='email'&&(card.email?.body||card.email?.subject));
@@ -185,9 +185,12 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
    if(edit){const openEditor=edit.onclick;edit.onclick=event=>{model.open=true;model.pinned=true;paint(false);return openEditor(event);};}
    if(send){send.replaceChildren(glyph('send'));send.classList.add('email-send-icon');send.setAttribute('aria-label','Send email');send.title='Send email';quick.append(send);}
   }
+  let hoverTimer=0;
   const options=el('div','email-options-panel');options.popover='auto';options.id='email-options-'+card.id;options.setAttribute('role','group');options.setAttribute('aria-label','Email options');
   for(const action of [...footer.children])if(action!==send&&!quick.contains(action))options.append(action);
   const more=button('',()=>{
+   // A pending hover must not reflow the card and dismiss this popover.
+   clearTimeout(hoverTimer);
    if(options.matches(':popover-open')){options.hidePopover();return;}
    options.showPopover();
    const rect=more.getBoundingClientRect(),box=options.getBoundingClientRect();
@@ -208,16 +211,26 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
   header.append(toggle);
   // Pointer users expand by hovering; touch users tap the summary. Opening on
   // purpose (tap, chevron, edit) pins it until closed the same way.
-  const setOpen=open=>{if(model.open===open)return;model.open=open;paint();};let hoverTimer=0;
+  const setOpen=open=>{if(model.open===open)return;model.open=open;paint();};
   if(matchMedia('(hover: hover) and (pointer: fine)').matches){
-   root.addEventListener('mouseenter',()=>{clearTimeout(hoverTimer);hoverTimer=setTimeout(()=>{if(root.isConnected&&!model.hoverOff)setOpen(true);},120);});
+   root.addEventListener('mouseenter',()=>{clearTimeout(hoverTimer);hoverTimer=setTimeout(()=>{if(root.isConnected&&!model.hoverOff&&!options.matches(':popover-open'))setOpen(true);},120);});
    root.addEventListener('mouseleave',()=>{clearTimeout(hoverTimer);model.hoverOff=false;hoverTimer=setTimeout(()=>{if(root.isConnected&&!model.pinned&&!editorOpen&&!sending&&!options.matches(':popover-open')&&!root.querySelector(':focus-visible'))setOpen(false);},220);});
   }
-  for(const area of [header,preview])area.addEventListener('click',event=>{if(event.composedPath().some(n=>n instanceof Element&&n.matches('button,a,input,textarea,select,summary')))return;clearTimeout(hoverTimer);if(model.open&&!model.pinned){model.pinned=true;return;}model.pinned=!model.open;model.hoverOff=model.open;setOpen(!model.open);});
+  // Scrolling the expanded card into view can put the message or footer
+  // under a stationary pointer. A click there pins it too.
+  for(const area of [header,preview,content,footer])area.addEventListener('click',event=>{
+   if(event.composedPath().some(n=>n instanceof Element&&n.matches('button,a,input,textarea,select,summary')))return;
+   clearTimeout(hoverTimer);
+   if(area===footer&&!model.open)return;
+   if(model.open&&(!model.pinned||area!==header)){model.pinned=true;return;}
+   model.pinned=!model.open;model.hoverOff=model.open;setOpen(!model.open);
+  });
   if(card.retry_unknown){const warning=el('p','connector-outcome-warning','This may already have been sent. Check your Sent folder before sending again.');footer.before(warning);}
   let disclosureMotion=null;
   function paint(animate=true){
-   const before=root.isConnected?root.getBoundingClientRect().height:0;disclosureMotion?.cancel();
+   const before=root.isConnected?root.getBoundingClientRect():null;disclosureMotion?.cancel();
+   const opening=model.open&&content.hidden;
+   if(!model.open){content.style.removeProperty('max-height');content.classList.remove('email-review-bounded');}
    if(options.matches(':popover-open'))options.hidePopover();
    content.hidden=!model.open;footer.hidden=terminal&&!model.open;
    if(send)send.hidden=!card.email_send&&!model.open;
@@ -229,10 +242,11 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
     const names=[...content.querySelectorAll('.connector-attachment-chip')].map(n=>n.textContent);
     if(names.length)preview.append(el('p','email-notice-attachments',names.join(' · ')));
    }
+   if(before&&opening)onEmailOpen?.(root,content,before);
    const after=root.getBoundingClientRect().height;
    // Only the newly revealed content fades; layout is reserved once. Never
    // animate a live editor or the full transcript height while reading a draft.
-   if(animate&&before&&before!==after&&document.documentElement.dataset.motion!=='off'&&!matchMedia('(prefers-reduced-motion: reduce)').matches)disclosureMotion=(model.open?content:preview).animate([{opacity:0},{opacity:1}],{duration:160,easing:'ease-out'});
+   if(animate&&before?.height&&before.height!==after&&document.documentElement.dataset.motion!=='off'&&!matchMedia('(prefers-reduced-motion: reduce)').matches)disclosureMotion=(model.open?content:preview).animate([{opacity:0},{opacity:1}],{duration:160,easing:'ease-out'});
   }
   paint();
   if(settling)requestAnimationFrame(()=>{if(root.isConnected&&!document.hidden&&document.documentElement.dataset.motion!=='off'&&!matchMedia('(prefers-reduced-motion: reduce)').matches)root.animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:180,easing:'cubic-bezier(.22,1,.36,1)'});});

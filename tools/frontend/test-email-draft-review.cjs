@@ -8,7 +8,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  page.on('pageerror',e=>console.error('PAGE ERROR',e.message));
  const card={id:'email-review',bot_id:'piper',kind:'email',connection:'Gmail',connector:'gmail',source:'Claude',tool:'send_email',title:'A quick project update',email_send:true,status:'pending',approval_id:'approval-email',revision:1,account:'casey@example.invalid',input:{to:['jordan@example.invalid'],subject:'A quick project update',body:'Hi Jordan,\n\nThe first round of testing is complete. We’re continuing the remaining checks during tonight’s agreed window.\n\nI’ll share the report once we’ve reviewed the results. Let me know if anything has changed on your side.\n\nThanks,\nCasey',attachments:[{filename:'project-summary.pdf'}]},records:[]};
  const fields=()=>{card.email={};for(const key of ['to','subject','body'])card.email[key]={key,text:Array.isArray(card.input[key])?card.input[key].join(', '):card.input[key],editable:true};};fields();card.email.from={text:'<sender.user>',editable:false};
- const messages=()=>[{seq:1,sender:'piper',kind:'connector_artifact',text:card.title,run_id:'preview',created:1789050000,connector_artifact:card}];
+ let historySize=0;
+ const messages=()=>{
+  const draft={seq:historySize?21:1,sender:'piper',kind:'connector_artifact',text:card.title,run_id:'preview',created:1789050000,connector_artifact:card};
+  if(!historySize)return [draft];
+  return Array.from({length:historySize},(_,i)=>i===20?draft:{seq:i+1,sender:'piper',kind:'message',text:'Conversation message '+i,created:1789050000+i-20});
+ };
  await page.addInitScript(t=>sessionStorage.setItem('kindred-token',t),token);
  await page.route(origin+'/api/chats/dm-piper*',r=>r.fulfill({json:{chat:{id:'dm-piper',name:'Piper',members:['piper']},messages:messages(),page:{has_before:false,has_after:false}}}));
  await page.route(origin+'/api/chats/dm-piper/messages*',r=>r.fulfill({json:{messages:messages(),page:{has_before:false,has_after:false}}}));
@@ -31,7 +36,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  const more=view.getByRole('button',{name:'More email options',exact:true}),options=view.getByRole('group',{name:'Email options',exact:true});
  await more.focus();await more.press('Enter');await options.waitFor();assert(await view.getByRole('button',{name:'Chat about this',exact:true}).evaluate(n=>n===document.activeElement),'Opening options focuses the first action');
  await page.keyboard.press('Escape');await options.waitFor({state:'hidden'});assert(await more.evaluate(n=>n===document.activeElement),'Escape returns focus to the trigger');
- await more.click();await more.click();await options.waitFor({state:'hidden'});
+ await more.click();await page.waitForTimeout(250);
+ assert(await options.isVisible(),'A pending hover cannot dismiss the email options');
+ await more.click();await options.waitFor({state:'hidden'});
  await more.click();await view.locator('.email-notice-title').click();await options.waitFor({state:'hidden'});assert.equal(actions.length,0,'Dismissing options cannot send or edit');
 await emailAction(view,'Edit draft');await view.getByRole('form',{name:'Edit email draft'}).getByRole('button',{name:'Close',exact:true}).click();
  assert.equal(await view.locator('.connector-email-subject').count(),0,'Subject appears once in the email header');assert.equal(actions.length,0,'Opening and closing the editor does not save or send');
@@ -103,5 +110,41 @@ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)
  await hoverCard.locator('.email-notice-excerpt').click();await page.mouse.move(0,0);await page.waitForTimeout(400);assert(await hoverCard.locator('.connector-email-body').isVisible(),'A tapped card stays open');
  await hoverCard.locator('.email-notice-title').click();await hoverCard.locator('.connector-artifact-content').waitFor({state:'hidden'});
  await hoverCard.screenshot({path:path.join(output,'email-draft-collapsed-mobile.png')});
- console.log('Email draft: saving and removing attachments never send; pending state, light/dark/mobile previews passed');
+ // Read a draft in older history just above the floating composer. Leave
+ // the mouse still through expansion, the fade and the delayed hover close.
+ for(const [height,position] of [[900,'near composer'],[600,'near composer'],[900,'fits'],[600,'latest']]){
+  historySize=position==='latest'?21:41;
+  await page.mouse.move(5,5);await page.setViewportSize({width:1100,height});
+  card.input.body='An email with several lines of text.\n'.repeat(height===900?9:45);fields();
+  await page.reload();await view.waitFor();await page.locator('#chat-loading').waitFor({state:'detached'});
+  await page.evaluate(()=>document.fonts.ready);
+  const point=await view.evaluate((n,position)=>{
+   const chat=document.querySelector('#content'),edge=document.querySelector('#composer-area').getBoundingClientRect().top;
+   if(position==='fits')chat.scrollTop+=n.getBoundingClientRect().top-120;
+   if(position==='near composer')chat.scrollTop+=n.getBoundingClientRect().bottom-edge+12;
+   const title=n.querySelector('.email-notice-title').getBoundingClientRect();
+   return {x:title.left+30,y:title.top+title.height/2,scroll:chat.scrollTop};
+  },position);
+  await page.waitForTimeout(300);await page.mouse.move(point.x,point.y);
+  await view.locator('.connector-email-body').waitFor({timeout:3000});await page.waitForTimeout(500);
+  const result=await view.evaluate((n,{x,y})=>{
+   const chat=document.querySelector('#content'),box=n.getBoundingClientRect();
+   return {scroll:chat.scrollTop,gap:chat.scrollHeight-chat.clientHeight-chat.scrollTop,
+    top:box.top,header:document.querySelector('.conversation-header').getBoundingClientRect().bottom,
+    bottom:box.bottom,composer:document.querySelector('#composer-area').getBoundingClientRect().top,
+    hover:n.contains(document.elementFromPoint(x,y))};
+  },point);
+  if(position==='fits')assert.equal(result.scroll,point.scroll,'A draft with enough room leaves the chat still');
+  else assert(result.scroll>point.scroll,'The chat moves to reveal the expanded draft');
+  if(position==='latest')assert(result.gap<2,'A tall draft at the end keeps following the latest message');
+  assert(result.top>=result.header&&result.bottom<=result.composer,'The whole card fits between the chat header and composer');
+  assert(result.hover,'The expanded draft stays under the stationary pointer');
+  if(height===600)assert(await view.locator('.connector-artifact-content').evaluate(n=>n.scrollHeight>n.clientHeight),'Long mail scrolls within the card');
+  const actionCount=actions.length;
+  await page.mouse.click(point.x,point.y);await page.mouse.move(5,5);await page.waitForTimeout(400);
+  assert(await view.locator('.connector-email-body').isVisible(),'Clicking the hovered message pins it');
+  assert.equal(actions.length,actionCount,'Pinning a draft cannot submit an action');
+  await view.locator('.email-notice-title').click();await view.locator('.connector-artifact-content').waitFor({state:'hidden',timeout:2500});
+ }
+ console.log('Email draft: saving and removing attachments never send; hover fit and pinning, pending state, light/dark/mobile previews passed');
 }finally{await browser.close();server.closeAllConnections();server.close();}})().catch(e=>{console.error(e);process.exit(1)});

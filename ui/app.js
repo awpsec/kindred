@@ -6775,7 +6775,7 @@ function connectorBatches(messages,_boundary,runs=[],owner=()=>null){
 }
 function connectorMessage(m,id){
   const group=node('article','message-group connector-message');group.dataset.message=String(m.seq);group.tabIndex=-1;
-  const receipt=connectorCard(m.connector_artifact,{inline:true,heading:connectorHeading,button,api,onChange:async()=>{await refresh(true);},onDiscuss:()=>startMessageReply(id,m),botName:state.bots.find(b=>b.id===m.connector_artifact.bot_id)?.name,
+  const receipt=connectorCard(m.connector_artifact,{inline:true,onEmailOpen:revealChatEmail,heading:connectorHeading,button,api,onChange:async()=>{await refresh(true);},onDiscuss:()=>startMessageReply(id,m),botName:state.bots.find(b=>b.id===m.connector_artifact.bot_id)?.name,
     sanitizeHtml:text=>{const fragment=DOMPurify.sanitize(text,{RETURN_DOM_FRAGMENT:true,ALLOWED_TAGS:['p','br','div','span','strong','em','b','i','u','ul','ol','li','blockquote','table','thead','tbody','tr','td','th','a'],ALLOWED_ATTR:['href','title']});for(const a of fragment.querySelectorAll('a')){try{const url=new URL(a.getAttribute('href'));if(!['https:','http:','mailto:'].includes(url.protocol)||url.username||url.password)a.removeAttribute('href');else{a.target='_blank';a.rel='noopener noreferrer';}}catch{a.removeAttribute('href');}}return fragment;}});
   const card=m.connector_artifact;
   // Only requests for a user decision expand automatically; execution receipts
@@ -9876,6 +9876,38 @@ function restoreChatPosition(){
     if(Math.abs(area.scrollTop-top)>.5)area.scrollTop=top;
   }
   chatScroll.top=area.scrollTop;updateJumpLatest();
+}
+// Hover changes the card in place, without the click that normally drives a
+// chat disclosure. Fit it once, before resize observers restore the reader.
+function revealChatEmail(card,content,before){
+  const area=$('content');
+  if(!area.contains(card)||chatOpening)return;
+  const bounds=area.getBoundingClientRect(),padding=getComputedStyle(area);
+  const top=bounds.top+(parseFloat(padding.scrollPaddingTop)||0);
+  const composer=$('composer-area');
+  const bottom=composer.hidden?bounds.bottom:Math.min(bounds.bottom,composer.getBoundingClientRect().top);
+  // Preserve every part of the old card above the composer, even when the
+  // pointer is in the usual bottom margin. Scrolling farther loses hover.
+  const edge=Math.min(bottom,Math.max(before.bottom,bounds.bottom-(parseFloat(padding.scrollPaddingBottom)||0)));
+  let box=card.getBoundingClientRect();
+  if(box.height>edge-top){
+    // Keep the header and actions in view. Only the email contents scroll.
+    // At the end of a scrolling chat, following keeps the old bottom fixed.
+    const fixed=chatScroll.follow&&area.scrollTop>0&&before.top>=top;
+    const available=(fixed?Math.min(edge,before.bottom):edge)-top;
+    const surrounding=box.height-content.getBoundingClientRect().height;
+    content.style.maxHeight=Math.max(80,Math.floor(available-surrounding))+'px';
+    content.classList.add('email-review-bounded');
+    box=card.getBoundingClientRect();
+  }
+  const limit=Math.max(0,box.top-top);
+  if(chatScroll.follow&&area.scrollHeight-area.clientHeight-area.scrollTop<=limit+1)return;
+  const delta=Math.min(limit,Math.max(0,box.bottom-edge));
+  if(!delta&&!chatScroll.follow)return;
+  chatScroll.follow=false;chatScroll.disclosure=null;chatScroll.disclosureSummary=null;
+  area.scrollTop+=delta;
+  captureChatAnchor();
+  updateJumpLatest();
 }
 function settleChatDisclosure(){
   cancelAnimationFrame(chatScroll.disclosureFrame);

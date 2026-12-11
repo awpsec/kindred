@@ -6495,6 +6495,7 @@ html[data-motion="off"] .client-update span{transition:none}
 .email-notice-title{min-width:0;font-weight:600}
 .email-notice .connector-card-status{font-size:calc(11px * var(--text-scale,1));max-width:230px}
 .email-notice>.connector-artifact-content{padding:0 18px 12px}
+.email-notice>.email-review-bounded .connector-email-body{max-height:none}
 .email-notice-preview{padding:0 18px 12px}
 .email-notice-recipient{white-space:normal;overflow-wrap:anywhere;line-height:1.5}
 .email-notice-attachments{margin:9px 0 0;color:var(--muted);font-size:calc(12px * var(--text-scale,1));overflow-wrap:anywhere}
