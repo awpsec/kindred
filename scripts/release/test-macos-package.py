@@ -274,10 +274,12 @@ try:
     wait_report(fixture,'notch',child);time.sleep(.25)
     hover_started=None
     if focus['canPostEvents']:
-     command([out/'app-focus','move',child.pid,bounds['X']+bounds['Width']/2,bounds['Y']+bounds['Height']-24],'notch-hover-move.log')
+     command([out/'app-focus','move',child.pid,bounds['X']+bounds['Width']/2,bounds['Y']+60],'notch-hover-move.log')
      hover_started=time.monotonic()
     windows=capture(child,'notch',['Kindred notifications'],render_wait=1.5,window_title='Kindred notification')
-    banner=next(w for w in windows if w['title']=='Kindred notification' and w['bounds']['Width']<=500 and w['bounds']['Height']<=100)
+    # The island is one transparent frame under the camera (440x162 without a notch);
+    # only the drawn card, the top ~94 pt around the centre, takes the pointer.
+    banner=next(w for w in windows if w['title']=='Kindred notification' and w['bounds']['Width']<=500 and w['bounds']['Height']<=250)
     proof['native_notch_notification_rendered']=True
     focus=json.loads(command([out/'app-focus','status',child.pid],'notch-background-preserved.log').stdout)
     assert focus['active'] is False,'Notch presentation stole focus'
@@ -289,7 +291,7 @@ try:
      assert any(w['title']=='Kindred notification' for w in hovered),'Hover must keep the native notch notification visible beyond its watchdog deadline'
      proof['native_notch_hover_extends_deadline']=True
      proof['native_notch_hover_seconds']=time.monotonic()-hover_started
-     command([out/'app-focus','click',child.pid,bounds['X']+bounds['Width']-20,bounds['Y']+bounds['Height']/2],'notch-surface-click.log')
+     command([out/'app-focus','click',child.pid,bounds['X']+bounds['Width']/2+100,bounds['Y']+60],'notch-surface-click.log')
      proof['native_notch_surface_click_activated_app']=True
     else:
      proof['native_notch_surface_click_unverified_reason']='GUI runner does not grant event-posting permission; no OS security setting changed'
