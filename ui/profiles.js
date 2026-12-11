@@ -413,17 +413,18 @@ export function createProfileUI({getToken,setToken,connect,beforeSwitch,restoreA
       const n=account.workspaces.reduce((sum,p)=>sum+(nativeCounts[p.key]||0),0);if(n>0){const count=el('span','profile-notification',n>9?'9+':String(n));count.setAttribute('aria-label',n+' unread notifications');row.append(count);}root.append(row);
     }
     const actions=el('div','profile-menu-actions');
-    const action=(name,fn,path,help='')=>{const row=button('',()=>{closeMenu();return fn();},'profile-menu-row');row.setAttribute('role','menuitem');row.append(menuIcon(path),el('span','',name));if(help){row.title=help;row.setAttribute('aria-label',name);const copy=row.lastChild;copy.append(el('small','muted',help));}actions.append(row);};
-    actions.append(el('div','profile-menu-label','Add'));
+    const action=(name,fn,path,help='')=>{const row=button('',()=>{closeMenu();return fn();},'profile-menu-row');row.setAttribute('role','menuitem');row.append(menuIcon(path),el('span','',name));if(help)row.title=help;actions.append(row);};
+    const group=()=>{if(actions.lastChild)actions.append(el('div','profile-menu-divider'));};
+    group();
     if(!signedOut&&!projection?.legacy)action('Add profile',createProfile,'M12 5v14 M5 12h14','New workspace for '+(projection?.username||'this account'));
     action('Add account',addAccount,'M12 5v14 M5 12h14','Sign in on this or another server');
     if(!signedOut){
-    actions.append(el('div','profile-menu-label','This account'));
+    group();
     action('Connect mobile app',connectMobile,'M7 2h10v20H7z M11 18h2');
     if(!projection?.legacy)action('Account settings',profileSettings,'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2');
     if(!projection?.legacy)action('Change password',changePassword,'M6 10h12v11H6z M8 10V7a4 4 0 0 1 8 0v3 M12 15v2');
     }
-    actions.append(el('div','profile-menu-label','Manage'));
+    group();
     if(window.__KINDRED_PROFILE_HOST)action('Manage saved accounts',serverPicker,'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M20 8v6 M17 11h6');
     if(!signedOut&&projection?.admin)action('Server administration',admin,'M4 3h16v7H4z M4 14h16v7H4z M8 6h.01 M8 17h.01');
     if(projection?.legacy)action(projection.claim_available?'Set up your account':'Sign in to your account',()=>authentication(projection.claim_available?'register':'login'),'M10 17l5-5-5-5 M3 12h12 M15 3h6v18h-6');

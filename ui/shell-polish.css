@@ -23,7 +23,7 @@
 .sidebar :is(.bot-link,.pinned-bot):is(.active,.has-unread.active) {background:var(--selected);box-shadow:none;outline:none;}
 .sidebar :is(.bot-link,.pinned-bot):hover {background:var(--hover);box-shadow:none;}
 .sidebar :is(.bot-link,.pinned-bot):focus-visible {outline:2px solid var(--soft);outline-offset:2px;}
-.unread-dot,.profile-notification,.profile-switch-button.has-profile-activity::after {background:var(--soft);}
+.unread-dot {background:var(--soft);}
 .conversation-header {border-bottom:1px solid var(--line);background:var(--bg);}
 #bot-details {position:relative;padding:5px 12px;gap:7px;border-radius:24px;background:var(--surface);min-height:36px;max-width:calc(100% - 90px);transition:padding-right .13s ease-out,transform .13s ease-out;}
 #bot-details::after {content:'›';position:absolute;right:11px;top:50%;font-size:20px;line-height:1;color:var(--muted);opacity:0;transform:translate(-4px,-50%);transition:opacity .1s ease-out,transform .13s ease-out;pointer-events:none;}
@@ -378,3 +378,17 @@ html[data-motion=off] :is(.composer-menu,.message-action-menu,.command-options,.
 .whisper-model-entry {border-radius:6px;}
 /* Row titles read the same whether the row is a <label> or a <div>. */
 #settings-dialog label.setting-row>.setting-label {color:var(--fg);}
+/* The account switcher is the same kind of menu as the identity menu beside it. */
+.profile-menu {width:280px;padding:7px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:0 12px 40px #0005;}
+.profile-menu-label {padding:6px 11px 4px;font-size:calc(11px * var(--text-scale, 1));color:var(--muted);}
+.profile-menu-row {gap:11px;padding:9px 11px;border-radius:8px;font-size:calc(13px * var(--text-scale, 1));}
+.profile-menu-row:hover,.profile-menu-row:focus-visible {background:var(--selected);outline:none;}
+.profile-menu-row[aria-disabled=true]:hover {background:transparent;}
+.profile-menu-row>svg {width:17px;height:17px;color:inherit;}
+.profile-menu-name {font-size:calc(13px * var(--text-scale, 1));}
+.profile-menu-server {font-size:calc(11px * var(--text-scale, 1));}
+.profile-menu-actions {margin-top:6px;padding-top:6px;border-top:1px solid var(--line);}
+.profile-menu-divider {height:1px;margin:6px 4px;background:var(--line);}
+/* Account alerts are a legible blue badge, not a grey dot. */
+.profile-notification {background:#1f72e0;color:#fff;}
+.profile-switch-button.has-profile-activity::after {background:#1f72e0;}
