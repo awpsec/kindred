@@ -6294,6 +6294,91 @@ async function submitQuestion(q,body){
     }finally{questionPending.delete(q.id);if(state.token===token){setQuestionControlsPending(q.id,false);state.chatKey='';await renderChat(true,'cached');syncQuestionComposer();}}
 }
 
+// Per-character code boxes over one real input, shared by sign-in and secure entry cards.
+function codeSlotEntry(input,expected){
+  const entry=node('div','verification-code-entry'),slots=node('div','verification-code-slots');slots.setAttribute('aria-hidden','true');
+  entry.append(slots,input);
+  const renderSlots=()=>{
+    const count=expected||Math.max(6,Math.min(16,input.value.length)),position=input.selectionStart??input.value.length;
+    entry.style.setProperty('--code-columns',Math.min(count,8));
+    slots.replaceChildren(...Array.from({length:count},(_,i)=>{
+      const slot=node('span','verification-code-slot',input.value[i]||'');
+      slot.classList.toggle('is-current',i===Math.min(position,count-1));
+      slot.classList.toggle('is-selected',i>=position&&i<(input.selectionEnd??position));return slot;
+    }));
+  };
+  for(const event of ['input','keyup','click','select','focus'])input.addEventListener(event,renderSlots);
+  input.addEventListener('paste',e=>{
+    const value=e.clipboardData?.getData('text/plain');if(value==null)return;
+    e.preventDefault();input.setRangeText(value.replace(/\s/g,''),input.selectionStart??0,input.selectionEnd??input.value.length,'end');renderSlots();
+  });
+  renderSlots();
+  return {entry,renderSlots};
+}
+// Secure entry: values are sent straight to the server, which keeps them in
+// memory for the bot's task. While typing, chat refreshes rebuild the card, so
+// what was typed and where the caret was live in this page's memory only
+// (never browser storage) and are wiped on send, decline or resolution.
+const secretDrafts=new Map();
+function secretCard(r){
+  if(r.status!=='pending')secretDrafts.delete(r.id);
+  const draft=secretDrafts.get(r.id)||{values:{},focus:null,start:null,end:null,shown:new Set()};
+  const bot=state.bots.find(b=>b.id===r.bot_id)?.name||'Your bot';
+  const card=node('section','secret-card');card.dataset.secretRequest=r.id;card.setAttribute('aria-label','Secure entry: '+r.title);
+  const head=node('div','secret-card-head'),badge=node('span','secret-card-badge');badge.append(icon('lock',13),node('span','','Secure entry'));
+  head.append(badge,node('strong','secret-card-title',r.title));card.append(head);
+  if(r.status!=='pending'){
+    card.classList.add('is-resolved');
+    const done=r.status==='submitted';
+    const receipt=node('p','secret-card-receipt');receipt.append(icon(done?'check':'close',15),node('span','',done?'Sent securely · not saved':r.status==='declined'?'Declined':r.status==='expired'?'Expired · nothing was sent':'No longer needed · nothing was sent'));
+    card.append(receipt);return card;
+  }
+  if(r.reason)card.append(node('p','secret-card-reason',r.reason));
+  if(r.url&&/^https:\/\//.test(r.url)){const link=document.createElement('a');link.className='secret-card-link';link.href=r.url;link.target='_blank';link.rel='noopener noreferrer';link.append(icon('external',14),node('span','',(()=>{try{return 'Open '+new URL(r.url).hostname;}catch{return 'Open page';}})()));card.append(link);}
+  const form=document.createElement('form');form.className='secret-card-form';form.autocomplete='off';form.noValidate=false;
+  const inputs=[];
+  for(const f of r.fields||[]){
+    const row=node('label','secret-field'),input=document.createElement('input'),secret=f.kind!=='text';
+    input.name=f.name;input.required=true;input.setAttribute('aria-label',f.label);input.spellcheck=false;input.autocapitalize='off';input.setAttribute('autocorrect','off');
+    row.append(node('span','secret-field-label',f.label));
+    if(f.kind==='code'){
+      input.type='text';input.autocomplete='one-time-code';input.inputMode='text';input.maxLength=16;input.minLength=4;input.setAttribute('aria-label',f.label);
+      const {entry}=codeSlotEntry(input,null);row.append(entry);
+    }else{
+      input.type=secret?'password':'text';input.autocomplete='off';input.maxLength=8192;
+      const box=node('div','secret-field-input');box.append(input);
+      if(secret){
+        const reveal=iconButton('eye','Show '+f.label,()=>{const shown=input.type==='text';shown?draft.shown.delete(f.name):draft.shown.add(f.name);input.type=shown?'password':'text';reveal.replaceChildren(icon(shown?'eye':'eyeOff',16));reveal.setAttribute('aria-label',(shown?'Show ':'Hide ')+f.label);reveal.setAttribute('aria-pressed',String(!shown));input.focus();});
+        reveal.type='button';reveal.classList.add('secret-reveal');reveal.setAttribute('aria-pressed','false');box.append(reveal);
+      }else row.append(node('span','secret-field-note',`Visible to ${bot}`));
+      row.insertBefore(box,row.querySelector('.secret-field-note'));
+    }
+    inputs.push(input);form.append(row);
+    if(draft.values[f.name])input.value=draft.values[f.name];
+    if(draft.shown.has(f.name)&&input.type==='password'){input.type='text';const reveal=row.querySelector('.secret-reveal');reveal?.replaceChildren(icon('eyeOff',16));reveal?.setAttribute('aria-label','Hide '+f.label);reveal?.setAttribute('aria-pressed','true');}
+    const remember=()=>{draft.values[f.name]=input.value;draft.start=input.selectionStart;draft.end=input.selectionEnd;secretDrafts.set(r.id,draft);};
+    input.addEventListener('input',remember);input.addEventListener('keyup',remember);input.addEventListener('select',remember);
+    input.addEventListener('focus',()=>{draft.focus=f.name;remember();});
+    input.addEventListener('blur',()=>{setTimeout(()=>{if(input.isConnected&&draft.focus===f.name)draft.focus=null;},0);});
+  }
+  if(draft.focus){const target=inputs.find(i=>i.name===draft.focus);if(target)requestAnimationFrame(()=>{if(!target.isConnected||document.activeElement?.closest?.('input,textarea,[contenteditable="true"]'))return;target.focus({preventScroll:true});try{target.setSelectionRange(draft.start??target.value.length,draft.end??target.value.length);}catch{}target.dispatchEvent(new Event('input'));});}
+  const foot=node('div','secret-card-foot'),note=node('p','secret-card-note');note.append(icon('lock',13),node('span','',`Not saved anywhere. ${bot} gets a reference to use, never the value.`));
+  const actions=node('div','secret-card-actions'),feedback=node('p','secret-card-feedback');feedback.setAttribute('role','status');
+  const clear=()=>{for(const input of inputs){input.value='';input.dispatchEvent(new Event('input'));}secretDrafts.delete(r.id);};
+  const decline=button('Decline',async()=>{clear();await api('/secret-requests/'+encodeURIComponent(r.id),'POST',{action:'decline'});await refresh(true);},'subtle-button');
+  const send=document.createElement('button');send.type='submit';send.className='notice-primary secret-send';send.append(icon('lock',15),node('span','','Send securely'));
+  actions.append(decline,send);foot.append(note,actions);form.append(foot,feedback);card.append(form);
+  form.onsubmit=e=>{e.preventDefault();if(send.disabled||!form.reportValidity())return;
+    let values=Object.fromEntries(inputs.map(input=>[input.name,input.value]));
+    send.disabled=decline.disabled=true;card.setAttribute('aria-busy','true');
+    perform(async()=>{try{
+      await api('/secret-requests/'+encodeURIComponent(r.id),'POST',{action:'submit',values});
+      clear();feedback.textContent='Sent securely.';
+      await refresh(true);
+    }finally{values=null;send.disabled=decline.disabled=false;card.removeAttribute('aria-busy');}},send);
+  };
+  return card;
+}
 function questionCard(q){
   q={...q,question:decisionText(q.question),answer:decisionText(q.answer),options:q.options.map(decisionText)};
   const card=node('section','question-card');card.id='question-card-'+encodeURIComponent(q.id);card.dataset.questionId=q.id;card.tabIndex=-1;card.setAttribute('aria-label',q.question);
@@ -7055,6 +7140,9 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
     if(anchoredTracker){appendTranscriptTimestamp(m.created);area.append(anchoredTracker);}
     if(m.kind==='task_progress'){previousSender=null;continue;}
     if(taskQuestionSeqs.has(m.seq)){const owner=runs.find(r=>r.id===m.question.run_id)||state.allRuns.find(r=>r.id===m.question.run_id)||state.details.get(m.question.run_id)?.run;area.append(attachTaskReview(taskQuestionReceipt(m,entry,m.question.task_group_id,owner?.progress_started||owner?.created||0),m.question.task_group_id,taskTrackers,m.question.status==='pending'));previousSender=null;continue;}
+    if(m.secret_request){
+      const group=node('article','message-group secret-message');group.dataset.message=String(m.seq);group.append(secretCard(m.secret_request));area.append(group);previousSender=null;continue;
+    }
     if(m.kind==='connection_card'&&validConnectionCard(m.text)){
       const group=node('article','message-group connection-message');group.dataset.message=String(m.seq);group.append(chatConnectionCard(m.text));area.append(group);previousSender=null;continue;
     }
@@ -10146,23 +10234,7 @@ function taskCards(run) {
         const expected=Number.isInteger(auth.code_length)&&auth.code_length>=4&&auth.code_length<=16?auth.code_length:null;
         input.type='text';input.autocomplete='one-time-code';input.spellcheck=false;input.autocapitalize='off';input.minLength=expected||4;input.maxLength=expected||16;input.required=true;input.pattern=expected?`[A-Za-z0-9]{${expected}}`:'[A-Za-z0-9]{4,16}';
         input.setAttribute('aria-label',`${expected?expected+'-character ':''}Verification code for ${auth.service}`);
-        const entry=node('div','verification-code-entry'),slots=node('div','verification-code-slots');slots.setAttribute('aria-hidden','true');
-        entry.append(slots,input);
-        const renderSlots=()=>{
-          const count=expected||Math.max(6,Math.min(16,input.value.length)),position=input.selectionStart??input.value.length;
-          entry.style.setProperty('--code-columns',Math.min(count,8));
-          slots.replaceChildren(...Array.from({length:count},(_,i)=>{
-            const slot=node('span','verification-code-slot',input.value[i]||'');
-            slot.classList.toggle('is-current',i===Math.min(position,count-1));
-            slot.classList.toggle('is-selected',i>=position&&i<(input.selectionEnd??position));return slot;
-          }));
-        };
-        for(const event of ['input','keyup','click','select','focus'])input.addEventListener(event,renderSlots);
-        input.addEventListener('paste',e=>{
-          const value=e.clipboardData?.getData('text/plain');if(value==null)return;
-          e.preventDefault();input.setRangeText(value.replace(/\s/g,''),input.selectionStart??0,input.selectionEnd??input.value.length,'end');renderSlots();
-        });
-        renderSlots();
+        const {entry,renderSlots}=codeSlotEntry(input,expected);
         const submit=document.createElement('button');submit.type='submit';submit.className='notice-primary';submit.textContent='Submit code';
         const feedback=node('p','muted small');feedback.setAttribute('role','status');
         form.append(entry,submit);box.append(form,feedback,node('p','muted small','The code is sent directly to the computer. Your bot will verify sign-in and continue.'));
