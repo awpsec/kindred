@@ -3549,24 +3549,17 @@ function editInboxMonitor(w,data,connections,draft={},onSaved=()=>{}){
   if(w){bot.disabled=true;account.disabled=true;}
   const instructions=field('When should the bot alert you?',w?.instructions||draft.instructions||'Read new inbox messages. Alert me promptly about messages requiring my response, deadlines, or important changes. Include who it is from, what matters, and a direct link. Stay quiet about routine mail and information already reported. Do not send replies or change messages.','textarea',{required:true,maxLength:16000,rows:5});
   const frequency=node('p','routine-frequency','Frequency: Constant · Monitor activity');
-  const modeLabel=node('label','','Detection'),mode=select([['fast','Gmail check every 15 seconds · no AI until mail arrives'],['push','Gmail push · requires Google Cloud setup']],w?.mode||'fast');mode.setAttribute('aria-label','Detection');modeLabel.append(mode);
-  const help=node('p','muted small');
-  const advanced=node('fieldset','monitor-push-fields'),legend=node('legend','','Google Cloud settings');advanced.append(legend);
-  const publicUrl=field('Public Kindred URL',w?.public_url||data.public_url||'','input',{type:'url',placeholder:'https://kindred.example.com'});
-  const topic=field('Pub/Sub topic',w?.topic||'','input',{placeholder:'projects/my-project/topics/kindred-inbox'});
-  const identity=field('Push service account',w?.service_account||'','input',{type:'email',placeholder:'kindred-push@my-project.iam.gserviceaccount.com'});
-  advanced.append(node('p','muted small','Native Gmail push requires a Pub/Sub topic in the same Google Cloud project as your Gmail OAuth client. Composio-managed OAuth cannot use a topic in your own project. Use a custom Gmail OAuth configuration with read-only Gmail scope. Your callback must be publicly reachable; a tailnet-only address will not work.'),publicUrl.label,topic.label,identity.label);
-  const update=()=>{const push=mode.value==='push';advanced.hidden=!push;advanced.disabled=!push;for(const x of [publicUrl,topic,identity])x.input.required=push;help.textContent=push?'Gmail signals changes; Kindred fetches the new message IDs and wakes this bot. Fast checks remain active until the first verified push, then a five-minute backup check catches missed events.':'A lightweight Gmail history check runs every 15 seconds. AI work starts only when new mail is detected. Response time also includes the bot’s queue and processing.';};mode.onchange=update;update();
+  const help=node('p','muted small','Kindred checks Gmail for new mail every 15 seconds. That check uses no AI; the bot only runs when new mail arrives.');
   const error=node('p','run-error');error.setAttribute('role','alert');error.hidden=true;
   const save=node('button','primary',w?'Save monitor':'Create monitor');save.type='submit';save.disabled=!accounts.length||!bots.length;
-  const fields=node('div','slack-monitor-fields');fields.append(name.label,assigned,source,frequency,instructions.label,modeLabel,help,advanced,error);form.append(fields,save);d.append(form);
+  const fields=node('div','slack-monitor-fields');fields.append(name.label,assigned,source,frequency,instructions.label,help,error);form.append(fields,save);d.append(form);
   if(!accounts.length){
     const connect=node('div','monitor-connect');
     connect.append(node('p','muted small','Connect a Gmail account before creating this routine. Read-only access is enough.'),button('Connect Gmail',()=>{d.close();openSettings('connections',{showGmail:true});},'outline-button','link'));
     fields.prepend(connect);
   }
   form.onsubmit=async e=>{e.preventDefault();if(!form.reportValidity())return;save.disabled=true;error.hidden=true;
-    try{const saved=await api('/inbox-monitors','POST',{id:w?.id||'',bot_id:bot.value,account_id:account.value,name:name.input.value,instructions:instructions.input.value,mode:mode.value,topic:topic.input.value,service_account:identity.input.value,public_url:publicUrl.input.value,enabled:w?.enabled??true});d.close();await onSaved();await refresh(true);if(state.settings==='routines'&&$('settings-dialog').open)await settingsRoutines();if(saved.status==='error')notice('Routine saved, but needs attention. Check its status.');else if(saved.status==='waiting_for_push')notice('Finish Google Cloud delivery setup using the saved push endpoint.');else notice(w?.enabled===false?'Monitor updated and remains paused.':'Gmail monitor started.');}
+    try{const saved=await api('/inbox-monitors','POST',{id:w?.id||'',bot_id:bot.value,account_id:account.value,name:name.input.value,instructions:instructions.input.value,mode:'fast',topic:'',service_account:'',public_url:'',enabled:w?.enabled??true});d.close();await onSaved();await refresh(true);if(state.settings==='routines'&&$('settings-dialog').open)await settingsRoutines();if(saved.status==='error')notice('Routine saved, but needs attention. Check its status.');else notice(w?.enabled===false?'Monitor updated and remains paused.':'Gmail monitor started.');}
     catch(e){error.textContent=e.message;error.hidden=false;}finally{save.disabled=false;}
   };
 }
