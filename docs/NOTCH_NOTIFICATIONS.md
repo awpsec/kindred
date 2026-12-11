@@ -103,3 +103,82 @@ message bodies stay native for system-banner fallback. A polite status region
 announces the fixed notification phrase. DOM keyboard focus holds expiry,
 Escape dismisses, and Enter/Space opens. The native window remains non-focusable:
 VoiceOver announcements and keyboard reachability require real Mac validation.
+
+## Notch island: working bots, message card and hover panel (2026-12-09)
+
+This revision supersedes the single-line layout and the "name and fixed phrase
+only" rule above. The surface is one black silhouette grown from the camera
+housing, in three shapes:
+
+- **Wings.** While bots work and Kindred is in the background, the notch
+  widens 40 points on each side: the lead bot's avatar on the left, live bars
+  (and a count when more than one bot works) on the right. Wings appear only on
+  displays with a camera housing; elsewhere they would float over windows.
+  Settings → **Show working bots beside the notch** turns them off (default on).
+- **Card.** A message opens downward from the notch (or from the wings): avatar,
+  name, a short phrase for the kind (asked you something / needs you / needs
+  your approval / needs help / reminder) and a two-line preview. The preview is
+  the same text a system banner shows, flattened to one paragraph, stripped of
+  control and bidirectional-override characters and capped at 160 characters
+  natively before it reaches the webview; it is rendered as text. Cards last 3 s
+  (4 s for longer previews), held by hover or keyboard focus. Dismissing a card
+  while bots work folds it back into the wings.
+- **Panel.** Hovering the wings lists up to three working bots with their task
+  label and elapsed time. Clicking a row opens that bot's conversation.
+
+The connected window sends the working list through `set_notch_activity`
+(trusted main surface only): run id, bot id, chat id, name, avatar and a label
+of at most 90 characters, six bots at most. The run and chat stay native and are
+used only to open the conversation; the surface sees name, avatar, label and
+start time. The window resends every minute; native code drops a list that has
+not been refreshed for five minutes, and clears it on sign-out or profile change.
+
+The native window now keeps one fixed frame (bridge + 200 by menu bar + 150
+points) for every shape, so changing shape never resizes the webview mid-
+animation. `ignoresMouseEvents` stays on except while the pointer is over the
+drawn silhouette (`hit()` in `desktop/src/notch.rs` mirrors the shapes in
+`ui/notch.js`), so the transparent area never blocks the menu bar or windows
+beneath. Pointer position is read every 100 ms while the surface is visible;
+the DOM is told only while the pointer is inside the window. Presented alerts
+expire natively after 6 s without a renewal. Wings hide when Kindred becomes
+active and return when it moves to the background; the surface re-presents if
+native code hid the window behind its back.
+
+Verification on Linux: Rust unit tests for frame, hit testing, preview
+cleaning, activity sanitizing, kinds and modes; an Apple Silicon `cargo check`
+against stub SDK headers; `tools/frontend/test-notch-notifications.cjs` in
+Chromium and WebKit. Not verified: native Mac behavior. Before release check, on
+a notched Mac: click-through beside the wings (menu bar items and status icons
+stay clickable), hover-to-panel responsiveness, wings hiding/returning on app
+switches and fullscreen Spaces, an external display (no wings), whether the
+main window keeps the working list fresh while hidden, and VoiceOver.
+
+## Clicking a notch alert opened the wrong conversation (2026-12-09)
+
+Report: clicking an Ochrane or Perseus alert brought Kindred forward on
+whichever chat was already open (Helia) instead of the bot that sent it.
+Server routing was correct (each event resolves to the sender's chat) and the
+shared UI opens the right chat when it receives the click. The click was lost
+natively: macOS activates Kindred on mouse-down; an active Kindred retires notch
+alerts (any `state`/`release` call, or the activation watch, runs the
+foreground rule), and the surface sent `open` only after its fold animation, so
+`open` no longer found the alert. Now the surface sends `open` (and
+`open_activity`) at the click, and native code keeps alerts it retires on
+activation openable by id for 10 seconds. Regression coverage: a browser test
+retires the queue 60 ms after the click and requires the right alert to open;
+a Rust test covers the retired-alert lookup. Native Mac confirmation pending.
+
+The reporter was clicking ordinary macOS banners, not the notch, so the notch
+race above was a real but separate bug. The banner cause: while Kindred sits in
+the background macOS can end its web content process; Tauri then reloads the
+page. The click event emitted during that reload has no listener and is lost,
+and the reloaded page restores the last saved conversation. On desktop that
+snapshot was only written on send, queue edits and unload, so it kept pointing
+at Helia. Fixes: native code now remembers the last activated destination for
+60 seconds (same session only) and the page claims it with
+`take_notification_open` on connect; the live event path also claims it so it
+cannot open twice. The page now saves the open conversation whenever the bot or
+chat changes and when the window is hidden. Regression coverage:
+`tools/frontend/test-notification-reload.cjs` (switch chats then reload keeps
+the current chat; a pending click after reload opens the sender's chat).
+Native Mac confirmation pending.

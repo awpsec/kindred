@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use std::{io::Read, sync::Mutex, time::Duration};
+use std::{io::Read, sync::Mutex, time::{Duration, Instant}};
 use tauri::Manager;
 
 #[cfg(windows)]
@@ -47,7 +47,8 @@ pub(crate) fn activate_notification(app: &tauri::AppHandle, destination: &Option
             }
             #[cfg(not(target_os = "linux"))]
             let _ = window.set_focus();
-            if let Some((_, item)) = destination {
+            if let Some((generation, item)) = destination {
+                *handle.state::<Desktop>().pending_open.lock().unwrap() = Some((Instant::now(), generation, item.clone()));
                 let _ = window.emit("kindred-notification-open", item);
             }
         }
@@ -225,6 +226,10 @@ pub struct Desktop {
     /// Set by the page when the server signals a change, so the notification
     /// poller checks now instead of finishing its fallback wait.
     wake: (Mutex<bool>, std::sync::Condvar),
+    /// The last clicked notification, kept until the page takes it. macOS may
+    /// end a background page's process; Tauri then reloads it, and an "open"
+    /// event sent mid-reload would be lost.
+    pending_open: Mutex<Option<(Instant, u64, Value)>>,
     #[cfg(windows)]
     toasts: Mutex<Vec<windows::UI::Notifications::ToastNotification>>,
 }
@@ -238,6 +243,7 @@ impl Desktop {
             origin,
             session: Mutex::new(Session::default()),
             wake: (Mutex::new(false), std::sync::Condvar::new()),
+            pending_open: Mutex::new(None),
             #[cfg(windows)]
             toasts: Mutex::new(Vec::new()),
         }
@@ -434,7 +440,7 @@ pub fn watch(app: tauri::AppHandle) {
                             portraits.get(index).and_then(|p| p.as_deref()),
                             Some((
                                 generation,
-                                json!({"id":item["id"],"chat_id":item["chat_id"],"bot_id":item["bot_id"],"avatar":item["avatar"],"reduced_motion":item["reduced_motion"]}),
+                                json!({"id":item["id"],"chat_id":item["chat_id"],"bot_id":item["bot_id"],"kind":item["kind"],"avatar":item["avatar"],"reduced_motion":item["reduced_motion"]}),
                             )),
                             false,
                         )
@@ -452,6 +458,21 @@ pub fn watch(app: tauri::AppHandle) {
             *guard = false;
         }
     });
+}
+/// The page asks for a clicked notification it may have missed while reloading.
+/// Each click is handed out once, only within a minute and only to the same session.
+#[tauri::command]
+pub fn take_notification_open(
+    window: crate::surface::Surface,
+    state: tauri::State<'_, Desktop>,
+) -> Result<Value, String> {
+    trusted(&window, &state)?;
+    let taken = state.pending_open.lock().map_err(|e| e.to_string())?.take();
+    let generation = state.session.lock().map_err(|e| e.to_string())?.generation;
+    Ok(taken
+        .filter(|(at, from, _)| *from == generation && at.elapsed() < Duration::from_secs(60))
+        .map(|(_, _, item)| item)
+        .unwrap_or(Value::Null))
 }
 #[tauri::command]
 pub fn wake_notifications(

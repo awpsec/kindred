@@ -577,6 +577,10 @@ async function connect() {
   await profilesUI.connected();
   mobileSession(state.token);
   void openMobileNotification();
+  // macOS can end a background page's process; the desktop then reloads it and
+  // a notification click sent meanwhile never reached this page. Open it now,
+  // after the restored conversation, so the click wins. Older clients lack this.
+  if(window.__KINDRED_DESKTOP)void window.__TAURI__?.core?.invoke('take_notification_open').then(item=>{if(item&&(item.chat_id||item.bot_id))void openNotificationChat(item);}).catch(()=>{});
   if(window.__KINDRED_DESKTOP)await nativeInvoke("start_desktop",{token:state.token});
   else void pollBrowserNotifications();
 }
@@ -599,6 +603,9 @@ async function chooseBot(b) {
   state.bot = b;
   state.chat = null;
   restoreDraft();
+  // A reload (for example after macOS ends a background page) returns here,
+  // not to the conversation where a message was last sent.
+  persistConversation();
   state.chatKey = "";
   state.headerKey = "";
   state.panelKey = "";
@@ -1226,6 +1233,7 @@ function primaryBotBadge(className='primary-bot-badge',decorative=false){
   const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d','m12 3.5 2.6 5.3 5.9.8-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.8Z');path.setAttribute('fill','currentColor');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','2');path.setAttribute('stroke-linejoin','round');svg.append(path);badge.append(svg);return badge;
 }
 function renderSidebar() {
+  syncNotchActivity();
   if(archivingBots.size||pinDrag)return;
   const key = JSON.stringify([
     state.bots,
@@ -5198,6 +5206,7 @@ async function chooseChat(chat) {
   state.chat = chat;
   state.bot = state.bots.find((b) => b.id === chat.members[0]) || state.bot;
   restoreDraft();
+  persistConversation();
   state.chatKey = "";
   state.headerKey = "";
   state.panelKey = "";
@@ -8885,6 +8894,9 @@ function persistConversation(){
   if(!state.reloadResumeKey)return;
   try{const snapshot=JSON.stringify(conversationSnapshot());sessionStorage.setItem(state.reloadResumeKey,snapshot);const key=state.mobileDraftKey;if(key)localStorage.setItem(key,snapshot);}catch{/* Storage failure cannot block sending or navigation. */}
 }
+// Desktop pages can be ended in the background without pagehide; keep the
+// conversation and drafts current whenever the window is hidden.
+if(!window.__KINDRED_MOBILE)document.addEventListener('visibilitychange',()=>{if(document.hidden)persistConversation();});
 let mobileDraftTimer;
 if(window.__KINDRED_MOBILE){
   $('prompt').addEventListener('input',()=>{clearTimeout(mobileDraftTimer);mobileDraftTimer=setTimeout(persistConversation,300);});
@@ -10600,13 +10612,26 @@ function desktopNotificationControl() {
         notchEnabled=value.notch.enabled===true;
         notchToggle=settingSwitch('Notch notifications',notchEnabled);
         notchToggle.label.dataset.devicePreference='true';
+        // Clients before the working-bots wings report no "activity" field.
+        const wings=typeof value.notch.activity==='boolean'?settingSwitch('Show working bots beside the notch',value.notch.activity):null;
+        const showWings=()=>{if(wings)wings.label.hidden=!notchToggle.input.checked;};
         notchToggle.input.onchange=async()=>{
-          const enabled=notchToggle.input.checked;notchToggle.input.disabled=true;
+          const enabled=notchToggle.input.checked;notchToggle.input.disabled=true;showWings();
           try{await nativeInvoke('set_notch_notifications',{enabled});notchEnabled=enabled;}
-          catch(e){notchToggle.input.checked=notchEnabled;notice(e.message||String(e),true);}
+          catch(e){notchToggle.input.checked=notchEnabled;showWings();notice(e.message||String(e),true);}
           finally{notchToggle.input.disabled=false;}
         };
         root.append(notchToggle.label);
+        if(wings){
+          wings.label.dataset.devicePreference='true';
+          wings.input.onchange=async()=>{
+            const activity=wings.input.checked;wings.input.disabled=true;
+            try{await nativeInvoke('set_notch_notifications',{enabled:notchToggle.input.checked,activity});}
+            catch(e){wings.input.checked=!activity;notice(e.message||String(e),true);}
+            finally{wings.input.disabled=false;}
+          };
+          root.append(wings.label);showWings();
+        }
       }
 
       if(window.__KINDRED_DESKTOP?.platform==='macos'&&!value.notch?.supported&&!root.querySelector('.notch-update-required'))root.append(node('p','muted small notch-update-required','Notch notifications require Mac client 0.51.0 or newer. Desktop app on this device: '+(installedClientVersion()||'Unknown')+'. Update the client to enable them.'));
@@ -10707,7 +10732,7 @@ async function openNotificationChat(item){
     if(token!==state.token)return;
     if(target.request_id){
       if(target.status!=='pending'){
-        const message=target.status==='resumed'&&target.outcome==='done'?'This request was already completed.':target.status==='resumed'&&target.outcome==='skipped'?'This step was skipped.':target.status==='ready'?'Already done · '+(bot?.name||'Your bot')+' is continuing.':target.status==='cancelled'?'This request was cancelled.':target.status==='expired'?'This request expired.':'This request is no longer waiting for you.';
+        const message=target.status==='resumed'&&target.outcome==='done'?'This request was already completed.':target.status==='resumed'&&target.outcome==='skipped'?'This step was skipped.':target.status==='ready'?'Already done · '+(state.bots.find(b=>b.id===target.bot_id)?.name||'Your bot')+' is continuing.':target.status==='cancelled'?'This request was cancelled.':target.status==='expired'?'This request expired.':'This request is no longer waiting for you.';
         notice(message);return;
       }
       followChatLatest();await renderChat(true);if(token!==state.token)return;
@@ -10716,8 +10741,35 @@ async function openNotificationChat(item){
   });
 }
 if(window.__KINDRED_DESKTOP&&window.__TAURI__?.event?.listen){
-  void window.__TAURI__.event.listen('kindred-notification-open',event=>void openNotificationChat(event.payload));
+  // Taking the click clears the native copy kept for a page that was reloading.
+  void window.__TAURI__.event.listen('kindred-notification-open',event=>{window.__TAURI__.core?.invoke('take_notification_open').catch(()=>{});void openNotificationChat(event.payload);});
 }
+// macOS notch: tell the native surface which bots are working so it can show
+// them beside the camera while Kindred is in the background. Only a name,
+// avatar and short label are shown; the run and chat are kept for "open".
+// State lives on the function so early sidebar renders never meet a TDZ.
+function syncNotchActivity(){
+  if(window.__KINDRED_DESKTOP?.platform!=='macos'||!window.__TAURI__?.core)return;
+  clearTimeout(syncNotchActivity.timer);
+  syncNotchActivity.timer=setTimeout(()=>{
+    const waiting={awaiting_user:'Waiting for you',awaiting_approval:'Needs your approval',cancelling:'Stopping'},items=[],seen=new Set();
+    const runs=state.token?state.allRuns.filter(r=>active(r)&&visibleActivityRun(r)):[];
+    for(const run of runs.sort((a,b)=>(a.progress_started||a.created||0)-(b.progress_started||b.created||0))){
+      const bot=state.bots.find(b=>b.id===run.bot_id);
+      if(!bot||seen.has(bot.id)||profile(bot).archived)continue;
+      seen.add(bot.id);
+      const label=waiting[run.status]||String(run.task_title||run.prompt||'').replace(/\s+/g,' ').trim().slice(0,90)||'Working';
+      items.push({id:run.id,bot_id:bot.id,chat_id:run.chat_id||'',name:bot.name||'Bot',avatar:portrait(bot),label,started:run.progress_started||run.created||0});
+    }
+    const reducedMotion=state.general.reduced_motion===true,key=JSON.stringify([items,reducedMotion]),now=Date.now();
+    // Resend each minute: the notch drops work this window stops reporting.
+    if(key===syncNotchActivity.key&&now-(syncNotchActivity.sent||0)<60000)return;
+    syncNotchActivity.key=key;syncNotchActivity.sent=now;
+    // Older desktop clients do not have this command; the notch simply stays quiet.
+    window.__TAURI__.core.invoke('set_notch_activity',{items,reducedMotion}).catch(()=>{});
+  },250);
+}
+if(window.__KINDRED_DESKTOP?.platform==='macos')setInterval(syncNotchActivity,60000);
 // Message actions live beside the bubble; their menu survives history refreshes.
 const reactionChoices=[['👍','Thumbs up'],['❤️','Heart'],['😂','Laugh'],['🎉','Celebrate'],['👀','Eyes'],['🙏','Thanks'],['✅','Check'],['🤔','Thinking'],['😮','Surprised'],['😢','Sad'],['🔥','Fire'],['💯','Hundred'],['👎','Thumbs down'],['🙌','Raised hands'],['✨','Sparkles'],['💡','Idea']];
 const reactionPending=new Set();
