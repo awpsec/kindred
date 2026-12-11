@@ -78,7 +78,8 @@ export async function mountSlackMonitoring(root,env){
   const expanded=new Set([...(previous?.querySelectorAll('.slack-monitor-row[open]')||[])].map(row=>row.dataset.slackMonitorId));
   section.dataset.snapshot=snapshot;if(previous)previous.replaceWith(section);loading.remove();
   let active=(data.connections||[]).filter(a=>a.status!=='disconnected');
-  top.append(button('Add monitor',()=>active.length?editMonitor():connectAccount(null,true),'subtle-button','plus'));
+  const start=()=>active.length?editMonitor():connectAccount(null,true);section.startMonitor=start;
+  if(!env.addFromHeader){const add=button('',start,'icon-button','plus');add.title='Add Slack monitor';add.setAttribute('aria-label','Add Slack monitor');top.append(add);}
   section.append(node('p','muted small','New Slack messages wake your bot. No repeated AI checks.'));
   const status=a=>a?.status==='connected'?'Listening':a?.status==='connecting'?'Connecting':a?.status==='disconnected'?'Disconnected':'Needs attention';
   const watches=(data.items||[]).filter(w=>!botId||w.bot_id===botId);

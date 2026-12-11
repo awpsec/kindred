@@ -3468,14 +3468,14 @@ async function settingsRoutines(revision) {
   if(state.token!==account||settingsRevision!==revision||state.settings!=='routines'||!$('settings-dialog').open)return;
   routineFlights.observe(routines,routineRead);
   const root=$('settings-content'),restore=routineFocus(root),slack=root.querySelector('.slack-monitoring'),rows=new Map([...root.querySelectorAll('.routine-card[data-routine-id]')].map(row=>[row.dataset.routineId,row])),expanded=new Set([...root.querySelectorAll('.monitor-row[open]')].map(row=>row.dataset.monitorId)),monitors=new Map([...root.querySelectorAll('.monitor-row')].map(row=>[row.dataset.monitorId,row]));root.replaceChildren();
-  const scheduledGroup=settingsGroup('Scheduled',[button('Add routine',()=>editRoutine(),'subtle-button','plus')]),monitorGroup=settingsGroup('Monitors');
+  const scheduledGroup=settingsGroup('Scheduled',[iconButton('plus','Add routine',()=>editRoutine())]),monitorGroup=settingsGroup('Monitors',[iconButton('plus','Add monitor',()=>chooseMonitorSource(data,connections))]);
   root.append(scheduledGroup.root,monitorGroup.root);
   const accounts=(connections.apps||[]).filter(a=>a.id==='gmail').flatMap(a=>a.accounts||[]);
   const scheduled=routines.filter(r=>r.trigger!=='activity');
   for(const r of scheduled)scheduledGroup.body.append(retainRoutineCard(rows,r,true));
   if(!scheduled.length)scheduledGroup.body.append(node('p','settings-empty muted small','No scheduled routines.'));
   const gmail=node('p','monitor-empty-line');gmail.append(node('strong','','Gmail'),node('span','',data.items.length?'Inbox monitoring':'No active monitors'));monitorGroup.body.append(gmail);
-  const labels={starting:'Starting',fast:'Fast checks · every 15 seconds',push:'Gmail push · backup checks every 5 minutes',waiting_for_push:'Waiting for push · fast checks active',error:'Needs attention',paused:'Paused'};
+  const labels={starting:'Starting',fast:'Gmail check every 15 seconds · no AI until mail arrives',push:'Gmail push · backup checks every 5 minutes',waiting_for_push:'Waiting for push · 15-second checks active',error:'Needs attention',paused:'Paused'};
   for(const watch of data.items){
     const previous=monitors.get(watch.id),snapshot=JSON.stringify([watch,state.bots.find(b=>b.id===watch.bot_id),accounts,state.general.notifications,Math.floor(Date.now()/60000)]);
     if(previous?.dataset.snapshot===snapshot){monitorGroup.body.append(previous);continue;}
@@ -3504,9 +3504,19 @@ async function settingsRoutines(revision) {
     }else actions.append(button('Resume',async()=>{await api('/inbox-monitors','POST',inboxWatchInput(watch,{enabled:true}));await settingsRoutines();},'outline-button','play'),button('Remove',()=>changeDetailRoutine({id:watch.id,bot_id:watch.bot_id,name:watch.name,enabled:watch.enabled,trigger:'activity',monitor:watch},'delete'),'outline-button','trash'));
     body.append(actions);monitorGroup.body.append(row);
   }
-  void mountSlackMonitoring(monitorGroup.body,{api,node,button,field,modal,state,routineAssignee,previous:slack,onChanged:()=>settingsRoutines()});
+  void mountSlackMonitoring(monitorGroup.body,{api,node,button,field,modal,state,routineAssignee,previous:slack,addFromHeader:true,onChanged:()=>settingsRoutines()});
   restore();
   monitorRefreshTimer=setTimeout(()=>{if(state.settings==='routines'&&$('settings-dialog').open)settingsRoutines().catch(()=>{});},15000);
+}
+// One entry point for every monitor: pick the service first, then its own options.
+function chooseMonitorSource(data,connections){
+  const d=modal('New monitor','monitor-source-dialog'),list=node('div','monitor-source-list');
+  const choice=(name,detail,brand,action)=>{const b=button('',()=>{d.close();return action();},'monitor-source-choice');const copy=node('span','monitor-source-copy');copy.append(node('strong','',name),node('span','muted small',detail));b.append(connectorLogo(connectorBrand(brand)),copy,icon('chevron',14));return b;};
+  const gmailConnected=(data.connections||[]).some(a=>a.status==='connected');
+  list.append(
+    choice('Gmail','New email wakes the bot you choose.','Gmail',()=>gmailConnected?editInboxMonitor(null,data,connections):openGmailConnection({node,button,field,modal,api,publicUrl:data.public_url,onConnected:async()=>{const next=await api('/inbox-monitors');if(next.connections?.some(a=>a.status==='connected'))editInboxMonitor(null,next,connections);await settingsRoutines();}})),
+    choice('Slack','Messages, mentions or channels wake the bot you choose.','Slack',()=>{const slack=$('settings-content')?.querySelector('.slack-monitoring');if(slack?.startMonitor)return slack.startMonitor();notice('Slack monitoring is still loading. Try again in a moment.',true);}));
+  d.append(list);list.querySelector('button')?.focus();
 }
 function inboxWatchInput(w,overrides={}){
   const value={};for(const k of ['id','bot_id','account_id','name','instructions','mode','topic','service_account','public_url','enabled'])if(w[k]!==undefined)value[k]=w[k];return {...value,...overrides};
@@ -3539,7 +3549,7 @@ function editInboxMonitor(w,data,connections,draft={},onSaved=()=>{}){
   if(w){bot.disabled=true;account.disabled=true;}
   const instructions=field('When should the bot alert you?',w?.instructions||draft.instructions||'Read new inbox messages. Alert me promptly about messages requiring my response, deadlines, or important changes. Include who it is from, what matters, and a direct link. Stay quiet about routine mail and information already reported. Do not send replies or change messages.','textarea',{required:true,maxLength:16000,rows:5});
   const frequency=node('p','routine-frequency','Frequency: Constant · Monitor activity');
-  const modeLabel=node('label','','Detection'),mode=select([['fast','Fast checks · every 15 seconds'],['push','Gmail push · requires Google Cloud setup']],w?.mode||'fast');mode.setAttribute('aria-label','Detection');modeLabel.append(mode);
+  const modeLabel=node('label','','Detection'),mode=select([['fast','Gmail check every 15 seconds · no AI until mail arrives'],['push','Gmail push · requires Google Cloud setup']],w?.mode||'fast');mode.setAttribute('aria-label','Detection');modeLabel.append(mode);
   const help=node('p','muted small');
   const advanced=node('fieldset','monitor-push-fields'),legend=node('legend','','Google Cloud settings');advanced.append(legend);
   const publicUrl=field('Public Kindred URL',w?.public_url||data.public_url||'','input',{type:'url',placeholder:'https://kindred.example.com'});

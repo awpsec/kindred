@@ -34,7 +34,7 @@ export async function mountGmailMonitoring(root,env){
   const top=node('div','section-toolbar monitor-toolbar');top.append(node('h3','','Monitoring'));
   const connected=(data.connections||[]).filter(a=>a.status==='connected');
   const connect=()=>openGmailConnection({node,button,field,modal,api:request,publicUrl:data.public_url,onConnected:onChanged});
-  top.append(button('Add monitor',()=>connected.length?editMonitor(null,data,{bot_id:botId}):connect(),'subtle-button','plus'));section.append(top,node('p','muted small','New Gmail messages wake your bot. No repeated AI checks. Works with every bot provider.'));
+  const add=button('',()=>connected.length?editMonitor(null,data,{bot_id:botId}):connect(),'icon-button','plus');add.title='Add Gmail monitor';add.setAttribute('aria-label','Add Gmail monitor');top.append(add);section.append(top,node('p','muted small','New Gmail messages wake your bot. No repeated AI checks. Works with every bot provider.'));
   for(const w of data.items.filter(w=>!botId||w.bot_id===botId)){
     const row=node('details','slack-monitor-row'),summary=node('summary','monitor-heading'),body=node('div','slack-monitor-body');row.dataset.monitorId=w.id;row.open=expanded.has(w.id);
     summary.append(routineAssignee(w.bot_id),node('span','monitor-mailbox',w.mailbox||w.name),node('span','monitor-status',!w.enabled?'Paused':w.error?'Needs attention':w.checked_at?'Monitoring':'Starting'),node('span','slack-rule-overview','New messages → Inbox'));row.append(summary);

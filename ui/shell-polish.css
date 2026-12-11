@@ -392,3 +392,12 @@ html[data-motion=off] :is(.composer-menu,.message-action-menu,.command-options,.
 /* Account alerts are a legible blue badge, not a grey dot. */
 .profile-notification {background:#1f72e0;color:#fff;}
 .profile-switch-button.has-profile-activity::after {background:#1f72e0;}
+/* New monitor: choose the service first. */
+.monitor-source-list {display:flex;flex-direction:column;gap:6px;min-width:min(360px,80vw);}
+.monitor-source-choice {display:flex;align-items:center;gap:12px;width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);text-align:left;}
+.monitor-source-choice:hover,.monitor-source-choice:focus-visible {background:var(--selected);}
+.monitor-source-choice > :first-child {width:28px;height:28px;flex:none;}
+.monitor-source-copy {display:flex;flex-direction:column;gap:3px;flex:1;min-width:0;font-size:calc(13px * var(--text-scale, 1));}
+.monitor-source-choice > .icon:last-child {color:var(--muted);}
+.settings-group-actions .icon-button,.monitor-toolbar > .icon-button {width:28px;height:28px;padding:5px;}
+.settings-group-actions .icon-button:hover,.monitor-toolbar > .icon-button:hover {background:var(--hover);}
