@@ -3691,7 +3691,7 @@ function editInboxMonitor(w,data,connections,draft={},onSaved=()=>{}){
   if(w){bot.disabled=true;account.disabled=true;}
   const instructions=field('When should the bot alert you?',w?.instructions||draft.instructions||'Read new inbox messages. Alert me promptly about messages requiring my response, deadlines, or important changes. Include who it is from, what matters, and a direct link. Stay quiet about routine mail and information already reported. Do not send replies or change messages.','textarea',{required:true,maxLength:16000,rows:5});
   const frequency=node('p','routine-frequency','Frequency: Constant · Monitor activity');
-  const help=node('p','muted small','Kindred checks Gmail for new mail every 15 seconds. That check uses no AI; the bot only runs when new mail arrives.');
+  const help=node('p','muted small','The bot only runs when new mail arrives.');
   const error=node('p','run-error');error.setAttribute('role','alert');error.hidden=true;
   const save=node('button','primary',w?'Save monitor':'Create monitor');save.type='submit';save.disabled=!accounts.length||!bots.length;
   const fields=node('div','slack-monitor-fields');fields.append(name.label,assigned,source,frequency,instructions.label,help,error);form.append(fields,save);d.append(form);

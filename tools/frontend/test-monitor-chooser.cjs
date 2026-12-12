@@ -30,10 +30,15 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
   await plus.click();const chooser=p.locator('.monitor-source-dialog');await chooser.waitFor();await p.screenshot({path:path.join(artifacts,engine+'-chooser.png')});
   await chooser.getByRole('button',{name:/^Gmail/}).click();const d=p.locator('.inbox-monitor-dialog');await d.waitFor();
   assert.equal(await d.getByLabel('Detection').count(),0);assert.equal(await d.getByText('Public Kindred URL').count(),0);assert.equal(await d.getByText('Pub/Sub topic').count(),0);
-  await d.getByText('every 15 seconds',{exact:false}).waitFor();await p.screenshot({path:path.join(artifacts,engine+'-gmail-editor.png')});
+  const hint=d.getByText('The bot only runs when new mail arrives.',{exact:true});
+  await hint.waitFor();await p.screenshot({path:path.join(artifacts,engine+'-gmail-editor.png')});
   await d.getByRole('button',{name:'Create monitor',exact:true}).click();await d.waitFor({state:'detached'});
   assert.equal(saved.length,1);assert.equal(saved[0].mode,'fast');assert.equal(saved[0].account_id,'gmail_1');assert.equal(saved[0].public_url,'');
   await p.locator('.monitor-heading').getByText('Monitoring',{exact:true}).waitFor();
+  // Keep the polling explanation in the saved monitor's expanded details.
+  const monitor=p.locator('.monitor-row');await monitor.locator('summary.monitor-heading').click();
+  await monitor.getByText('Gmail check every 15 seconds · no AI until mail arrives',{exact:true}).waitFor();
+  await monitor.getByRole('button',{name:'Edit',exact:true}).click();await hint.waitFor();
   assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,engine,onePlus:true,chooseServiceFirst:true,fastOnly:true}));
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
