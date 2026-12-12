@@ -1,4 +1,19 @@
-// Gmail background monitoring is independent of the bot's conversational provider.
+// Codex grants are scoped to specific bots. Never infer access from the provider alone.
+export function gmailAccountForBot(account,botId){
+  if(account.source!=='codex')return true;
+  return !!botId&&Array.isArray(account.bot_ids)&&account.bot_ids.includes(botId);
+}
+function gmailSource(account){
+  return account.source==='codex'?'Codex':account.source==='google'?'Google':account.source==='kindred'?'Composio':'';
+}
+export function gmailAccountLabel(account){
+  return [...new Set([account.name,account.email,gmailSource(account)].filter(Boolean))].join(' · ')||'Gmail account';
+}
+export const gmailAccessHint='Codex accounts require permission to read Gmail automatically. Check the bot’s Connectors settings.';
+export function hasGmailAccounts(data){
+  // Even a restricted Codex account should lead to setup guidance, not a fresh Google sign-in.
+  return (data.connections||[]).some(a=>a.status==='connected'||a.source==='codex');
+}
 // A natural wrapping point on narrow screens without changing the copied address.
 export function monitorMailbox(node,address){
   const inbox=node('span','monitor-mailbox');
@@ -36,14 +51,15 @@ export async function mountGmailMonitoring(root,env){
   const current=()=>state.token===token&&root.isConnected&&(!env.isCurrent||env.isCurrent());
   const request=(...args)=>{if(!current())throw new Error('Workspace changed. Open Connections again.');return api(...args);};
   let data;try{data=await request('/inbox-monitors');}catch(error){if(current()){root.append(node('p','run-error small','Could not load Gmail monitoring.'),button('Retry',onChanged,'subtle-button'));}return;}
-  if(!current()||(env.isLatest&&!env.isLatest()))return;env.onStatus?.(data);
+  if(!current()||(env.isLatest&&!env.isLatest()))return;
+  const accounts=(data.connections||[]).filter(a=>!botId||gmailAccountForBot(a,botId));
+  env.onStatus?.(data,accounts);
   const section=node('section','slack-monitoring gmail-monitoring');section.setAttribute('aria-label','Gmail monitoring');
-  const old=root.querySelector('.gmail-monitoring'),snapshot=JSON.stringify([data,botId]);if(old?.dataset.snapshot===snapshot)return;
+  const old=root.querySelector('.gmail-monitoring'),snapshot=JSON.stringify([data,botId,!!env.refreshCodex]);if(old?.dataset.snapshot===snapshot)return;
   const expanded=new Set([...(old?.querySelectorAll('[data-monitor-id][open]')||[])].map(r=>r.dataset.monitorId));section.dataset.snapshot=snapshot;
   const top=node('div','section-toolbar monitor-toolbar');top.append(node('h3','','Monitoring'));
-  const connected=(data.connections||[]).filter(a=>a.status==='connected');
   const connect=()=>openGmailConnection({node,button,field,modal,api:request,publicUrl:data.public_url,onConnected:onChanged});
-  const add=button('',()=>connected.length?editMonitor(null,data,{bot_id:botId}):connect(),'icon-button','plus');add.title='Add Gmail monitor';add.setAttribute('aria-label','Add Gmail monitor');top.append(add);section.append(top,node('p','muted small','New Gmail messages wake your bot. No repeated AI checks. Works with every bot provider.'));
+  const add=button('',()=>hasGmailAccounts(data)?editMonitor(null,data,{bot_id:botId}):connect(),'icon-button','plus');add.title='Add Gmail monitor';add.setAttribute('aria-label','Add Gmail monitor');top.append(add);section.append(top,node('p','muted small','The bot only runs when new mail arrives.'));
   for(const w of data.items.filter(w=>!botId||w.bot_id===botId)){
     const row=node('details','slack-monitor-row'),summary=node('summary','monitor-heading'),body=node('div','slack-monitor-body');row.dataset.monitorId=w.id;row.open=expanded.has(w.id);
     summary.append(routineAssignee(w.bot_id),monitorMailbox(node,w.mailbox||w.name||'Gmail'),node('span','monitor-status',!w.enabled?'Paused':w.error?'Needs attention':w.checked_at?'Monitoring':'Starting'),node('span','slack-rule-overview','New messages → Inbox'));row.append(summary);
@@ -58,10 +74,16 @@ export async function mountGmailMonitoring(root,env){
     body.append(actions,error);row.append(body);section.append(row);
   }
   if(!data.items.some(w=>!botId||w.bot_id===botId))section.append(node('p','monitor-empty-line','No Gmail monitors for this bot yet.'));
-  const connections=node('details','slack-connections');connections.open=!!old?.querySelector('.slack-connections')?.open;connections.append(node('summary','','Gmail connections'));
-  for(const a of data.connections||[]){const row=node('div','slack-connection-row');row.append(node('strong','',a.name),node('span','muted small',[a.email,a.status==='connected'?'Connected':'Disconnected',a.source==='google'?'Google read-only':'Kindred connection'].filter(Boolean).join(' · ')));
+  const connections=node('details','slack-connections');connections.open=old?.querySelector('.slack-connections')?.open??!accounts.some(a=>a.status==='connected');connections.append(node('summary','','Gmail connections'));
+  for(const a of accounts){
+    const row=node('div','slack-connection-row'),status=a.status==='connected'?'Connected':a.source==='codex'?'Unavailable':'Disconnected';
+    const source=a.source==='google'?'Google read-only':gmailSource(a);
+    row.append(node('strong','',a.name),node('span','muted small',[a.email,status,source].filter(Boolean).join(' · ')));
     if(a.source==='google'&&a.status==='connected')row.append(button('Disconnect',async()=>{try{await request('/gmail-connections/'+encodeURIComponent(a.id),'DELETE');await onChanged();}catch(e){row.append(node('p','run-error small',e.message));}},'subtle-button'));
     connections.append(row);}
-  connections.append(button('Connect Gmail',connect,'subtle-button','plus'));section.append(connections);
+  if((data.connections||[]).some(a=>a.source==='codex'&&(!accounts.includes(a)||a.status!=='connected')))connections.append(node('p','muted small',gmailAccessHint));
+  connections.append(button('Connect Gmail',connect,'subtle-button','plus'));
+  if(env.refreshCodex)connections.append(button('Refresh Codex accounts',env.refreshCodex,'subtle-button','refresh'));
+  section.append(connections);
   if(old)old.replaceWith(section);else root.append(section);
 }

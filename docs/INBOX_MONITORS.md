@@ -14,19 +14,28 @@ Choose **Connect Gmail**. The collapsed setup guide explains how to enable Gmail
 
 The requested scope is `https://www.googleapis.com/auth/gmail.readonly`. Authorization uses PKCE and a single-use, ten-minute state bound to the workspace. Credentials stay in the private server credential store, not chat or database metadata. Access tokens are reused until expiry. Reconnecting the same mailbox retains its monitor identity and paused state. Pause the account's monitors before disconnecting.
 
-This background authorization is separate from Gmail connected inside Claude or ChatGPT. Kindred does not extract those providers' private credentials. The chat connectors keep working as before. Existing Kindred/Composio Gmail accounts can also be used without reconnecting. Every bot can read the specific new messages assigned to its monitor through `inbox_message_read`, regardless of its chat provider. The tool cannot read arbitrary message IDs or send/modify mail.
+Direct Google authorization and existing Kindred/Composio Gmail connections work with any bot provider. Use one connection per inbox to avoid duplicate alerts. Each monitor lets its bot read the specific messages assigned to the current check through `inbox_message_read`. Monitoring grants no send or edit permission.
+
+### Use Gmail through Codex
+
+Choose the Codex bot in **Settings → Connections → Gmail**. If a mailbox is missing, expand **Gmail connections** and select **Refresh Codex accounts**. Choose **Add Gmail monitor**, then select the address marked **Codex**.
+
+The bot needs automatic read access to that Gmail app. Check the bot’s connector settings if it requires approval on every call. Setting up a monitor leaves those permissions unchanged. You can also use a separate read-only Google connection.
+
+Kindred verifies the address during setup and checks the connection and permissions on every poll. If a mailbox is relinked, check the monitor’s health. Kindred never switches the monitor to another mailbox.
 
 ### Preserve scheduled reviews
 
 Explicitly scheduled Claude connector reviews remain supported, with their original account binding, timing, permissions and alert criteria. They use model allowance even when no mail changed. The legacy `source=claude` and `source=kindred` setup choices remain compatible with unfinished setups. New setup defaults to event monitoring rather than repeated model polling. Existing scheduled jobs are not silently converted or disabled; preserve business-hour and review semantics when replacing one.
 
-**Fast checks**, the default, query Gmail history every 15 seconds. These are API
-reads, not AI runs. After detection the bot's queue, provider and processing add
-latency; the interval is not an end-to-end notification guarantee. This mode works with direct Google authorization and Composio-managed Gmail OAuth. It needs no public Pub/Sub callback.
+### How fast checks work
 
-Kindred begins at the current mailbox history cursor. It does not assign the old
-inbox as a backlog. New messages receive durable, account-bound receipts. Repeated
-history results and push deliveries cannot create another task for the same
+Every 15 seconds, Kindred asks Google or Composio for changes since the previous Gmail history cursor. With Codex, Kindred calls the Gmail connector directly to search for recent inbox message IDs. These requests use connector or API capacity. An unchanged inbox uses no model tokens. Detection time also depends on Gmail indexing, the bot’s queue and provider availability.
+
+Checks start when monitoring begins or resumes. Codex searches overlap by up to a minute to allow for indexing delays. Mail that leaves the inbox before a search or appears in search after that window can be missed. Direct Google and Composio also support native push.
+
+New messages receive durable, account-bound receipts. Repeated
+search results, history entries and push deliveries cannot create another task for the same
 message. Up to 25 messages are grouped into a task; further mail waits while the
 bot is busy. The model fetches the exact message IDs using that connected account,
 then follows the monitor's instructions. It can `finish_quietly` if no alert is

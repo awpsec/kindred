@@ -1,3 +1,4 @@
+import {gmailAccountForBot,gmailAccountLabel,gmailAccessHint} from './gmail-monitoring.js';
 const historyScopes=['channels:history','groups:history','im:history','mpim:history'];
 const listenOnly=account=>account?.status==='connected'&&!account.scopes?.includes('chat:write');
 const replyNotice='Automatic replies are on hold. To enable them, grant chat:write in Slack, reinstall the app and update this connection.';
@@ -37,12 +38,14 @@ export function slackSetupCard(request,env){
     clearTimeout(timer);const ticket=++generation;
     try{
       const data=await call(gmail?'/inbox-monitors':'/slack-monitoring');if(!current()||ticket!==generation||busy||card.dataset.completed==='true')return;
-      accounts=data.connections||[];const choices=accounts.filter(a=>!request.account_id||a.id===request.account_id),ready=choices.filter(a=>a.status==='connected');
+      accounts=(data.connections||[]).filter(a=>!gmail||gmailAccountForBot(a,request.bot_id));
+      const choices=accounts.filter(a=>!request.account_id||a.id===request.account_id),ready=choices.filter(a=>a.status==='connected');
       status.textContent=ready.length?'Choose account':choices.some(a=>a.status==='connecting')?'Connecting':'Connection needed';
       description.textContent=request.account_name?`Connect ${request.account_name}, then select its account to continue setup.`:'Connect '+service+', then select an account. Your bot will finish the monitoring rules.';
+      if(gmail&&!ready.length&&data.connections?.some(a=>a.source==='codex'&&(!request.account_id||a.id===request.account_id)))description.textContent=gmailAccessHint;
       footer.replaceChildren();
       for(const account of ready){
-        const label=gmail?`Use ${account.name}${account.email?' · '+account.email:''}`:`Use ${account.name} · ${account.user_name} · ${account.team_name}${listenOnly(account)?' · Listen only':''}`;
+        const label=gmail?'Use '+gmailAccountLabel(account):`Use ${account.name} · ${account.user_name} · ${account.team_name}${listenOnly(account)?' · Listen only':''}`;
         footer.append(button(label,()=>act(async()=>{await call((gmail?'/gmail-setup/':'/slack-setup/')+encodeURIComponent(request.question_id)+'/complete','POST',{account_id:account.id});if(current())completed();}),'connection-account-chip connected','check'));
       }
       if(!gmail&&ready.some(listenOnly))description.textContent='Listen-only accounts can monitor messages. For automatic replies, grant chat:write in Slack and reconnect.';

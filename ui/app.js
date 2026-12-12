@@ -4,7 +4,7 @@ import {createNametagStatus} from './nametag-status.js';
 import {nativeFileDelivery,responseFileBlob,fileDownload} from './file-downloads.js';
 import {installComposerResizeMotion} from './composer-resize-motion.js';
 import {mountSlackMonitoring,slackSetupCard} from './slack-monitoring.js';
-import {mountGmailMonitoring,openGmailConnection,monitorMailbox} from './gmail-monitoring.js';
+import {mountGmailMonitoring,openGmailConnection,monitorMailbox,gmailAccountForBot,gmailAccountLabel,gmailAccessHint,hasGmailAccounts} from './gmail-monitoring.js';
 import {createNavigationSearch} from './navigation-search.js';
 import {createBotCenter,libraryItems} from './bot-center.js';
 import {createComputerPopout} from './computer-popout.js';
@@ -3549,17 +3549,32 @@ let monitorRefreshTimer;
 function settingsGmailConnection(root,{botId='',showGmail=false}={}) {
   const row=accountCard({name:'Gmail'}),token=state.token;row.card.classList.add('gmail-account');row.card.open=showGmail;
   row.card.querySelector('.account-check').replaceWith(connectorLogo(connectorBrand('Gmail')));root.append(row.card);
-  const bots=state.bots.filter(b=>!profile(b).archived),filter=select([['','All bots'],...bots.map(b=>[b.id,b.name])],botId),label=node('label','','Show monitors for');filter.setAttribute('aria-label','Show Gmail monitors for');label.append(filter);row.body.append(label);
+  const bots=state.bots.filter(b=>!profile(b).archived),filter=select([['','All bots'],...bots.map(b=>[b.id,b.name])],botId),label=node('label','','Show monitors for');
+  if(botId&&!filter.value)filter.append(new Option('Unavailable bot',botId,true,true));
+  filter.setAttribute('aria-label','Show Gmail monitors for');label.append(filter);row.body.append(label);
   let revision=0,timer;
   const current=()=>state.token===token&&row.card.isConnected&&state.settings==='connections'&&$('settings-dialog').open;
+  const codexSlots=scope=>new Set(state.bots.filter(b=>b.provider==='codex'&&!b.profile?.archived&&!b.profile?.deleted&&(!scope||b.id===scope)).map(b=>b.profile?.provider_account_id||''));
+  async function refreshCodex(scope){
+    if(!current()||filter.value!==scope)return;
+    // Multiple bots can share one sign-in, including the default (empty) slot.
+    const results=await Promise.allSettled(Array.from(codexSlots(scope),slot=>accountApi('codex','connectors',slot)));
+    if(!current()||filter.value!==scope)return;
+    await refresh();
+    if(!current()||filter.value!==scope)return;
+    const errors=results.filter(r=>r.status==='rejected'||r.value?.warning).map(r=>connectorRefreshMessage(r.status==='rejected'?r.reason:r.value.warning,'Codex'));
+    if(errors.length)notice([...new Set(errors)].join(' '),true);
+    else notice('Codex accounts refreshed.');
+  }
   const refresh=async()=>{
     clearTimeout(timer);
     const ticket=++revision,scope=filter.value;
     if(!current())return;
     await mountGmailMonitoring(row.body,{api,node,button,field,modal,state,routineAssignee,botId:scope,
+      refreshCodex:codexSlots(scope).size?()=>refreshCodex(scope):null,
       isCurrent:()=>current()&&filter.value===scope,isLatest:()=>current()&&revision===ticket,onChanged:refresh,
-      onStatus:data=>{
-        const accounts=(data.connections||[]).filter(a=>a.status==='connected').length;
+      onStatus:(data,visible)=>{
+        const accounts=visible.filter(a=>a.status==='connected').length;
         const monitors=data.items.filter(w=>!scope||w.bot_id===scope).length;
         row.status(accounts>0,`${accounts} account${accounts===1?'':'s'} · ${monitors} monitor${monitors===1?'':'s'}`);
       },editMonitor:(w,data,draft={})=>editInboxMonitor(w,data,{},draft,refresh)});
@@ -3612,7 +3627,7 @@ async function settingsRoutines(revision) {
   const root=$('settings-content'),restore=routineFocus(root),slack=root.querySelector('.slack-monitoring'),rows=new Map([...root.querySelectorAll('.routine-card[data-routine-id]')].map(row=>[row.dataset.routineId,row])),expanded=new Set([...root.querySelectorAll('.monitor-row[open]')].map(row=>row.dataset.monitorId)),monitors=new Map([...root.querySelectorAll('.monitor-row')].map(row=>[row.dataset.monitorId,row]));root.replaceChildren();
   const scheduledGroup=settingsGroup('Scheduled',[iconButton('plus','Add routine',()=>editRoutine())]),monitorGroup=settingsGroup('Monitors',[iconButton('plus','Add monitor',()=>chooseMonitorSource(data,connections))]);
   root.append(scheduledGroup.root,monitorGroup.root);
-  const accounts=(connections.apps||[]).filter(a=>a.id==='gmail').flatMap(a=>a.accounts||[]);
+  const accounts=data.connections??(connections.apps||[]).filter(a=>a.id==='gmail').flatMap(a=>a.accounts||[]);
   const scheduled=routines.filter(r=>r.trigger!=='activity');
   for(const r of scheduled)scheduledGroup.body.append(retainRoutineCard(rows,r,true));
   if(!scheduled.length)scheduledGroup.body.append(node('p','settings-empty muted small','No scheduled routines.'));
@@ -3625,7 +3640,7 @@ async function settingsRoutines(revision) {
     const heading=node('summary','monitor-heading'),body=node('div','monitor-body');
     const bot=state.bots.find(b=>b.id===watch.bot_id),account=accounts.find(a=>a.id===watch.account_id);
     const overdue=watch.enabled&&watch.checked_at&&Date.now()/1000>watch.next_check+60;
-    const mailbox=watch.mailbox||account?.name||'Gmail';
+    const mailbox=watch.mailbox||account?.email||account?.name||'Gmail';
     const inbox=monitorMailbox(node,mailbox);
     heading.append(routineAssignee(watch.bot_id),inbox,node('span','monitor-status'+(watch.error||watch.status==='error'||overdue?' run-error':''),!watch.enabled?'Paused':watch.error||watch.status==='error'||overdue?'Needs attention':watch.status==='starting'?'Starting':'Monitoring'));row.append(heading,body);
     body.append(node('p','muted small'+(watch.status==='error'||overdue?' run-error':''),overdue?'Check overdue':labels[watch.status]||watch.status));
@@ -3654,9 +3669,8 @@ async function settingsRoutines(revision) {
 function chooseMonitorSource(data,connections){
   const d=modal('New monitor','monitor-source-dialog'),list=node('div','monitor-source-list');
   const choice=(name,detail,brand,action)=>{const b=button('',()=>{d.close();return action();},'monitor-source-choice');const copy=node('span','monitor-source-copy');copy.append(node('strong','',name),node('span','muted small',detail));b.append(connectorLogo(connectorBrand(brand)),copy,icon('chevron',14));return b;};
-  const gmailConnected=(data.connections||[]).some(a=>a.status==='connected');
   list.append(
-    choice('Gmail','New email wakes the bot you choose.','Gmail',()=>gmailConnected?editInboxMonitor(null,data,connections):openGmailConnection({node,button,field,modal,api,publicUrl:data.public_url,onConnected:async()=>{const next=await api('/inbox-monitors');if(next.connections?.some(a=>a.status==='connected'))editInboxMonitor(null,next,connections);await settingsRoutines();}})),
+    choice('Gmail','New email wakes the bot you choose.','Gmail',()=>hasGmailAccounts(data)?editInboxMonitor(null,data,connections):openGmailConnection({node,button,field,modal,api,publicUrl:data.public_url,onConnected:async()=>{const next=await api('/inbox-monitors');if(next.connections?.some(a=>a.status==='connected'))editInboxMonitor(null,next,connections);await settingsRoutines();}})),
     choice('Slack','Messages, mentions or channels wake the bot you choose.','Slack',()=>{const slack=$('settings-content')?.querySelector('.slack-monitoring');if(slack?.startMonitor)return slack.startMonitor();notice('Slack monitoring is still loading. Try again in a moment.',true);}));
   d.append(list);list.querySelector('button')?.focus();
 }
@@ -3686,23 +3700,45 @@ function editInboxMonitor(w,data,connections,draft={},onSaved=()=>{}){
   const accounts=data.connections?data.connections.filter(a=>a.status==='connected'):(connections.apps||[]).filter(a=>a.id==='gmail').flatMap(a=>a.accounts||[]).filter(a=>a.status==='ACTIVE');
   const bots=state.bots.filter(b=>!profile(b).archived);
   const name=field('Monitor name',w?.name||draft.name||'Monitor Gmail inbox','input',{required:true,maxLength:320});
-  const assigned=node('label','', 'Assigned bot'),bot=select(bots.map(b=>[b.id,b.name]),w?.bot_id||draft.bot_id||state.bot?.id||bots[0]?.id);bot.required=true;bot.setAttribute('aria-label','Assigned bot');assigned.append(bot);
-  const source=node('label','','Gmail account'),account=select(accounts.map(a=>[a.id,a.name||a.id]),w?.account_id||accounts[0]?.id);account.required=true;account.setAttribute('aria-label','Gmail account');source.append(account);
-  if(w){bot.disabled=true;account.disabled=true;}
+  const initialBot=w?w.bot_id:draft.bot_id||state.bot?.id||(bots.length===1?bots[0].id:'');
+  const assigned=node('label','','Assigned bot'),bot=select(bots.map(b=>[b.id,b.name]),initialBot);
+  if(!bot.value)bot.prepend(new Option(w?'Unavailable bot':bots.length?'Choose a bot':'No available bots','',true,true));
+  bot.required=true;bot.disabled=!!w||!bots.length;bot.setAttribute('aria-label','Assigned bot');assigned.append(bot);
+  const source=node('label','','Gmail account'),account=node('select');account.required=true;account.setAttribute('aria-label','Gmail account');source.append(account);
   const instructions=field('When should the bot alert you?',w?.instructions||draft.instructions||'Read new inbox messages. Alert me promptly about messages requiring my response, deadlines, or important changes. Include who it is from, what matters, and a direct link. Stay quiet about routine mail and information already reported. Do not send replies or change messages.','textarea',{required:true,maxLength:16000,rows:5});
   const frequency=node('p','routine-frequency','Frequency: Constant · Monitor activity');
   const help=node('p','muted small','The bot only runs when new mail arrives.');
   const error=node('p','run-error');error.setAttribute('role','alert');error.hidden=true;
-  const save=node('button','primary',w?'Save monitor':'Create monitor');save.type='submit';save.disabled=!accounts.length||!bots.length;
-  const fields=node('div','slack-monitor-fields');fields.append(name.label,assigned,source,frequency,instructions.label,help,error);form.append(fields,save);d.append(form);
-  if(!accounts.length){
-    const connect=node('div','monitor-connect');
-    connect.append(node('p','muted small','Connect a Gmail account before creating this routine. Read-only access is enough.'),button('Connect Gmail',()=>{d.close();openSettings('connections',{showGmail:true});},'outline-button','link'));
-    fields.prepend(connect);
+  const save=node('button','primary',w?'Save monitor':'Create monitor');save.type='submit';
+  const access=node('div','monitor-connect'),fields=node('div','slack-monitor-fields');fields.append(name.label,assigned,source,access,frequency,instructions.label,help,error);form.append(fields,save);d.append(form);
+  let saving=false;
+  function updateSave(){save.disabled=saving||!bot.value||!account.value;}
+  function updateAccounts(initial=false){
+    const choices=bot.value?accounts.filter(a=>gmailAccountForBot(a,bot.value)&&(!w||a.id===w.account_id)):[];
+    // A bot change may remove the selected mailbox. Never substitute another one.
+    const previous=w?w.account_id:account.value;
+    const selected=initial&&!w&&accounts.length===1?choices[0]:choices.find(a=>a.id===previous);
+    account.replaceChildren(...choices.map(a=>new Option(gmailAccountLabel(a),a.id)));
+    if(selected)account.value=selected.id;
+    else{
+      const prompt=w?w.mailbox||'Unavailable Gmail account':!bot.value?'Choose a bot first':choices.length?'Choose a Gmail account':'No available Gmail accounts';
+      const placeholder=new Option(prompt,'',true,true);placeholder.disabled=true;account.prepend(placeholder);
+    }
+    account.disabled=!!w||!choices.length;
+    access.replaceChildren();
+    if(!bot.value)access.append(node('p','muted small',w?'The assigned bot is unavailable.':bots.length?'Choose a bot to see available Gmail accounts.':'Create a bot before setting up monitoring.'));
+    else if(w&&!selected)access.append(node('p','muted small','This bot can no longer access the saved mailbox. Restore its connection and read permissions to edit this monitor.'));
+    else if(!w){
+      if((data.connections||[]).some(a=>a.source==='codex'&&!choices.includes(a)))access.append(node('p','muted small',gmailAccessHint));
+      if(!choices.length)access.append(button('Manage Gmail connections',()=>{d.close();openSettings('connections',{showGmail:true,botId:bot.value});},'outline-button','link'));
+    }
+    access.hidden=!access.childElementCount;
+    updateSave();
   }
-  form.onsubmit=async e=>{e.preventDefault();if(!form.reportValidity())return;save.disabled=true;error.hidden=true;
+  bot.onchange=()=>updateAccounts();account.onchange=updateSave;updateAccounts(true);
+  form.onsubmit=async e=>{e.preventDefault();if(save.disabled||!form.reportValidity())return;saving=true;updateSave();error.hidden=true;
     try{const saved=await api('/inbox-monitors','POST',{id:w?.id||'',bot_id:bot.value,account_id:account.value,name:name.input.value,instructions:instructions.input.value,mode:'fast',topic:'',service_account:'',public_url:'',enabled:w?.enabled??true});d.close();await onSaved();await refresh(true);if(state.settings==='routines'&&$('settings-dialog').open)await settingsRoutines();if(saved.status==='error')notice('Routine saved, but needs attention. Check its status.');else notice(w?.enabled===false?'Monitor updated and remains paused.':'Gmail monitor started.');}
-    catch(e){error.textContent=e.message;error.hidden=false;}finally{save.disabled=false;}
+    catch(e){error.textContent=e.message;error.hidden=false;}finally{saving=false;updateSave();}
   };
 }
 
