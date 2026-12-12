@@ -46,47 +46,49 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    }
    return r.continue();
   });
-  const edit=()=>p.getByRole('button',{name:'Edit queued message',exact:true}),draft=()=>p.locator('#prompt').evaluate(e=>e.value);
+  const message=p.locator('#content [data-message="2"]'),edit=message.getByRole('button',{name:'Edit queued message',exact:true});
+  const editQueued=async()=>{await message.locator('.message-bubble').hover();await edit.click();};
+  const draft=()=>p.locator('#prompt').evaluate(e=>e.value);
   const noPane=async()=>{assert.equal(await p.locator('#queued-edit-prompt').count(),0);assert.equal(await p.getByRole('dialog',{name:'Edit queued message'}).count(),0);};
   const noRemnant=async()=>{await p.waitForFunction(()=>!document.querySelector('[data-message="2"]'));assert.equal(await p.locator('#content').getByText('Original queued text',{exact:true}).count(),0);assert.equal(await p.getByText('Removed from the queue',{exact:true}).count(),0);};
-  await p.goto(origin);if(!legacy)await edit().waitFor();else await p.locator('#composer').waitFor();
-  return {context,p,errors,writes,claims,model,messages,queued,edit,draft,noPane,noRemnant,close:async()=>{assert.deepEqual(errors,[]);await context.close();}};
+  await p.goto(origin);if(!legacy)await edit.waitFor();else await p.locator('#composer').waitFor();
+  return {context,p,errors,writes,claims,model,messages,queued,editQueued,draft,noPane,noRemnant,close:async()=>{assert.deepEqual(errors,[]);await context.close();}};
  }
  try{
   // A single click claims the queue entry and restores the whole message, without a confirmation or an old bubble.
   {
-   const f=await fixture();await f.edit().click();await f.p.waitForFunction(()=>document.querySelector('#prompt').value==='Original queued text');
+   const f=await fixture();await f.editQueued();await f.p.waitForFunction(()=>document.querySelector('#prompt').value==='Original queued text');
    await f.noPane();await f.noRemnant();assert.equal(f.claims.length,1);assert.equal(f.writes.length,0);assert.equal(await f.p.locator('.composer-file').count(),1);assert.equal(await f.p.locator('#prompt').evaluate(e=>e===document.activeElement),true);
    // Older servers can still return withdrawn rows, and newer servers can omit them. Neither may resurrect the bubble on reload.
    await f.p.reload();await f.p.locator('#composer').waitFor();await f.noRemnant();assert.equal(await f.draft(),'Original queued text');
    f.model.includeWithdrawn=false;await f.p.reload();await f.p.locator('#composer').waitFor();await f.noRemnant();assert.equal(await f.draft(),'Original queued text');
    const out=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../../test-results');fs.mkdirSync(out,{recursive:true});await f.p.screenshot({path:path.join(out,(process.env.WEBKIT?'webkit':'chromium')+'-queue-restored.png')});
    await f.p.locator('#prompt').fill('Corrected queued text');await f.p.locator('#send').click();await f.p.waitForFunction(()=>document.querySelector('#prompt').value==='');
-   assert.equal(f.writes.length,1);assert.equal(f.writes[0].delivery_mode,'queue');assert.deepEqual(f.writes[0].files,['edit-file']);assert.equal(f.writes[0].reply_to,1);assert.deepEqual(f.writes[0].mentions,[],'DM delivery uses its selected bot');assert.equal(f.writes[0].prompt,'Corrected queued text');await f.p.locator('#content').getByText('Corrected queued text',{exact:true}).waitFor();await f.noRemnant();await f.close();
+   assert.equal(f.writes.length,1);assert.equal(f.writes[0].delivery_mode,'steer');assert.deepEqual(f.writes[0].files,['edit-file']);assert.equal(f.writes[0].reply_to,1);assert.deepEqual(f.writes[0].mentions,[],'DM delivery uses its selected bot');assert.equal(f.writes[0].prompt,'Corrected queued text');await f.p.locator('#content').getByText('Corrected queued text',{exact:true}).waitFor();await f.noRemnant();await f.close();
   }
   // Group mentions remain recipients even when editing the original text removes its visible mention.
   {
-   const f=await fixture({group:true});await f.edit().click();await f.p.waitForFunction(()=>document.querySelector('#prompt').value==='Original queued text');await f.p.locator('#prompt').fill('Revised team request');await f.p.locator('#send').click();await f.p.waitForFunction(()=>document.querySelector('#prompt').value==='');assert.deepEqual(f.writes[0].mentions,['piper']);assert.equal(f.writes[0].delivery_mode,'queue');await f.noRemnant();await f.close();
+   const f=await fixture({group:true});await f.editQueued();await f.p.waitForFunction(()=>document.querySelector('#prompt').value==='Original queued text');await f.p.locator('#prompt').fill('Revised team request');await f.p.locator('#send').click();await f.p.waitForFunction(()=>document.querySelector('#prompt').value==='');assert.deepEqual(f.writes[0].mentions,['piper']);assert.equal(f.writes[0].delivery_mode,'steer');await f.noRemnant();await f.close();
   }
   // Editing cannot erase another draft or steal a message the bot has already consumed.
   {
-   const f=await fixture();await f.p.locator('#prompt').fill('Keep this draft');f.model.fail='consumed';await f.edit().click();await f.p.getByText('This message already reached Piper.',{exact:true}).waitFor();await f.noPane();assert.equal(await f.draft(),'Keep this draft');assert.equal(f.model.applied,0);assert.equal(f.claims.length,1);
-   f.model.fail='temporary';await f.edit().click();await f.p.getByText('The server is temporarily unavailable.',{exact:true}).waitFor();assert.equal(await f.draft(),'Keep this draft');assert.notEqual(f.claims[0].request_id,f.claims[1].request_id);
-   f.model.fail=null;await f.edit().click();await f.p.waitForFunction(()=>document.querySelector('#prompt').value==='Keep this draft\n\nOriginal queued text');assert.equal(f.claims[1].request_id,f.claims[2].request_id,'A temporary error retries the same idempotent claim');await f.noPane();await f.noRemnant();await f.close();
+   const f=await fixture();await f.p.locator('#prompt').fill('Keep this draft');f.model.fail='consumed';await f.editQueued();await f.p.getByText('This message already reached Piper.',{exact:true}).waitFor();await f.noPane();assert.equal(await f.draft(),'Keep this draft');assert.equal(f.model.applied,0);assert.equal(f.claims.length,1);
+   f.model.fail='temporary';await f.editQueued();await f.p.getByText('The server is temporarily unavailable.',{exact:true}).waitFor();assert.equal(await f.draft(),'Keep this draft');assert.notEqual(f.claims[0].request_id,f.claims[1].request_id);
+   f.model.fail=null;await f.editQueued();await f.p.waitForFunction(()=>document.querySelector('#prompt').value==='Keep this draft\n\nOriginal queued text');assert.equal(f.claims[1].request_id,f.claims[2].request_id,'A temporary error retries the same idempotent claim');await f.noPane();await f.noRemnant();await f.close();
   }
   // Typing while the network request is outstanding must preserve those new edits.
   {
-   const f=await fixture();let release;f.model.hold=new Promise(r=>release=r);await f.p.locator('#prompt').fill('First draft');await f.edit().click();await f.p.waitForTimeout(50);assert.equal(f.claims.length,1);await f.noPane();await f.p.locator('#prompt').fill('Draft changed while waiting');release();await f.p.waitForFunction(()=>document.querySelector('#prompt').value==='Draft changed while waiting\n\nOriginal queued text');assert.equal(f.model.applied,1);await f.noRemnant();await f.close();
+   const f=await fixture();let release;f.model.hold=new Promise(r=>release=r);await f.p.locator('#prompt').fill('First draft');await f.editQueued();await f.p.waitForTimeout(50);assert.equal(f.claims.length,1);await f.noPane();await f.p.locator('#prompt').fill('Draft changed while waiting');release();await f.p.waitForFunction(()=>document.querySelector('#prompt').value==='Draft changed while waiting\n\nOriginal queued text');assert.equal(f.model.applied,1);await f.noRemnant();await f.close();
   }
   // A late claim belongs to its source chat, never the chat the user opens next.
   {
-   const f=await fixture();let release;f.model.hold=new Promise(r=>release=r);await f.p.locator('#prompt').fill('Piper draft');await f.edit().click();await f.p.locator('#bots').getByRole('button',{name:'Izabella',exact:true}).click();await f.p.getByText('Other conversation',{exact:true}).waitFor();await f.p.locator('#prompt').fill('Private Izabella draft');release();await f.p.waitForTimeout(150);assert.equal(await f.draft(),'Private Izabella draft');assert.equal(await f.p.locator('.composer-file').count(),0);
+   const f=await fixture();let release;f.model.hold=new Promise(r=>release=r);await f.p.locator('#prompt').fill('Piper draft');await f.editQueued();await f.p.locator('#bots').getByRole('button',{name:'Izabella',exact:true}).click();await f.p.getByText('Other conversation',{exact:true}).waitFor();await f.p.locator('#prompt').fill('Private Izabella draft');release();await f.p.waitForTimeout(150);assert.equal(await f.draft(),'Private Izabella draft');assert.equal(await f.p.locator('.composer-file').count(),0);
    await f.p.locator('#bots').getByRole('button',{name:'Piper',exact:true}).click();await f.p.waitForFunction(()=>document.querySelector('#prompt').value==='Piper draft\n\nOriginal queued text');await f.noRemnant();assert.equal(await f.p.locator('.composer-file').count(),1);await f.close();
   }
   // A successful claim left by the previous UI recovers into its draft without exposing its tombstone.
   {
    const f=await fixture({legacy:true});await f.p.waitForFunction(()=>document.querySelector('#prompt').value==='Recovered prior draft\n\nOriginal queued text');await f.noPane();await f.noRemnant();assert.equal(f.claims.length,0,'A saved successful claim is restored without another withdrawal');assert.equal(await f.p.locator('.composer-file').count(),1);await f.close();
   }
-  console.log('Queue editing: one-click restore; no withdrawn bubbles across reload; files/reply/mentions; fresh queue send; consumed race; idempotent retry; draft typing and chat-switch races PASS');
+  console.log('Queue editing: one-click restore; no withdrawn bubbles across reload; files/reply/mentions; fresh normal send; consumed race; idempotent retry; draft typing and chat-switch races PASS');
  }finally{await browser.close();await new Promise(r=>server.close(r));}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close();});

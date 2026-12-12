@@ -100,6 +100,18 @@ async function check(browser,origin,scenario){
    });
    assert(moved>100,'Expected layout to clamp scrollTop');await frames(p);
   }
+  if(scenario==='click'){
+   // A plain click while the send is in flight must not turn off following.
+   const point=await area.evaluate(a=>{
+    const bounds=a.getBoundingClientRect();
+    for(const row of a.querySelectorAll('.message-bubble')){
+     const b=row.getBoundingClientRect(),x=b.left+b.width/2,y=b.top+b.height/2;
+     if(y>bounds.top+50&&y<bounds.top+bounds.height/2&&row.contains(document.elementFromPoint(x,y)))return {x,y};
+    }
+   });
+   assert(point,'Expected a visible chat bubble');await p.mouse.click(point.x,point.y);await frames(p);
+   assert(Math.abs(await gap())<3,'A plain click should leave the viewport at the bottom');
+  }
   let anchor;
   if(scenario==='read'){
    anchor=await area.evaluate(a=>{
@@ -161,7 +173,7 @@ async function check(browser,origin,scenario){
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const browser=await ({chromium,webkit}[engine]).launch({headless:true});
  try{
-  for(const scenario of ['clamp','history','switch','detail','read']){
+  for(const scenario of ['click','clamp','history','switch','detail','read']){
    try{await check(browser,'http://127.0.0.1:'+server.address().port,scenario);console.log(engine,scenario,'passed');}
    catch(e){console.error(engine,scenario,e);process.exitCode=1;}
   }

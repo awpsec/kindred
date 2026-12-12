@@ -20,7 +20,7 @@ const visibleOptions=el=>Array.from(el.options).filter(o=>o.value).map(o=>o.text
  const origin='http://127.0.0.1:'+server.address().port,engine=process.env.WEBKIT?'webkit':'chromium';
  const browser=await(process.env.WEBKIT?webkit:chromium).launch({headless:true});
  const saved=[],completed=[],refreshes=[],errors=[];
- let connections=[composio,...codex],items=[],setupBot='sam';
+ let connections=[composio,...codex],items=[],setupBot='sam',computerStopped=false;
  try{
   const context=await browser.newContext({viewport:{width:1280,height:980},reducedMotion:'reduce'});
   await context.addInitScript(t=>sessionStorage.setItem('kindred-token',t),token);
@@ -31,6 +31,7 @@ const visibleOptions=el=>Array.from(el.options).filter(o=>o.value).map(o=>o.text
    if(u.pathname==='/api/codex/connectors'){
     assert.equal(req.method(),'POST');
     const slot=u.searchParams.get('account_id');refreshes.push(slot);
+    if(computerStopped)return send({installed:false,connected:false,setup:'stopped',data:[],message:'Your bot computer is off. Choose Sign in to start it and reconnect.'});
     if(slot==='other')return route.fulfill({status:503,json:{error:'Extra Codex account unavailable'}});
     connections=[composio,...codex];return send({connections:[]});
    }
@@ -95,8 +96,12 @@ const visibleOptions=el=>Array.from(el.options).filter(o=>o.value).map(o=>o.text
   await filter.selectOption('claude');await p.locator('.gmail-account .account-state').getByText('1 account · 0 monitors').waitFor();
   assert.equal(await discover.count(),0);
   await filter.selectOption('sam');await discover.waitFor();assert.equal(refreshes.length,2);
+  computerStopped=true;
+  await discover.click();await p.getByText(/Your bot computer is off/).waitFor();
+  assert.equal(await p.getByText('Codex accounts refreshed.',{exact:true}).count(),0);
+  computerStopped=false;
   await discover.click();await p.getByText('Codex accounts refreshed.',{exact:true}).waitFor();
-  assert.deepEqual(refreshes.slice(2),[null]);assert.equal(await rows.count(),1);
+  assert.deepEqual(refreshes.slice(2),[null,null]);assert.equal(await rows.count(),1);
   await region.getByRole('button',{name:'Add Gmail monitor'}).click();
   assert.equal(await bot.inputValue(),'sam');assert.deepEqual(await account.evaluate(visibleOptions),['Primary · Composio']);await close();
   await filter.selectOption('piper');
@@ -119,7 +124,23 @@ const visibleOptions=el=>Array.from(el.options).filter(o=>o.value).map(o=>o.text
   await settings('Routines');const stale=p.locator('.monitor-row');await stale.locator('summary').click();
   await stale.getByRole('button',{name:'Edit',exact:true}).click();
   assert.equal(await bot.inputValue(),'');assert(await save.isDisabled());await d.getByText('The assigned bot is unavailable.').waitFor();
-  assert.equal(saved.length,2);assert.deepEqual(errors,[]);
-  console.log(JSON.stringify({passed:true,engine,scopedAccounts:true,exactMailbox:true,manualRefresh:true,pausedEdit:true,noSilentFallback:true}));
+  assert.equal(saved.length,2);await close();
+  // Editing alert criteria must preserve existing Google and Composio push delivery.
+  const google={id:'gmail_fixture',name:'Direct',email:'direct@example.test',source:'google',status:'connected'};
+  connections=[google,composio];
+  const push={...saved[0],mode:'push',topic:'projects/test-project/topics/inbox',service_account:'push@test-project.iam.gserviceaccount.com',public_url:'https://kindred.example.test'};
+  for(const connection of connections){
+   const original={...push,id:'watch',account_id:connection.id,enabled:connection===google};
+   items=[{...original,status:original.enabled?'push':'paused',mailbox:'test@example.test',checked_at:1,pending_messages:0}];
+   await settings('Connections');await p.locator('.gmail-account > summary').click();
+   await monitor.locator('summary').click();await edit.click();
+   const instructions='Alert me about orders sent to '+connection.name;
+   await d.getByLabel('When should the bot alert you?',{exact:true}).fill(instructions);
+   await save.click();await d.waitFor({state:'detached'});
+   assert.deepEqual(saved.at(-1),{...original,instructions},'An edit must preserve push delivery and enabled state');
+   await settings('Routines');await p.getByRole('region',{name:'Slack monitoring'}).waitFor();
+  }
+  assert.equal(saved.length,4);assert.deepEqual(errors,[]);
+  console.log(JSON.stringify({passed:true,engine,scopedAccounts:true,exactMailbox:true,manualRefresh:true,offlineRefresh:true,pushEdit:true,pausedEdit:true,noSilentFallback:true}));
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close();});

@@ -3562,7 +3562,13 @@ function settingsGmailConnection(root,{botId='',showGmail=false}={}) {
     if(!current()||filter.value!==scope)return;
     await refresh();
     if(!current()||filter.value!==scope)return;
-    const errors=results.filter(r=>r.status==='rejected'||r.value?.warning).map(r=>connectorRefreshMessage(r.status==='rejected'?r.reason:r.value.warning,'Codex'));
+    const errors=results.flatMap(result=>{
+      if(result.status==='rejected')return [connectorRefreshMessage(result.reason,'Codex')];
+      // A stopped or preparing computer returns its setup state with HTTP 200.
+      const response=result.value;
+      if(response?.connected===false||!Array.isArray(response?.connections))return [connectorRefreshMessage(response?.message||response?.warning,'Codex')];
+      return response.warning?[connectorRefreshMessage(response.warning,'Codex')]:[];
+    });
     if(errors.length)notice([...new Set(errors)].join(' '),true);
     else notice('Codex accounts refreshed.');
   }
@@ -3737,7 +3743,10 @@ function editInboxMonitor(w,data,connections,draft={},onSaved=()=>{}){
   }
   bot.onchange=()=>updateAccounts();account.onchange=updateSave;updateAccounts(true);
   form.onsubmit=async e=>{e.preventDefault();if(save.disabled||!form.reportValidity())return;saving=true;updateSave();error.hidden=true;
-    try{const saved=await api('/inbox-monitors','POST',{id:w?.id||'',bot_id:bot.value,account_id:account.value,name:name.input.value,instructions:instructions.input.value,mode:'fast',topic:'',service_account:'',public_url:'',enabled:w?.enabled??true});d.close();await onSaved();await refresh(true);if(state.settings==='routines'&&$('settings-dialog').open)await settingsRoutines();if(saved.status==='error')notice('Routine saved, but needs attention. Check its status.');else notice(w?.enabled===false?'Monitor updated and remains paused.':'Gmail monitor started.');}
+    // Keep the delivery configuration and paused state of an existing monitor.
+    const input=inboxWatchInput(w??{id:'',mode:'fast',topic:'',service_account:'',public_url:'',enabled:true},
+      {bot_id:bot.value,account_id:account.value,name:name.input.value,instructions:instructions.input.value});
+    try{const saved=await api('/inbox-monitors','POST',input);d.close();await onSaved();await refresh(true);if(state.settings==='routines'&&$('settings-dialog').open)await settingsRoutines();if(saved.status==='error')notice('Routine saved, but needs attention. Check its status.');else notice(w?.enabled===false?'Monitor updated and remains paused.':'Gmail monitor started.');}
     catch(e){error.textContent=e.message;error.hidden=false;}finally{saving=false;updateSave();}
   };
 }
@@ -10263,7 +10272,15 @@ $('content').addEventListener('scroll',()=>{
 function readingGesture(e){
   if(chatOpening)return;
   if(e.type==='wheel'&&e.deltaY===0)return;
-  if((e.type==='pointerdown'||e.type==='keydown'&&e.key===' ')&&chatScroll.follow&&chatScroll.disclosureSummary&&e.target.closest('summary,button[aria-expanded]')===chatScroll.disclosureSummary)return;
+  // A click in the transcript doesn't move the reading position. Let the
+  // click handler handle disclosures, but release follow for scrollbar drags.
+  if(e.type==='pointerdown'&&chatScroll.follow){
+    const area=e.currentTarget;
+    if(e.target!==area)return;
+    const x=e.clientX-area.getBoundingClientRect().left-area.clientLeft;
+    if(x>=0&&x<area.clientWidth)return;
+  }
+  if(e.type==='keydown'&&e.key===' '&&chatScroll.follow&&chatScroll.disclosureSummary&&e.target.closest('summary,button[aria-expanded]')===chatScroll.disclosureSummary)return;
   if(e.type==='keydown'&&(!['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key)||e.target.closest('input,textarea,[contenteditable=true]')))return;
   finishComposerReadingMotion(false);
   // At a clamped edge a wheel/key gesture may produce no scroll event.
