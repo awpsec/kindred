@@ -1,6 +1,6 @@
 # Gmail inbox monitors
 
-Gmail monitoring uses the same Connections screen and teammate-scoped controls as Slack. It works with Claude, Codex, OpenRouter and other bot providers. Background checks do not start a model when no new mail arrives.
+Gmail monitoring uses the same Connections screen and teammate-scoped controls as [Slack](SLACK_MONITORS.md). It works with Claude, Codex, OpenRouter and other bot providers. Background checks do not start a model when no new mail arrives.
 
 ## Start monitoring
 

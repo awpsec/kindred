@@ -37,6 +37,8 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
   await dialog.getByLabel('App-level token',{exact:true}).fill('xapp-synthetic');await dialog.getByLabel('Slack account token',{exact:true}).fill('xoxp-synthetic');assert.equal(await dialog.getByLabel('App-level token',{exact:true}).getAttribute('type'),'password');
   await dialog.getByRole('button',{name:'Connect',exact:true}).click();await dialog.waitFor({state:'detached'});await card.getByText('Connecting',{exact:true}).waitFor();assert.equal(await card.getByRole('button',{name:/^Use Helpdesk/}).count(),0);
   state.connections=[account];await card.getByRole('button',{name:/^Use Helpdesk/}).waitFor();
+  await card.getByRole('button',{name:/^Use Helpdesk.*Listen only/}).waitFor();
+  assert.match(await card.innerText(),/grant chat:write/);
   await page.screenshot({path:path.join(artifacts,`slack-bot-setup-${engine}-desktop.png`)});
   await card.getByRole('button',{name:/^Use Helpdesk/}).click();await card.getByText('Slack reconnected; check again',{exact:true}).waitFor();assert.equal(state.completed,false);
   await card.getByRole('button',{name:/^Use Helpdesk/}).click();await card.getByText('Connected · setup continuing',{exact:true}).waitFor();assert.equal(state.posts.filter(p=>p.path.includes('/complete')).length,2);

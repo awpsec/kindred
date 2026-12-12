@@ -1,4 +1,6 @@
 const historyScopes=['channels:history','groups:history','im:history','mpim:history'];
+const listenOnly=account=>account?.status==='connected'&&!account.scopes?.includes('chat:write');
+const replyNotice='Automatic replies are on hold. To enable them, grant chat:write in Slack, reinstall the app and update this connection.';
 function refreshSlackSetupCards(){document.querySelectorAll('[data-connection-toolkit="slack_events"]').forEach(card=>card.refreshConnection?.());}
 export function slackSetupCard(request,env){
   const {api,node,button,field,modal,state,openMonitoring,logo}=env,token=state.token, gmail=env.service==='gmail', service=gmail?'Gmail':'Slack', toolkit=gmail?'gmail_events':'slack_events';
@@ -40,9 +42,10 @@ export function slackSetupCard(request,env){
       description.textContent=request.account_name?`Connect ${request.account_name}, then select its account to continue setup.`:'Connect '+service+', then select an account. Your bot will finish the monitoring rules.';
       footer.replaceChildren();
       for(const account of ready){
-        const label=gmail?`Use ${account.name}${account.email?' · '+account.email:''}`:`Use ${account.name} · ${account.user_name} · ${account.team_name}`;
+        const label=gmail?`Use ${account.name}${account.email?' · '+account.email:''}`:`Use ${account.name} · ${account.user_name} · ${account.team_name}${listenOnly(account)?' · Listen only':''}`;
         footer.append(button(label,()=>act(async()=>{await call((gmail?'/gmail-setup/':'/slack-setup/')+encodeURIComponent(request.question_id)+'/complete','POST',{account_id:account.id});if(current())completed();}),'connection-account-chip connected','check'));
       }
+      if(!gmail&&ready.some(listenOnly))description.textContent='Listen-only accounts can monitor messages. For automatic replies, grant chat:write in Slack and reconnect.';
       actions();
       if(choices.some(a=>a.status==='connecting'))timer=setTimeout(()=>void render(),2000);
     }catch(error){if(!current()||ticket!==generation)return;status.textContent='Unavailable';description.textContent='Couldn’t load '+service+' connections.';feedback.textContent=error.message;footer.replaceChildren();actions();}
@@ -53,7 +56,7 @@ export function slackSetupCard(request,env){
   return card;
 }
 export function slackAppManifest(kind='user'){
-  const manifest={display_information:{name:'Kindred monitoring',description:'Receive messages for your Kindred teammates'},oauth_config:{scopes:{[kind]:[...historyScopes,'channels:read','groups:read','im:read','mpim:read']}},settings:{event_subscriptions:{[kind==='bot'?'bot_events':'user_events']:['message.channels','message.groups','message.im','message.mpim']},socket_mode_enabled:true,token_rotation_enabled:false}};
+  const manifest={display_information:{name:'Kindred monitoring',description:'Monitor messages and reply as your connected Slack identity'},oauth_config:{scopes:{[kind]:[...historyScopes,'channels:read','groups:read','im:read','mpim:read','chat:write']}},settings:{event_subscriptions:{[kind==='bot'?'bot_events':'user_events']:['message.channels','message.groups','message.im','message.mpim']},socket_mode_enabled:true,token_rotation_enabled:false}};
   if(kind==='bot')manifest.features={bot_user:{display_name:'Kindred monitoring',always_online:false}};
   return manifest;
 }
@@ -81,7 +84,7 @@ export async function mountSlackMonitoring(root,env){
   const start=()=>active.length?editMonitor():connectAccount(null,true);section.startMonitor=start;
   if(!env.addFromHeader){const add=button('',start,'icon-button','plus');add.title='Add Slack monitor';add.setAttribute('aria-label','Add Slack monitor');top.append(add);}
   if(!env.addFromHeader)section.append(node('p','muted small','New Slack messages wake your bot. No repeated AI checks.'));
-  const status=a=>a?.status==='connected'?'Listening':a?.status==='connecting'?'Connecting':a?.status==='disconnected'?'Disconnected':'Needs attention';
+  const status=a=>listenOnly(a)?'Listen only':a?.status==='connected'?'Listening':a?.status==='connecting'?'Connecting':a?.status==='disconnected'?'Disconnected':'Needs attention';
   const watches=(data.items||[]).filter(w=>!botId||w.bot_id===botId);
   if(env.addFromHeader){
     const summary=node('p','monitor-empty-line');
@@ -99,6 +102,7 @@ export async function mountSlackMonitoring(root,env){
     for(const rule of watch.rules)body.append(node('div','slack-rule-label',slackRuleLabel(rule,account)));
     body.append(node('p','muted small',watch.instructions));
     if(watch.pending_messages)body.append(node('p','muted small',`${watch.pending_messages} new ${watch.pending_messages===1?'message':'messages'} waiting for this bot to finish its current work.`));
+    if(listenOnly(account))body.append(node('p','muted small',replyNotice));
     if(account?.error)body.append(node('p','run-error small',account.error));
     if(account?.warning)body.append(node('p','run-error small',account.warning));
     const feedback=node('p','run-error small');feedback.setAttribute('role','status');
@@ -112,6 +116,7 @@ export async function mountSlackMonitoring(root,env){
   const connections=node('details','slack-connections'),heading=node('summary','','Slack connections');connections.open=!!previous?.querySelector('.slack-connections')?.open;connections.append(heading);
   for(const account of data.connections||[]){
     const row=node('div','slack-connection-row');row.append(node('strong','',account.name),node('span','muted small',`${account.user_name} · ${account.team_name} · ${status(account)}`));
+    if(listenOnly(account))row.append(node('p','muted small',replyNotice));
     if(account.error)row.append(node('p','run-error small',account.error));
     if(account.warning)row.append(node('p','run-error small',account.warning));
     row.append(node('span','muted small',account.received_at?'Last event '+new Date(account.received_at*1000).toLocaleString():'No events received yet. Check the Slack app’s event subscriptions if messages do not arrive.'));
@@ -137,14 +142,14 @@ export async function mountSlackMonitoring(root,env){
     const choices=watch?data.connections:active;
     const connection=select('Slack account',choices.map(a=>[a.id,`${a.name} · ${a.user_name}`]),watch?.account_id||accountId||active[0]?.id||'');
     bot.disabled=!!watch||!!botId;connection.disabled=!!watch;
-    const identity=node('p','muted small'),rules=node('div','slack-rule-editor');rules.setAttribute('aria-label','Monitoring rules');
-    const instructions=field('What should your bot do?',watch?.instructions||'Help with requests. Reply when useful; stay quiet otherwise.','textarea');
+    const identity=node('p','muted small'),replies=node('p','muted small'),rules=node('div','slack-rule-editor');rules.setAttribute('aria-label','Monitoring rules');
+    const instructions=field('What should your bot do?',watch?.instructions||'Help with requests. Reply in Slack when useful. Stay quiet otherwise.','textarea');
     const feedback=node('p','run-error small');feedback.setAttribute('role','status');
     const save=button(watch?'Save monitor':'Create monitor',()=>{},'primary');save.type='submit';save.onclick=null;
     let rows=[],channels=[],cursor='',generation=0;
     const channelMore=button('Load more channels',()=>loadChannels(false),'subtle-button');channelMore.hidden=true;
     const add=button('Add rule',()=>addRule({event:'all_messages',scope:'channel',channel_id:''}),'subtle-button','plus');
-    installForm(dialog,form,[labeled('Bot',bot),labeled('Slack account',connection),identity,rules,add,channelMore,node('p','muted small','A message matching more than one rule wakes the bot once. Its own messages are ignored.'),instructions.label,node('p','muted small','All channels includes only conversations this Slack identity and app can access. New messages only; monitoring does not read old history.'),feedback],save);
+    installForm(dialog,form,[labeled('Bot',bot),labeled('Slack account',connection),identity,replies,rules,add,channelMore,node('p','muted small','A message matching more than one rule wakes the bot once. Its own messages are ignored.'),instructions.label,node('p','muted small','All channels includes only conversations this Slack identity and app can access. Monitoring starts with new messages.'),feedback],save);
     function updateTargets(row){
       const account=data.connections.find(a=>a.id===connection.value),selected=row.target.value||row.initial;
       row.target.replaceChildren();
@@ -164,6 +169,8 @@ export async function mountSlackMonitoring(root,env){
       if(reset){channels=[];cursor='';for(const row of rows){const selected=row.target.value;row.target.value='';row.initial=selected.startsWith('channel:')?'':selected;row.storedName='';updateTargets(row);}}
       channelMore.disabled=true;
       const a=data.connections.find(a=>a.id===accountId);identity.textContent=a?`${a.user_name} · ${a.team_name}${a.bot_id?' · Slack app bot':' · Slack account'}`:'';
+      replies.hidden=a?.status!=='connected';
+      replies.textContent=listenOnly(a)?replyNotice:'Replies use this Slack identity and follow the bot’s approval setting.';
       try{const page=await request(`/slack-connections/${encodeURIComponent(accountId)}/channels?cursor=${encodeURIComponent(cursor)}`);if(ticket!==generation||!dialog.isConnected||!current())return;channels.push(...page.items);cursor=page.next_cursor||'';for(const row of rows)updateTargets(row);channelMore.hidden=!cursor;feedback.textContent='';}
       catch(error){if(ticket===generation&&dialog.isConnected)feedback.textContent=error.message;}
       finally{if(ticket===generation)channelMore.disabled=false;}
@@ -190,16 +197,16 @@ export function openSlackConnection(env,account=null){
     const dialog=modal(account?'Update Slack connection':'Connect Slack','slack-monitor-dialog');
     const form=node('form','slack-monitor-form'),name=field('Connection name',account?.name||accountName||'Helpdesk'),app=field('App-level token','','input',{type:'password',placeholder:'xapp-…',autocomplete:'off'}),access=field('Slack account token','','input',{type:'password',placeholder:'xoxp-… or xoxb-…',autocomplete:'off'});
     app.input.setAttribute('data-private','true');access.input.setAttribute('data-private','true');
-    const intro=node('p','muted small','Use a dedicated Slack app for each account and Kindred workspace. A user token monitors that account’s mentions and DMs; a bot token monitors the Slack app’s conversations.');
+    const intro=node('p','muted small','Use a dedicated Slack app for each account and Kindred workspace. Choose the Slack account or app bot that will receive messages and send any replies.');
     const kind=select('Monitor as',[['user','Existing Slack account'],['bot','Slack app bot']],account?.bot_id?'bot':'user');
     const guide=node('details','slack-setup-guide');guide.append(node('summary','','Set up the Slack app'));
     const steps=node('ol');
-    for(const text of ['Create a Slack app from the manifest below, in the workspace you want to monitor.','Enable Socket Mode and create an app-level token with connections:write.','Install the app. Copy the User OAuth Token to monitor an existing account, or the Bot User OAuth Token for the app bot.','Paste both tokens below. In Slack, join the channels you want to monitor.'])steps.append(node('li','',text));
+    for(const text of ['Create a Slack app from the manifest below, in the workspace you want to monitor.','Enable Socket Mode and create an app-level token with connections:write.','The manifest includes chat:write for the selected identity. Remove that scope to listen only.','Install or reinstall the app. Copy the User OAuth Token to monitor an existing account, or the Bot User OAuth Token for the app bot.','Paste both tokens below. In Slack, join the channels you want to monitor.'])steps.append(node('li','',text));
     const copy=button('Copy app manifest',async()=>{try{await navigator.clipboard.writeText(manifest.value);copy.textContent='Manifest copied';}catch{manifest.hidden=false;manifest.select();}},'subtle-button');
     const manifest=node('textarea','slack-manifest');manifest.value=JSON.stringify(slackAppManifest(kind.value),null,2);manifest.readOnly=true;manifest.hidden=true;manifest.setAttribute('aria-label','Slack app manifest');
     kind.onchange=()=>{manifest.value=JSON.stringify(slackAppManifest(kind.value),null,2);copy.textContent='Copy app manifest';access.input.placeholder=kind.value==='user'?'xoxp-…':'xoxb-…';};kind.onchange();
     const link=node('a','detail-link','Open Slack app setup');link.href='https://api.slack.com/apps';link.target='_blank';link.rel='noopener noreferrer';guide.append(steps,copy,link,manifest);
     const feedback=node('p','run-error small');feedback.setAttribute('role','status');const save=button(account?'Update connection':'Connect',()=>{},'primary');save.type='submit';save.onclick=null;
-    installForm(dialog,form,[intro,labeled('Monitor as',kind),guide,name.label,app.label,access.label,node('p','muted small','An incoming webhook only posts messages; it cannot subscribe to them. ChatGPT’s Slack connection is separate from this event connection.'),feedback],save);
+    installForm(dialog,form,[intro,labeled('Monitor as',kind),guide,name.label,app.label,access.label,node('p','muted small','Automatic replies go directly through this Slack connection. Without chat:write, monitoring continues and automatic replies are on hold.'),feedback],save);
     form.onsubmit=async event=>{event.preventDefault();feedback.textContent='';save.disabled=true;try{if(!access.input.value.trim().startsWith(kind.value==='user'?'xoxp-':'xoxb-'))throw new Error(kind.value==='user'?'Use the User OAuth Token for this Slack account.':'Use the Bot User OAuth Token for this Slack app.');const saved=await request('/slack-connections','POST',{id:account?.id||'',name:name.input.value,app_token:app.input.value,access_token:access.input.value});app.input.value='';access.input.value='';dialog.close();await onConnected(saved);}catch(error){feedback.textContent=error.message;}finally{save.disabled=false;}};
   }

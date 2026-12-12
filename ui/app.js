@@ -368,8 +368,16 @@ function hiddenCompletionMessage(message) {
     && !message.status_notice && !message.attachments?.length && !message.deliverables?.length
     && quietCompletionMarker(message.text);
 }
+// The server publishes monitor alerts and requests as chat messages. Keep the
+// runs available to approval and computer controls without echoing their work.
+function isMonitorRun(run) {
+  return run?.monitor_origin==='slack' || run?.monitor_origin==='mail';
+}
+function backgroundMonitor(run) {
+  return isMonitorRun(run) && !['awaiting_user','awaiting_approval'].includes(run.status);
+}
 function visibleRunPreview(run) {
-  return run && (run.status!=='completed' || run.error || (run.output?.trim() && !quietCompletionMarker(run.output)));
+  return run && (!isMonitorRun(run) || run.error) && (run.status!=='completed' || run.error || (run.output?.trim() && !quietCompletionMarker(run.output)));
 }
 // Measure the uncut text, so wrapping, font changes and rich text count toward
 // the visible length. Only the viewport clips; controls remain outside it.
@@ -759,11 +767,13 @@ function delegationContext(run) {
 }
 function helperWork(botId){return state.allRuns.filter(r=>r.bot_id===botId&&delegationContext(r)).sort((a,b)=>(a.status==='queued')-(b.status==='queued')||a.created-b.created).map(delegationContext)[0];}
 function visibleActivityRun(run) {
+  if(backgroundMonitor(run))return false;
   return !!delegationContext(run) || !run.chat_id || run.chat_id.startsWith('dm-') || visibleGroupWorkers([run]).length>0;
 }
 function botActivity(id) {
   const activity=state.activities[id];
   const run=state.allRuns.find(r=>r.id===activity?.run_id)||state.allRuns.find(r=>r.bot_id===id&&active(r));
+  if(backgroundMonitor(run))return;
   return run&&!visibleActivityRun(run)?{...activity,status:'idle',shape:'idle',label:''}:activity;
 }
 function reaction(id) {
@@ -953,12 +963,12 @@ function prepareChatPresentation(entry,runs,messages,mode) {
   entry.replyArrivals??=new Map();entry.progressArrivals??=new Map();
   const sameView=state.renderedChatId===entry.id,now=Date.now();
   const animate=sameView && !entry.hasAfter && chatScroll.follow && !chatMotionReduced();
-  const candidates=runs.filter(r=>r.chat_id===entry.id && (active(r)||r.status==='queued'));
+  const candidates=runs.filter(r=>r.chat_id===entry.id && !isMonitorRun(r) && (active(r)||r.status==='queued'));
   const workerBots=new Set();
   const workers=candidates.sort((a,b)=>Number(active(b))-Number(active(a))||a.created-b.created).filter(r=>{if(workerBots.has(r.bot_id))return false;workerBots.add(r.bot_id);return true;});
   for(const [id,prior] of entry.workingRuns||[]) {
     const current=runs.find(r=>r.id===id && r.chat_id===entry.id);
-    if(current?.status!=='completed')continue;
+    if(current?.status!=='completed'||isMonitorRun(current))continue;
     // Question handoffs and quiet completions deliberately have no final reply.
     // Do not retain their worker while waiting for a message that will never exist.
     const events=state.details.get(id)?.events||[];
@@ -1166,7 +1176,7 @@ function sidebarEntry(control, item, kind, pinned) {
 }
 function updateSidebarActivity(preview){
   const id=preview.dataset.sidebarActivity,runs=state.allRuns.filter(r=>r.bot_id===id&&visibleActivityRun(r)),run=runs.find(r=>r.status==='running')||runs.find(active)||runs.find(r=>delegationContext(r)?.waiting)||runs.find(r=>r.status==='queued');
-  const activity=state.activities[id]||{},stale=state.activityReadAt&&Date.now()-state.activityReadAt>15000;
+  const activity=botActivity(id)||{},stale=state.activityReadAt&&Date.now()-state.activityReadAt>15000;
   const labels={queued:'queued',awaiting_user:pendingHumanTask(id)?'Needs you':'waiting for you',awaiting_approval:'awaiting approval',cancelling:'stopping'};
   const steps={investigate:'searching',search:'searching',read:'reading',terminal:'running a command',hammer:'building',saw:'building',drill:'building',write:'writing'};
   const delegation=delegationContext(run),current=!!run&&activity.run_id===run.id;
@@ -1275,7 +1285,7 @@ function renderSidebar() {
             profile(b).label,
             profile(b).description,
             ...state.allRuns
-              .filter((r) => r.bot_id === b.id)
+              .filter((r) => r.bot_id === b.id && !isMonitorRun(r))
               .map((r) => r.prompt + " " + r.output),
           ]
             .join(" ")
@@ -1413,7 +1423,7 @@ function renderHeader() {
   syncBotCenter();
   renderPendingFiles();
   const b = state.chat?.shared?null:state.bot,
-    busy = state.allRuns.some((r) => r.bot_id === b?.id && active(r));
+    busy = state.allRuns.some((r) => r.bot_id === b?.id && active(r) && !backgroundMonitor(r));
   const group=state.chat&&!state.chat.id.startsWith('dm-');
   $('bot-details').closest('.conversation').classList.toggle('group-conversation',!!group);
   $('bot-details').disabled=!(b||group);
@@ -1556,7 +1566,7 @@ async function renderChat(force, mode='sync', signal) {
     area.replaceChildren(empty);
     return;
   }
-  const runs = state.allRuns.filter((r) => r.bot_id === bot.id);
+  const runs = state.allRuns.filter((r) => r.bot_id === bot.id && (!backgroundMonitor(r) || r.error));
   await Promise.all(
     runs
       .filter(
@@ -1620,6 +1630,14 @@ async function renderChat(force, mode='sync', signal) {
   for (const run of [...runs].reverse()) {
     const group = node("article", "message-group");
     group.dataset.run = run.id;
+    if(isMonitorRun(run)){
+      // Legacy fallback with no DM page. A monitor prompt contains event data.
+      const cards=taskCards(run);
+      if(cards.children.length)group.append(cards);
+      if(run.error)group.append(node("div","run-error",run.error));
+      if(group.children.length)area.append(group);
+      continue;
+    }
     group.append(
       node(
         "div",
@@ -6756,7 +6774,7 @@ function messageTools(run, events, includeTaskCards=true) {
         e.kind,
       ) && e.body.tool !== "react_to_message",
   );
-  if (state.general.show_activity === true && tools.some((e) => e.kind === "tool_requested")) {
+  if (!isMonitorRun(run) && state.general.show_activity === true && tools.some((e) => e.kind === "tool_requested")) {
     const details = node("details", "activity");
     details.open = state.openActivity.has(run.id);
     details.append(node("summary", "", "View activity"));
@@ -7336,7 +7354,7 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
   renderNametagStatus();
   renderRequestTray(chat,entry);
   const data={messages:entry.messages.filter(m=>!withdrawnQueueMessage(m,id))},visibleRuns=new Set(data.messages.filter(m=>['assistant','result','task_progress'].includes(m.kind)).map(m=>m.run_id).filter(Boolean));
-  const listedRuns=state.allRuns.filter(r=>r.chat_id===id && (visibleRuns.has(r.id) || entry.workingRuns?.has(r.id) || (!entry.hasAfter && (active(r)||r.status==='queued'))));
+  const listedRuns=state.allRuns.filter(r=>r.chat_id===id && !isMonitorRun(r) && (visibleRuns.has(r.id) || entry.workingRuns?.has(r.id) || (!entry.hasAfter && (active(r)||r.status==='queued'))));
   // Keep previously discovered shares available when paging past their result.
   // Only conversation-owned cached runs with a share inside this page qualify.
   const pageTimes=data.messages.map(m=>m.created),pageStart=Math.min(...pageTimes),pageEnd=Math.max(...pageTimes);

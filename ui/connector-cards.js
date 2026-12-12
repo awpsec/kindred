@@ -47,7 +47,8 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
  inline=inline&&!card.email_send&&!['pending','changes_requested'].includes(card.status);
  // Presentation follows the email content; sending authority stays on email_send.
  const emailNotice=card.email_send||(!inline&&card.kind==='email'&&(card.email?.body||card.email?.subject));
- const request=!inline&&!emailNotice,leaf=String(card.tool||'').split('__').at(-1),actionTitle=actionTitles[leaf]||leaf||'Connector action';
+ const slackReply=card.tool==='slack_reply'&&card.connector==='slack';
+ const request=!inline&&!emailNotice,leaf=String(card.tool||'').split('__').at(-1),actionTitle=slackReply?'Send a Slack reply':actionTitles[leaf]||leaf||'Connector action';
  const root=el('section','connector-artifact connector-kind-'+card.kind);if(inline)root.classList.add('connector-inline');if(request){root.classList.add('connector-request');root.classList.toggle('connector-request-write',card.read_only!==true&&card.display_read_only!==true);root.classList.toggle('connector-request-pending',card.status==='pending');root.setAttribute('role','group');}root.dataset.connectorArtifact=card.id;if(card.approval_id)root.dataset.approval=card.approval_id;root.setAttribute('aria-label',request?`Approval request: ${actionTitle}`:`${card.connection||card.connector}: ${card.title}`);cardSignatures.set(root,JSON.stringify([card,botName,inline]));
  const previewMissing=card.email_send&&(card.draft_contract_changed===true||!(['to','cc','bcc'].some(k=>card.email?.[k]?.text?.trim())&&card.email?.body));
  const header=el('header','connector-artifact-header');const brand=heading(card.connection||card.connector,request?'':card.source,card.tool);
@@ -55,7 +56,7 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
  const status=card.email_send? (card.status==='cancelled'?'Cancelled · Not sent':card.status==='completed'?'Email sent':card.status==='failed'&&card.delivery_state==='not_sent'?'Not sent: the call did not dispatch':['failed','interrupted'].includes(card.status)?'Delivery unknown. Check your Sent folder before sending again.':['approved','ready','executing'].includes(card.status)?'Sending…':'Email draft · Not sent'):card.status==='pending'&&card.email_send?'Draft · not sent':card.status==='completed'&&card.email_send?'Sent · connector confirmed':labels[card.status]||card.status;
  const stateLabel=el('span','connector-card-status status-'+card.status,status);stateLabel.setAttribute('role','status');if(inline){const meta=el('div','connector-inline-meta');stateLabel.prepend(document.createTextNode(card.status==='completed'?'✓ ':card.status==='denied'?'✗ ':''));meta.append(stateLabel,document.createTextNode(' · via '+(card.source||'Connector')+' · By '+(botName||'your bot')));root.append(meta);}else{if(request&&card.status==='pending')stateLabel.classList.add('connector-request-announcement');header.append(stateLabel);root.append(header);}
  const operation=el('div','connector-operation');operation.append(el('span','connector-call-name',card.tool.split('__').at(-1)),el('span','',`By ${botName||'your bot'}`));if(card.kind!=='email'&&!inline&&!request)root.append(operation);
- const proposed=!card.records?.length&&card.preview_records?.length&&card.status!=='completed';const shown=card.records?.length?card.records:(proposed?card.preview_records:[]);
+ const proposed=!slackReply&&!card.records?.length&&card.preview_records?.length&&card.status!=='completed';const shown=card.records?.length?card.records:(proposed?card.preview_records:[]);
  const content=el('div','connector-artifact-content');content.tabIndex=0;content.setAttribute('role','region');content.setAttribute('aria-label','Connector contents');root.append(content);const email=card.email||{},pending=card.status==='pending',retry=card.email_send&&['failed','interrupted'].includes(card.status);
  if(card.kind==='email'&&(email.body||email.subject||email.to)){
   content.append(el('h3','connector-email-subject',email.subject?.text||'(No subject supplied)'));
@@ -71,6 +72,9 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
    if(attachments.length){list.append(el('span','muted','Attachments'));for(const item of attachments)list.append(el('span','connector-attachment-chip',typeof item==='string'?'Attached file':item.filename||item.name||item.file_name||'Attached file'));if(pending&&!card.remote_draft_preview)list.append(button('Remove attachments',async()=>{try{await act('remove_attachments');}catch(error){showError(list,error);}},'subtle-button'));content.append(list);}
    else if(Object.values(attachmentValues).some(v=>v&&(!Array.isArray(v)||v.length))){const extra=el('details','connector-extra');extra.append(el('summary','','Attachments and related fields'),details(attachmentValues));content.append(extra);}
   }
+ }else if(request&&slackReply){
+  const {channel_id,message_ts,thread_ts,text,...other}=card.input;
+  content.append(details({Account:card.account,Channel:channel_id,'Message ID':message_ts,...(thread_ts?{'Thread ID':thread_ts}:{}),...other,text},'slack',false,true));
  }else if(previewMissing){
   content.append(el('h3','','Email preview unavailable'),el('p','muted','Load the complete draft to review its recipients and message before sending.'));
  }else{
@@ -134,7 +138,7 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
   return Object.entries(card.edit_fields||{}).filter(([,f])=>f&&f.text!==undefined&&f.key&&f.editable!==false).map(([key,f])=>({label:f.label||key,key:f.key,text:String(f.text??''),type:f.type||'text',options:Array.isArray(f.options)?f.options:[]}));
  };
  if(pending||retry){
-  const approve=button(card.email_send?'Send email':'Allow',()=>act('approve'),'primary small-button'+(request?' connector-request-allow':''));if(previewMissing){approve.disabled=true;approve.dataset.previewBlocked='true';}if(!retry)footer.append(approve);
+  const approve=button(slackReply?'Allow once':card.email_send?'Send email':'Allow',()=>act('approve'),'primary small-button'+(request?' connector-request-allow':''));if(previewMissing){approve.disabled=true;approve.dataset.previewBlocked='true';}if(!retry)footer.append(approve);
   const descriptors=editDescriptors();
   if(descriptors.length)footer.append(button(retry?'Review to send again':card.kind==='email'?'Edit draft':'Edit fields',()=>{
    clearPanel();const form=el('form','connector-card-editor'),inputs={};form.setAttribute('aria-label',card.kind==='email'?'Edit email draft':'Edit connector fields');
@@ -159,7 +163,7 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
    const controls=el('div','connector-card-actions'),send=button('Request changes',()=>{},'primary small-button');send.type='submit';controls.append(send,button('Cancel',clearPanel,'subtle-button'));form.append(el('p','muted small','Returns this action to the bot with your feedback. The current draft will not be sent.'),controls);form.onsubmit=async e=>{e.preventDefault();if(form.reportValidity())try{await act('changes',{feedback:input.value});}catch(error){showError(form,error);}};openEditor(form);
   },'outline-button'));
   if(!retry)footer.append(button('Decline',()=>act('deny'),'subtle-button'));
-  if(pending&&card.email_send&&!card.forced&&!previewMissing){const more=el('details','connector-send-policy');more.append(el('summary','','Sending permissions'),el('p','',`Allow ${botName||'this bot'} to send future emails through this same connection without asking. Other connector actions keep their existing permissions.`),button('Approve & allow future emails',()=>act('approve',{choice:'always_allow_email'}),'outline-button'));content.append(more);}
+  if(pending&&card.email_send&&!slackReply&&!card.forced&&!previewMissing){const more=el('details','connector-send-policy');more.append(el('summary','','Sending permissions'),el('p','',`Allow ${botName||'this bot'} to send future emails through this same connection without asking. Other connector actions keep their existing permissions.`),button('Approve & allow future emails',()=>act('approve',{choice:'always_allow_email'}),'outline-button'));content.append(more);}
  }else footer.append(button('Chat about this',()=>onDiscuss(card),inline?'subtle-button connector-inline-discuss':'outline-button',inline?'reply':undefined));
  root.append(footer);
  if(emailNotice){
