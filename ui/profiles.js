@@ -389,14 +389,21 @@ export function createProfileUI({getToken,setToken,connect,beforeSwitch,restoreA
     form.onsubmit=e=>{e.preventDefault();run(async()=>{const value=await api('password',{current_password:current.value,password:next.value});current.value='';next.value='';saveToken(value.token);await connected();d.close();notice('Password changed.');},submit);};
   }
   const menuIcon=path=>{const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d',path);svg.append(p);return svg;};
-  let menuRequest=0,menuObserver=null;
-  function closeMenu(focus=false){menuRequest++;menuObserver?.disconnect();menuObserver=null;$('profile-menu')?.remove();$('switch-profiles')?.setAttribute('aria-expanded','false');if(focus)$('switch-profiles')?.focus({preventScroll:true});}
-  function positionMenu(){
-    const root=$('profile-menu');if(!root)return;
-    const box=$('switch-profiles').getBoundingClientRect(),above=box.top-14,below=innerHeight-box.bottom-14;
-    root.style.maxHeight=Math.max(80,Math.min(700,Math.max(above,below)))+'px';
-    root.style.left=Math.max(8,Math.min(box.right-root.offsetWidth,innerWidth-root.offsetWidth-8))+'px';
-    root.style.top=(above>=below?Math.max(8,box.top-root.offsetHeight-6):box.bottom+6)+'px';
+  let menuRequest=0;
+  function closeMenu(focus=false){menuRequest++;$('profile-menu')?.remove();$('switch-profiles')?.setAttribute('aria-expanded','false');if(focus)$('switch-profiles')?.focus({preventScroll:true});}
+  // Anchor both menus to the name, including when the rail stacks the controls.
+  function positionAccountMenus() {
+    const menus = document.querySelectorAll('#identity-menu, #profile-menu');
+    if (!menus.length) return;
+    const anchor = ($('identity-button') || $('switch-profiles')).getBoundingClientRect();
+    const gap = 8;
+    const above = anchor.top, below = innerHeight - anchor.bottom;
+    for (const menu of menus) {
+      menu.style.left = Math.max(gap, Math.min(anchor.left, innerWidth - menu.offsetWidth - gap)) + 'px';
+      menu.style.bottom = above >= below ? innerHeight - anchor.top + gap + 'px' : 'auto';
+      menu.style.top = above >= below ? 'auto' : anchor.bottom + gap + 'px';
+      menu.style.maxHeight = Math.min(700, Math.max(above, below) - 2 * gap) + 'px';
+    }
   }
   async function menu() {
     if($('profile-menu')){closeMenu();return;}
@@ -428,7 +435,7 @@ export function createProfileUI({getToken,setToken,connect,beforeSwitch,restoreA
     if(window.__KINDRED_PROFILE_HOST)action('Manage saved accounts',serverPicker,'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M20 8v6 M17 11h6');
     if(!signedOut&&projection?.admin)action('Server administration',admin,'M4 3h16v7H4z M4 14h16v7H4z M8 6h.01 M8 17h.01');
     if(projection?.legacy)action(projection.claim_available?'Set up your account':'Sign in to your account',()=>authentication(projection.claim_available?'register':'login'),'M10 17l5-5-5-5 M3 12h12 M15 3h6v18h-6');
-    root.append(actions);document.body.append(root);$('switch-profiles').setAttribute('aria-expanded','true');positionMenu();menuObserver=new ResizeObserver(positionMenu);menuObserver.observe(root);
+    root.append(actions);document.body.append(root);$('switch-profiles').setAttribute('aria-expanded','true');positionAccountMenus();
     root.querySelector('button:not([aria-disabled=true])')?.focus({preventScroll:true});
   }
   async function init(pairCode) {
@@ -443,7 +450,6 @@ export function createProfileUI({getToken,setToken,connect,beforeSwitch,restoreA
     const control=button('',menu,'profile-switch-button');control.append(menuIcon('M4 7h16m-4-4 4 4-4 4 M20 17H4m4-4-4 4 4 4'));control.setAttribute('aria-expanded','false');control.setAttribute('aria-controls','profile-menu');control.id='switch-profiles';control.setAttribute('aria-haspopup','menu');$('identity-row').append(control);paint();
     document.addEventListener('click',e=>{if(!e.target.closest('#profile-menu,#switch-profiles'))closeMenu();});
     document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('profile-menu')){e.preventDefault();closeMenu(true);}const menu=$('profile-menu');if(menu&&e.key==='Tab'){closeMenu(true);return;}if(menu&&['ArrowUp','ArrowDown','Home','End'].includes(e.key)){e.preventDefault();const controls=[...menu.querySelectorAll('button:not([aria-disabled=true]):not(:disabled)')],at=controls.indexOf(document.activeElement),next=e.key==='Home'?0:e.key==='End'?controls.length-1:(at+(e.key==='ArrowDown'?1:-1)+controls.length)%controls.length;controls[next]?.focus();}});
-    window.addEventListener('resize',positionMenu);
     setInterval(()=>{if(!document.hidden)refresh().catch(()=>{});},15000);
     }
     if(!pairCode&&!getToken()&&!new URLSearchParams(location.search).has('legacy')){
@@ -511,5 +517,5 @@ export function createProfileUI({getToken,setToken,connect,beforeSwitch,restoreA
   }
 
   async function disconnect(){if(enabled&&projection&&!projection.legacy)await api('logout',{});}
-  return {init,connected,refresh,disconnect,connectMobile,checkSession,signinAction,signedOut:()=>signedOut,enabled:()=>enabled,projection:()=>projection};
+  return {init,connected,refresh,disconnect,connectMobile,checkSession,signinAction,positionAccountMenus,signedOut:()=>signedOut,enabled:()=>enabled,projection:()=>projection};
 }

@@ -2723,16 +2723,22 @@ input[type="checkbox"]:checked::after {
   color: var(--muted);
   line-height: 1.7;
 }
-.identity-menu {
+.identity-menu,
+.profile-menu {
   position: fixed;
-  z-index: 80;
-  width: 224px;
-  padding: 6px;
+  width: 280px;
+  max-width: calc(100vw - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 7px;
   border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--sidebar);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--fg);
   box-shadow: 0 12px 40px #0005;
 }
+.identity-menu {z-index:80;}
+.profile-menu {z-index:1000;}
 .identity-menu-item {
   display: flex;
   align-items: center;
@@ -3248,7 +3254,7 @@ html[data-motion="off"] .avatar-popover,html[data-motion="off"] .preview-open {t
 .jump-latest-count {position:absolute;right:-6px;top:-6px;min-width:18px;height:18px;padding:0 4px;display:grid;place-items:center;border-radius:12px;background:var(--user-bubble);color:var(--user-fg);font-size:11px;line-height:18px;font-variant-numeric:tabular-nums;box-shadow:0 0 0 2px var(--bg);pointer-events:none;}
 @media(hover:hover){.jump-latest:hover{background:var(--hover);color:var(--fg);}}
 @media(pointer:coarse){.jump-latest{width:44px;height:44px;}}
-.new-menu:not([hidden]),.identity-menu {transform-origin:bottom left;animation:menu-appear .16s ease-out;}
+.new-menu:not([hidden]),.identity-menu,.profile-menu {transform-origin:bottom left;animation:menu-appear .16s ease-out;}
 @keyframes menu-appear {from {opacity:0;transform:translateY(4px);}to {opacity:1;transform:none;}}
 .toast:not([hidden]) {animation:toast-enter .18s ease-out;}
 @keyframes toast-enter {from {opacity:0;translate:0 4px;}to {opacity:1;translate:0 0;}}
@@ -3702,7 +3708,6 @@ html[data-motion="off"] #composer,html[data-motion="off"] .composer-reply .icon-
 .profile-switch-button {position:relative;flex:0 0 32px;width:32px;height:32px;border:0;border-radius:9px;background:transparent;color:var(--muted);font-size:calc(21px * var(--text-scale, 1));cursor:pointer;}
 .profile-switch-button:hover {background:var(--hover);color:var(--fg);}
 .profile-switch-button.has-profile-activity::after {content:'';position:absolute;right:2px;top:2px;width:7px;height:7px;border-radius:50%;background:#4d9df7;box-shadow:0 0 0 2px var(--panel);}
-.profile-menu {position:fixed;z-index:1000;width:280px;max-height:min(540px,80vh);overflow:auto;padding:8px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--fg);box-shadow:0 12px 40px #0003;}
 .profile-menu-label {font-size:calc(11px * var(--text-scale, 1));color:var(--muted);padding:6px 10px 9px;}
 .profile-menu-row {display:flex;align-items:center;gap:12px;text-align:left;width:100%;padding:10px;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:calc(13px * var(--text-scale, 1));}
 .profile-menu-row:hover,.profile-menu-row:focus-visible {background:var(--hover);outline:2px solid transparent;}
@@ -4454,7 +4459,6 @@ html[data-motion="off"] .provider-retry-dots>span{animation:none}
 @media(prefers-reduced-motion:reduce){.document-stack-summary>.icon:last-child{transition:none}}
 html[data-motion='off'] .document-stack-summary>.icon:last-child{transition:none}
 
-.profile-menu{width:300px;max-width:calc(100vw - 16px);padding:6px;border-radius:11px;background:var(--surface);color:var(--fg);overscroll-behavior:contain;animation:popover-enter .14s ease-out}
 .profile-menu-label{padding:7px 9px;font-size:11px}
 .profile-menu-row{gap:9px;padding:9px;font-size:12px;min-width:0;line-height:1.4}
 .profile-menu-row>svg,.profile-switch-button>svg{width:17px;height:17px;flex:none;color:var(--muted)}

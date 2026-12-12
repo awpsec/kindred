@@ -17,7 +17,6 @@
 .sidebar-bottom > [hidden] {display:none!important;}
 .identity-button {border:1px solid var(--line);border-radius:24px;background:var(--surface);min-height:36px;padding:4px 9px;}
 .identity-button:hover,.identity-button[aria-expanded="true"] {background:var(--hover);}
-.identity-menu {min-width:220px;max-width:calc(100vw - 24px);padding:7px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:0 12px 40px #0005;}
 .identity-menu-item {border-radius:8px;padding:9px 11px;}
 .sidebar :is(.bot-link,.pinned-bot).has-unread {background:color-mix(in srgb,var(--fg) 4%,var(--sidebar));box-shadow:none;}
 .sidebar :is(.bot-link,.pinned-bot):is(.active,.has-unread.active) {background:var(--selected);box-shadow:none;outline:none;}
@@ -379,7 +378,6 @@ html[data-motion=off] :is(.composer-menu,.message-action-menu,.command-options,.
 /* Row titles read the same whether the row is a <label> or a <div>. */
 #settings-dialog label.setting-row>.setting-label {color:var(--fg);}
 /* The account switcher is the same kind of menu as the identity menu beside it. */
-.profile-menu {width:280px;padding:7px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:0 12px 40px #0005;}
 .profile-menu-label {padding:6px 11px 4px;font-size:calc(11px * var(--text-scale, 1));color:var(--muted);}
 .profile-menu-row {gap:11px;padding:9px 11px;border-radius:8px;font-size:calc(13px * var(--text-scale, 1));}
 .profile-menu-row:hover,.profile-menu-row:focus-visible {background:var(--selected);outline:none;}

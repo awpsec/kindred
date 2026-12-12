@@ -4935,6 +4935,8 @@ $("search").oninput = renderSidebar;
 $("mobile-menu").onclick = () => $("app").classList.toggle("sidebar-open");
 $("settings-button").onclick = () => perform(() => openSettings());
 $("identity-button").onclick = toggleIdentityMenu;
+window.addEventListener("resize", profilesUI.positionAccountMenus);
+new ResizeObserver(profilesUI.positionAccountMenus).observe($("identity-row"));
 $("settings-title").parentElement.prepend(settingsHeaderArt());
 $("settings-close").onclick = () => $("settings-dialog").close();
 $('settings-dialog').addEventListener('close',()=>{if($('settings-dialog').open)return;settingsRevision++;settingsRequest?.abort('settings-navigation');settingsMotion?.cancel();settingsMotion=null;});
@@ -9113,9 +9115,7 @@ function toggleIdentityMenu() {
   document.body.append(menu);
   menu.querySelector('button')?.focus({preventScroll:true});
   $("identity-button").setAttribute("aria-expanded","true");
-  const anchor = $("identity-button").getBoundingClientRect();
-  menu.style.left = anchor.left + "px";
-  menu.style.bottom = innerHeight - anchor.top + 8 + "px";
+  profilesUI.positionAccountMenus();
 }
 async function renderProviderUsage(root,provider) {
   root.replaceChildren();
