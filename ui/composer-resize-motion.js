@@ -64,5 +64,6 @@ export function installComposerResizeMotion(form, editor, {allowed, chat}) {
   document.fonts.ready.then(()=>{if(!effects.length)previous=snapshot();});
   editor.addEventListener('compositionstart',stop);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
-  return {stop,animation:()=>effects[0]||null};
+  const resetForChat=()=>{if(previous?.chat!==chat()){stop();previous=snapshot();}};
+  return {stop,resetForChat,animation:()=>effects[0]||null};
 }

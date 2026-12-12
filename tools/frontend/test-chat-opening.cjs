@@ -2,8 +2,8 @@ const {chromium,webkit}=require(process.env.KINDRED_PLAYWRIGHT_MODULE||'playwrig
 const {server,token}=require('./fixtures/desktop.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 (async()=>{
- await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port,engine=process.env.WEBKIT?'webkit':'edge';
- const browser=await(process.env.WEBKIT?webkit:chromium).launch(process.env.WEBKIT?{headless:true}:{channel:'msedge',headless:true});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port,engine=process.env.WEBKIT?'webkit':process.env.KINDRED_TEST_CHROMIUM?'chromium':'edge';
+ const browser=await(process.env.WEBKIT?webkit:chromium).launch({headless:true,...(engine==='edge'?{channel:'msedge'}:{})});
  try{
   const context=await browser.newContext({viewport:{width:1100,height:800}}),p=await context.newPage(),errors=[],requests=[];
   p.setDefaultTimeout(12000);p.on('pageerror',e=>errors.push(e.message));
@@ -27,19 +27,21 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     if(id==='dm-izabella'&&before===100){olderStarted=true;await olderGate;}
     if(id==='dm-izabella'&&delayCached)await new Promise(r=>setTimeout(r,delayCached));
     let rows=all.filter(m=>(inclusive?m.seq>=after:m.seq>after)&&m.seq<before);rows=after>=0?rows.slice(0,limit):rows.slice(-limit);
+    // Simulate a short unread page, even when the client requests the full tail.
+    if(id==='dm-izabella'&&unread&&before===Infinity&&after<0)rows=rows.slice(-1);
     return send({chat:chats.find(c=>c.id===id),messages:rows,page:{has_before:!!rows.length&&rows[0].seq>1,has_after:!!rows.length&&rows.at(-1).seq<all.at(-1).seq}});
    }
    return route.continue();
   });
   await p.goto(origin);const area=p.locator('#content'),loading=p.locator('#chat-loading'),open=name=>p.locator('#bots').getByRole('button',{name,exact:true}).click();
   await area.locator('[data-message="20"]').waitFor();await loading.waitFor({state:'detached'});
-  await open('Izabella');await loading.waitFor();await p.waitForFunction(()=>document.querySelector('#chat-loading')?.textContent==='Loading conversation…');
+  await open('Izabella');await loading.waitFor();assert.equal(await loading.textContent(),'Opening conversation…');
   await until(()=>olderStarted);
-  assert.equal(await area.getAttribute('aria-busy'),'true');assert(await area.evaluate(n=>n.inert));assert.equal(await area.evaluate(n=>getComputedStyle(n).visibility),'hidden');assert.equal(await loading.locator('.character').count(),1);
-  assert.equal(await loading.locator('.character').evaluate(n=>getComputedStyle(n).animationName),'chat-loading-bob');
-  const out=path.resolve(__dirname,'../../test-results/chat-opening');fs.mkdirSync(out,{recursive:true});await p.screenshot({path:path.join(out,engine+'-loading.png')});
-  await p.emulateMedia({reducedMotion:'reduce'});assert.equal(await loading.locator('.character').evaluate(n=>getComputedStyle(n).animationName),'none');await p.emulateMedia({reducedMotion:'no-preference'});
-  await p.evaluate(()=>document.documentElement.dataset.motion='off');assert.equal(await loading.locator('.character').evaluate(n=>getComputedStyle(n).animationName),'none');await p.evaluate(()=>document.documentElement.dataset.motion='on');
+  assert.equal(await area.getAttribute('aria-busy'),'true');assert(await area.evaluate(n=>n.inert));assert.equal(await area.evaluate(n=>getComputedStyle(n).visibility),'hidden');assert.equal(await loading.getAttribute('role'),'status');
+  assert.equal(await loading.evaluate(n=>getComputedStyle(n).animationName),'chat-loading-reveal');
+  const out=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../../test-results/chat-opening');fs.mkdirSync(out,{recursive:true});await p.screenshot({path:path.join(out,engine+'-loading.png')});
+  await p.emulateMedia({reducedMotion:'reduce'});assert.equal(await loading.evaluate(n=>getComputedStyle(n).animationName),'none');await p.emulateMedia({reducedMotion:'no-preference'});
+  await p.evaluate(()=>document.documentElement.dataset.motion='off');assert.equal(await loading.evaluate(n=>getComputedStyle(n).animationName),'none');await p.evaluate(()=>document.documentElement.dataset.motion='on');
   releaseOlder();await until(()=>detailStarted);assert(await loading.isVisible(),'Keep the loader while historical run details are still needed');assert.equal(await area.evaluate(n=>getComputedStyle(n).visibility),'hidden');
   releaseDetail();await loading.waitFor({state:'detached'});assert.equal(await area.locator('[data-message]').count(),50);assert.equal(await area.getAttribute('aria-busy'),null);assert(!(await area.evaluate(n=>n.inert)));
   assert(requests.some(r=>r.id==='dm-izabella'&&r.before===100&&r.limit===49),'Fetch preceding context before revealing the newest unread message');

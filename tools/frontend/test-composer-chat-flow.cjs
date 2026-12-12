@@ -46,7 +46,7 @@ const assert=require('node:assert/strict');
   assert(!sendFrames.some(f=>f.empty&&!f.inserted),'Never collapse before the accepted message is rendered');
   assert(await p.locator('#content').evaluate(n=>n.scrollHeight-n.scrollTop-n.clientHeight<3));assert.equal(messages.at(-1).text,draft);
   // Reading older messages must not be displaced by editing a draft.
-  await p.locator('#content').evaluate(n=>{n.dispatchEvent(new WheelEvent('wheel',{deltaY:-400}));n.scrollTop-=600;});await p.waitForTimeout(100);
+  await p.locator('#content').evaluate(n=>{n.dispatchEvent(new WheelEvent('wheel',{deltaY:-400}));n.scrollTop-=600;});await p.waitForTimeout(20);
   const anchor=await p.locator('#content').evaluate(n=>{const top=n.getBoundingClientRect().top,row=[...n.children].find(c=>c.dataset.message&&c.getBoundingClientRect().bottom>top);return {id:row.dataset.message,y:row.getBoundingClientRect().top};});
   await sample(draft);await sample('');const y=await p.locator('[data-message="'+anchor.id+'"]').evaluate(n=>n.getBoundingClientRect().top);assert(Math.abs(y-anchor.y)<2);assert(await p.locator('.jump-latest').isVisible());
   await p.locator('.jump-latest').click();await p.waitForTimeout(200);

@@ -4991,6 +4991,7 @@ $("composer").onsubmit = (e) => {
     if(text.length>4000){notice('Responses are limited to 4,000 characters.',true);return;}
     void perform(()=>submitQuestion(answer.q,{custom:text}),$('send')).finally(syncQuestionComposer);return;
   }
+  let settleSend;
   perform(async () => {
     const commandDraft=$("prompt").value,commandChat=composerChatId();
     const library=state.chat?.shared?false:await commandsUI?.beforeSend();
@@ -5017,6 +5018,9 @@ $("composer").onsubmit = (e) => {
     const chat =
       state.chat || state.chats.find((c) => c.id === `dm-${state.bot.id}`);
     followChatLatest();
+    // Replacing the transcript and collapsing the draft can both clamp scrollTop.
+    // Keep the send pinned through layout, unless a gesture or chat switch cancels it.
+    settleSend=beginChatLayoutChange('send');
     if (chat) {
       const payload={prompt,delivery_mode:'steer',mentions:state.chat?[...new Set([...mentions,...(state.draftRecipients.get(selectedChatId)||[])])]:[],files:files.map(f=>f.id),reply_to:submittedReply?.seq??null,...(submittedReply?.excerpt?{reply_excerpt:submittedReply.excerpt}:{})};
       const old=state.pendingSends.get(selectedChatId);
@@ -5037,7 +5041,7 @@ $("composer").onsubmit = (e) => {
       try{
         // A poll started before POST may not contain the newly accepted message.
         if(entry.pending)await entry.pending;
-        await renderSharedChat(chat,true);
+        if(composerChatId()===selectedChatId)await renderSharedChat(chat,true);
       }catch{/* Sending succeeded; the normal refresh below retries history. */}
     }
     const pending = pendingFiles.get(selectedChatId) || [];
@@ -5055,7 +5059,7 @@ $("composer").onsubmit = (e) => {
     }
     persistConversation();
     await refresh(true);
-  }, $("send"));
+  }, $("send")).finally(()=>settleSend?.());
 };
 // WKWebView paints native text feedback separately from the DOM. Keep the
 // Mac writing surface at its final coordinates, including during reply changes.
@@ -5159,7 +5163,7 @@ if(window.__KINDRED_MOBILE_PLATFORM!=='ios'){
 window.addEventListener('kindred-interface-font-change',()=>requestAnimationFrame(()=>{$('composer').classList.remove('is-multiline');resizeComposer();}));
 // The composer remains a floating surface. Reserve space for all chat rows,
 // including working avatars and collaboration waits.
-const composerSpace={height:null,target:0,frame:0};
+const composerSpace={height:null,target:0,frame:0,untrackedGrowth:0};
 // The surface and viewport share one animation clock. Only scrollTop changes
 // between frames; transcript padding is reserved once, and text is never scaled.
 let composerReadingMotion=null;
@@ -5217,7 +5221,12 @@ function setComposerClearance(height,moveReadingEdge=false){
     // scroll container, avoiding full-transcript style work during typing.
     const padding=height+10,animation=moveReadingEdge?composerResizeMotion.animation():null;
     content.style.scrollPaddingBottom=(height+12)+'px';
-    const target=previousHeight!==null?(previousMotion?.target??previousTop)+height-previousHeight:previousTop;
+    // A draft may have grown while a scroll gesture owned the viewport.
+    // Undo only the part of that growth that actually moved the reader.
+    const delta=height-(previousHeight??height);
+    const skipped=moveReadingEdge&&!chatScroll.follow?Math.min(composerSpace.untrackedGrowth,Math.max(0,-delta)):0;
+    composerSpace.untrackedGrowth-=skipped;
+    const target=(previousMotion?.target??previousTop)+delta+skipped;
     if(animation&&motionAllowed()&&!chatScroll.disclosureSummary){
       // Keep the old space during shrink so the browser cannot clamp to the
       // final offset before the surface has moved. Release it on completion.
@@ -5245,7 +5254,10 @@ function settleComposerClearance(){
 const composerClearance=new ResizeObserver(()=>{
   const area=$('composer-area'),chat=composerChatId(),to=area.hidden?0:area.getBoundingClientRect().height+24;
   const width=area.offsetWidth,from=composerSpace.height??to,sameChat=chatScroll.view===chat;
-  const moveReadingEdge=sameChat&&composerSpace.chat===chat&&composerSpace.mobile===false&&composerSpace.width===width&&!chatOpening&&!chatScroll.rendering&&!chatScroll.layout&&performance.now()>=chatScroll.gestureUntil;
+  const sameLayout=sameChat&&composerSpace.chat===chat&&composerSpace.mobile===false&&composerSpace.width===width&&!chatOpening&&!chatScroll.rendering&&!chatScroll.layout;
+  const moveReadingEdge=sameLayout&&performance.now()>=chatScroll.gestureUntil;
+  if(!sameLayout||chatScroll.follow)composerSpace.untrackedGrowth=0;
+  else if(!moveReadingEdge)composerSpace.untrackedGrowth=Math.max(0,composerSpace.untrackedGrowth+to-from);
   composerSpace.chat=chat;composerSpace.width=width;composerSpace.target=to;
   cancelAnimationFrame(composerSpace.frame);composerSpace.frame=0;
   // WebKitGTK must lay out and repaint the scrolling SVG transcript after each
@@ -6951,10 +6963,17 @@ function acceptHistoryPage(entry,data){
   entry.messages=data.messages.slice(-CHAT_WINDOW_SIZE);entry.loaded=true;
   entry.hasBefore=!!data.page?.has_before;entry.hasAfter=!!data.page?.has_after;entry.error=null;entry.wantLatest=false;
 }
+function followingHistory(entry){
+  // A request can finish while a different conversation is on screen.
+  return chatScroll.view===entry.id?chatScroll.follow:(entry.scroll?.follow??true);
+}
 async function syncChatHistory(entry,signal){
-  if(entry.pending){await entry.pending;return;}
+  if(entry.pending){
+    await entry.pending;
+    if(entry.pending||!entry.wantLatest||!followingHistory(entry)||currentConversationId()!==entry.id)return;
+  }
   const query={limit:Math.max(CHAT_PAGE_SIZE,entry.messages.length)};
-  if(entry.loaded && entry.messages.length && !(chatScroll.follow && (!entry.hasAfter || entry.wantLatest))){
+  if(entry.loaded && entry.messages.length && !(followingHistory(entry) && (!entry.hasAfter || entry.wantLatest))){
     query.after=entry.messages[0].seq;query.inclusive=true;
     if(entry.hasAfter)query.before=entry.messages.at(-1).seq;
     else query.limit=CHAT_WINDOW_SIZE;
@@ -6964,6 +6983,9 @@ async function syncChatHistory(entry,signal){
   if(opening){delete query.before;delete query.after;delete query.inclusive;query.limit=CHAT_PAGE_SIZE;entry.wantLatest=true;if(currentConversationId()===entry.id){chatScroll.follow=true;chatScroll.anchor=null;}}
   entry.pending=(async()=>{
     const data=await messagePage(entry,query,signal);
+    // A bounded poll started before Send or Latest cannot satisfy a request
+    // for the tail. Keep that request intact for the next history read.
+    if(query.after!==undefined&&data.page?.has_after&&entry.wantLatest&&followingHistory(entry))return;
     if(opening)boundary.fetched=true;
     entry.pendingWaits=data.pending_waits||[];entry.waitingStates=data.waiting_states;entry.commands=data.commands||[];
     // A reading gesture during a tail refresh takes precedence over removing its anchor.
@@ -6998,14 +7020,19 @@ async function loadHistoryPage(direction,fromScroll=false){
     const area=$('content');
     if(fromScroll&&(direction==='older'?area.scrollTop>=180:area.scrollHeight-area.scrollTop-area.clientHeight>=180))return;
   }
-  if(!(direction==='older'?entry.hasBefore:entry.hasAfter))return;
-  if(direction==='older')chatScroll.follow=false;
+  if(!(direction==='older'?entry.hasBefore:entry.hasAfter)||fromScroll&&chatScroll.follow&&entry.wantLatest)return;
+  // A short transcript can expose the older edge without a reading gesture.
+  // Fill spare space without unpinning the tail or paging it out of the window.
+  if(direction==='older'&&fromScroll&&chatScroll.follow){
+    if(entry.hasAfter||entry.messages.length+CHAT_PAGE_SIZE>CHAT_WINDOW_SIZE)return;
+  }else if(direction==='older')chatScroll.follow=false;
   captureChatAnchor();entry.error=null;
   const query=direction==='older'?{before:entry.messages[0].seq}:{after:entry.messages.at(-1).seq};
   const control=$('content').querySelector('[data-history="'+direction+'"]');
   if(control){control.textContent='Loading messages…';control.disabled=true;}
   entry.pending=(async()=>{
     const data=await messagePage(entry,query),merged=[...new Map([...entry.messages,...data.messages].map(m=>[m.seq,m])).values()].sort((a,b)=>a.created-b.created || (a.history_order && b.history_order ? a.history_order.localeCompare(b.history_order) : a.seq-b.seq));
+    if(entry.wantLatest&&followingHistory(entry))return;
     let start=direction==='older'?0:Math.max(0,merged.length-CHAT_WINDOW_SIZE);
     const anchor=chatScroll.view===id && !chatScroll.follow && chatScroll.anchor?.key;
     const members=new Set(chatScroll.anchor?.members||[anchor]);
@@ -7350,7 +7377,11 @@ function quietPastInterruption(group,message,entry){
 async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
   const id=chat.id,entry=conversationHistory(id),liveArea=$('content'),area=node('div');
   if(mode==='sync')await syncChatHistory(entry,signal);
-  if(currentConversationId()!==id || !entry.loaded)return;
+  if(currentConversationId()!==id || chatHistory.get(id)!==entry || !entry.loaded)return;
+  // A poll can still be loading run details when Send renders a newer page.
+  // Only commit details and rows belonging to the current history snapshot.
+  const snapshot=entry.messages;
+  const current=()=>currentConversationId()===id && chatHistory.get(id)===entry && entry.messages===snapshot;
   renderNametagStatus();
   renderRequestTray(chat,entry);
   const data={messages:entry.messages.filter(m=>!withdrawnQueueMessage(m,id))},visibleRuns=new Set(data.messages.filter(m=>['assistant','result','task_progress'].includes(m.kind)).map(m=>m.run_id).filter(Boolean));
@@ -7370,11 +7401,14 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
     });
     // Old visible results may no longer be in the recent-runs feed.
     for(let i=0;i<pending.length;i+=8){
-      if(currentConversationId()!==id)return;
-      await Promise.all(pending.slice(i,i+8).map(async runId=>state.details.set(runId,await api('/runs/'+runId,'GET',undefined,{signal}))));
+      if(!current())return;
+      await Promise.all(pending.slice(i,i+8).map(async runId=>{
+        const detail=await api('/runs/'+runId,'GET',undefined,{signal});
+        if(current())state.details.set(runId,detail);
+      }));
     }
   }
-  if (currentConversationId() !== id) return;
+  if(!current())return;
   const durableReplies=data.messages.some(m=>Object.hasOwn(m,'source_event_seq'));
   if(mode==='sync' && durableReplies && !entry.hasAfter) {
     const persisted=new Set(data.messages.map(m=>m.source_event_seq)),latest=data.messages.at(-1)?.created||0;
@@ -9995,20 +10029,21 @@ function saveAvatarChoice(bot,patch){
 }
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.avatar-menu'))closeAvatarMenus();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeAvatarMenus();$('new-menu').hidden=true;}});
-const chatScroll={view:null,follow:true,direction:0,touchY:null,gestureUntil:0,anchor:null,top:0,rendering:false,frame:0,layout:null,disclosure:null,disclosureSummary:null,disclosureFrame:0};
+const chatScroll={view:null,follow:true,direction:0,touchY:null,gestureUntil:0,anchor:null,top:0,rendering:false,frame:0,layout:null,send:null,disclosure:null,disclosureSummary:null,disclosureFrame:0};
 // Width changes can clamp scrollTop and dispatch a scroll event before the
 // resize observer runs. Preserve reading intent through the entire pane motion;
 // browser layout corrections must never be mistaken for a person's scroll.
-function beginChatLayoutChange(){
+// A send and a pane transition can overlap. Each settles independently.
+function beginChatLayoutChange(slot='layout'){
   finishComposerReadingMotion();
   if(!chatScroll.follow)captureChatAnchor();
-  const layout={view:chatScroll.view};chatScroll.layout=layout;
+  const layout={view:chatScroll.view};chatScroll[slot]=layout;
   return ()=>{
-    if(chatScroll.layout!==layout)return;
+    if(chatScroll[slot]!==layout)return;
     restoreChatPosition();
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
-      if(chatScroll.layout!==layout)return;
-      restoreChatPosition();chatScroll.layout=null;
+      if(chatScroll[slot]!==layout)return;
+      restoreChatPosition();chatScroll[slot]=null;
     }));
   };
 }
@@ -10118,8 +10153,13 @@ function beginChatRender(view){
   questionFocus=focused?.closest('.question-card') && chatScroll.view===view?{id:focused.closest('.question-card').dataset.questionId,target:focused.dataset.questionFocus,start:focused.selectionStart,end:focused.selectionEnd}:null;
   if(chatScroll.view!==view){
     finishComposerReadingMotion(false);
+    // An equally tall draft does not trigger either resize observer on a chat
+    // switch. Start the next edit with this conversation's composer geometry.
+    composerResizeMotion.resetForChat();composerSpace.untrackedGrowth=0;
+    const composer=$('composer-area');
+    if(composerSpace.height===(composer.hidden?0:composer.getBoundingClientRect().height+24))composerSpace.chat=composerChatId();
     chatScroll.direction=0;chatScroll.touchY=null;chatScroll.gestureUntil=0;
-    chatScroll.layout=null;chatScroll.disclosure=null;chatScroll.disclosureSummary=null;
+    chatScroll.layout=null;chatScroll.send=null;chatScroll.disclosure=null;chatScroll.disclosureSummary=null;
     const saved=chatHistory.get(view)?.scroll;
     chatScroll.view=view;chatScroll.follow=saved?.follow??true;chatScroll.anchor=saved?.anchor??null;chatScroll.top=saved?.top??0;
   }
@@ -10149,7 +10189,7 @@ function endChatRender(){
   if(questionFocus){const card=[...$('content').querySelectorAll('.question-card')].find(c=>c.dataset.questionId===questionFocus.id),control=card&&[...card.querySelectorAll('[data-question-focus]')].find(n=>n.dataset.questionFocus===questionFocus.target);(control||card)?.focus({preventScroll:true});if(control?.tagName==='TEXTAREA'&&questionFocus.start!==null)control.setSelectionRange(questionFocus.start,questionFocus.end);questionFocus=null;}
 }
 function followChatLatest(){
-  finishComposerReadingMotion();
+  finishComposerReadingMotion();composerSpace.untrackedGrowth=0;
   cancelQuotedNavigation();
   chatScroll.disclosure=null;chatScroll.disclosureSummary=null;
   chatScroll.follow=true;chatScroll.direction=0;chatScroll.gestureUntil=0;chatScroll.anchor=null;
@@ -10166,6 +10206,9 @@ $('content').addEventListener('scroll',()=>{
   // scroll; keep following the finite animation until a real gesture cancels it.
   if(chatScroll.follow&&chatScroll.disclosure?.getAnimations({subtree:true}).some(a=>a.playState==='running'&&Number.isFinite(a.effect?.getComputedTiming().endTime))){restoreChatPosition();return;}
   if(Math.abs(area.scrollTop-chatScroll.top)<1)return;
+  // A queued layout scroll may precede the frame that settles the first reply.
+  // Reading gestures already cancelled that frame and released follow.
+  if(chatScroll.follow&&(chatScroll.send?.view===chatScroll.view||chatScroll.frame||composerReadingMotion)){restoreChatPosition();return;}
   finishComposerReadingMotion(false);
   cancelAnimationFrame(chatScroll.frame);chatScroll.frame=0;
   const entry=chatHistory.get(currentConversationId());
@@ -10184,7 +10227,7 @@ $('content').addEventListener('scroll',()=>{
 function readingGesture(e){
   if(chatOpening)return;
   if(e.type==='wheel'&&e.deltaY===0)return;
-  if((e.type==='pointerdown'||e.type==='keydown'&&e.key===' ')&&chatScroll.follow&&e.target.closest('summary,button[aria-expanded]')===chatScroll.disclosureSummary)return;
+  if((e.type==='pointerdown'||e.type==='keydown'&&e.key===' ')&&chatScroll.follow&&chatScroll.disclosureSummary&&e.target.closest('summary,button[aria-expanded]')===chatScroll.disclosureSummary)return;
   if(e.type==='keydown'&&(!['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key)||e.target.closest('input,textarea,[contenteditable=true]')))return;
   finishComposerReadingMotion(false);
   // At a clamped edge a wheel/key gesture may produce no scroll event.
@@ -10207,7 +10250,7 @@ function readingGesture(e){
     chatScroll.touchY=y??null;
   }else if(e.type==='pointerdown')chatScroll.direction=0;
   chatScroll.gestureUntil=['wheel','touchmove','keydown'].includes(e.type)?performance.now()+150:0;
-  chatScroll.layout=null;chatScroll.disclosure=null;chatScroll.disclosureSummary=null;chatScroll.follow=false;chatScroll.rendering=false;captureChatAnchor();
+  chatScroll.layout=null;chatScroll.send=null;chatScroll.disclosure=null;chatScroll.disclosureSummary=null;chatScroll.follow=false;chatScroll.rendering=false;captureChatAnchor();
   cancelAnimationFrame(chatScroll.frame);chatScroll.frame=0;
 }
 for(const name of ['wheel','touchstart','touchmove','pointerdown','keydown'])$('content').addEventListener(name,readingGesture,{passive:true});
