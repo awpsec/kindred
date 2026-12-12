@@ -46,7 +46,15 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   releaseDetail();await loading.waitFor({state:'detached'});assert.equal(await area.locator('[data-message]').count(),50);assert.equal(await area.getAttribute('aria-busy'),null);assert(!(await area.evaluate(n=>n.inert)));
   assert(requests.some(r=>r.id==='dm-izabella'&&r.before===100&&r.limit===49),'Fetch preceding context before revealing the newest unread message');
   const ready=await area.evaluate(n=>({top:n.scrollTop,height:n.scrollHeight,client:n.clientHeight}));assert(ready.height>ready.client);assert(ready.top>0,'Opening unread position was restored');
-  await area.hover();await p.mouse.wheel(0,-150);await p.waitForTimeout(150);const scrolled=await area.evaluate(n=>n.scrollTop);assert(scrolled<ready.top,'Scrolling works as soon as the loader leaves');await p.waitForTimeout(250);assert(Math.abs(await area.evaluate(n=>n.scrollTop)-scrolled)<2);
+  // WebKit can still be animating the wheel gesture after 150 ms. Check for
+  // drift only once the requested movement has reached the transcript.
+  const distance=150;
+  await area.hover();await p.mouse.wheel(0,-distance);
+  await p.waitForFunction(target=>document.getElementById('content').scrollTop<=target+1,ready.top-distance);
+  const scrolled=await area.evaluate(n=>n.scrollTop);
+  assert(scrolled<ready.top,'Scrolling works as soon as the loader leaves');
+  await p.waitForTimeout(250);
+  assert(Math.abs(await area.evaluate(n=>n.scrollTop)-scrolled)<2,'Opening must not pull a reader back after scrolling');
   await open('Piper');await loading.waitFor({state:'detached'});delayCached=700;await open('Izabella');await area.locator('[data-message="100"]').waitFor({timeout:500});assert.equal(await loading.count(),0,'A ready cached chat opens immediately');assert(Math.abs(await area.evaluate(n=>n.scrollTop)-scrolled)<3);delayCached=0;await p.waitForTimeout(850);
   await open('Juniper');await loading.waitFor({state:'detached'});await area.getByText(/^Juniper message/).waitFor();assert.equal(await area.locator('[data-message]').count(),1,'A genuinely one-message chat is ready without extra requests');
   await open('Rowan');await loading.getByRole('button',{name:'Retry',exact:true}).waitFor();assert.equal(await area.getAttribute('aria-busy'),'false');assert(await loading.getByText('Could not load conversation.',{exact:true}).isVisible());

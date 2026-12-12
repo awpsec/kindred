@@ -22,12 +22,31 @@ const assert=require('node:assert/strict');
    return route.continue();
   });
   await p.goto(origin);await p.locator('[data-sidebar-id="team"]').first().click();await p.locator('.collaboration-wait-row').waitFor();await p.locator('.group-activity').waitFor();await p.waitForTimeout(400);
-  const sample=text=>p.evaluate(async text=>{
+  const sample=(text,stepMotion=false)=>p.evaluate(async ({text,stepMotion})=>{
    const area=document.querySelector('#content'),editor=document.querySelector('#prompt');
    const read=()=>({y:area.lastElementChild.getBoundingClientRect().bottom,padding:parseFloat(getComputedStyle(area).paddingBottom),top:area.scrollTop,gap:area.scrollHeight-area.scrollTop-area.clientHeight,composer:document.querySelector('#composer-area').getBoundingClientRect().top});
+   // Slow runners can skip all 180 ms of motion between two frames. Pause
+   // the actual surface animation at creation for the two trajectory checks.
+   const surface=document.querySelector('.composer-resize-surface');
+   let animation;
+   if(stepMotion)surface.animate=function(...args){
+    delete this.animate;
+    animation=this.animate(...args);animation.pause();animation.currentTime=0;
+    return animation;
+   };
    const frames=[read()];editor.focus({preventScroll:true});editor.value=text;editor.dispatchEvent(new Event('input',{bubbles:true}));frames.push(read());
+   if(stepMotion){
+    for(let i=0;i<30&&!animation;i++)await new Promise(requestAnimationFrame);
+    if(!animation)throw Error('Expected composer resize motion');
+    for(const fraction of [0,.1,.25,.5,.75,1]){
+     animation.currentTime=animation.effect.getComputedTiming().endTime*fraction;
+     await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);
+     frames.push(read());
+    }
+    animation.finish();return frames;
+   }
    const start=performance.now();while(performance.now()-start<450){await new Promise(requestAnimationFrame);frames.push(read());}return frames;
-  },text);
+  },{text,stepMotion});
   function smooth(frames,direction){
    const start=frames[0].y,end=frames.at(-1).y;assert((end-start)*direction>40,JSON.stringify({start,end}));
    assert(Math.abs(frames[1].y-start)<2,'No immediate jump');
@@ -36,7 +55,7 @@ const assert=require('node:assert/strict');
    assert(frames.at(-1).gap<3,'Keep following latest');assert(frames.at(-1).y<=frames.at(-1).composer-5,'Wait row clears composer');
   }
   const draft='First line\nSecond line\nThird line\nFourth line\nFifth line\nSixth line';
-  smooth(await sample(draft),-1);smooth(await sample(''),1);
+  smooth(await sample(draft,true),-1);smooth(await sample('',true),1);
   // Both working bots and the collaboration wait stay above a tall draft.
   await sample(draft);assert(await p.locator('.group-activity').evaluate(n=>n.getBoundingClientRect().bottom<document.querySelector('#composer-area').getBoundingClientRect().top));
   await p.evaluate(()=>{window.sendFrames=[];window.trackSend=true;const record=()=>{window.sendFrames.push({empty:!document.querySelector('#prompt').value,inserted:!!document.querySelector('[data-message="41"]')});if(window.trackSend)requestAnimationFrame(record);};requestAnimationFrame(record);});

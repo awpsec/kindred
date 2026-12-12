@@ -47,14 +47,12 @@ must remain open with notification permission, to show device notifications.
 
 ## Native Gmail push
 
-Choose **Gmail push** when the following Google Cloud setup is available:
+The settings form creates monitors with 15-second checks. If you already use push, editing the name or instructions keeps the push configuration and paused state. To check the endpoint, expand the monitor in **Settings → Routines → Monitors** and open **Google Cloud delivery setup**.
+
+Administrators can set up push through the Kindred API for direct Google and Composio connections. Codex connections use 15-second checks only.
 
 1. Use the direct Google OAuth client configured in Connections → Gmail, or a custom Composio auth configuration in your own Google Cloud project. Set the requested scope explicitly to
-   `https://www.googleapis.com/auth/gmail.readonly` for read-only access. Kindred
-   exposes **Use a custom auth configuration** in Gmail's connection form and
-   verifies the configured scopes match the chosen access; it does not accept
-   broader Gmail grants under a read-only label. Optional identity scopes are
-   allowed. Configure credentials in the secure connection form (or Composio for that route), never bot chat.
+   `https://www.googleapis.com/auth/gmail.readonly` for read-only access. Enter credentials in the secure connection form or in Composio.
 2. Enable Gmail and Pub/Sub APIs. Create a topic in that same OAuth client's
    project and grant `gmail-api-push@system.gserviceaccount.com` Pub/Sub Publisher
    permission on it. A topic in your project cannot be used with a different
@@ -63,9 +61,10 @@ Choose **Gmail push** when the following Google Cloud setup is available:
    `/hooks/gmail/*` route through your reverse proxy. A private Tailscale Serve
    address is not reachable from Google; this release does not enable Funnel,
    publish the application, or replace existing proxy listeners automatically.
-4. Create the monitor with that topic, public origin, and the service-account email
-   that will authenticate your Pub/Sub push subscription. Save it, then expand
-   **Google Cloud delivery setup** and copy the generated endpoint.
+4. Use the authenticated `POST /api/inbox-monitors` endpoint. Include the monitor’s
+   `bot_id`, `account_id`, `name` and `instructions`. Set `mode` to `push` and
+   provide the Pub/Sub `topic`, HTTPS origin in `public_url` and service account
+   email in `service_account`. Copy the generated endpoint from **Google Cloud delivery setup**.
 5. Create the topic's push subscription using that endpoint. Enable authenticated
    push with the configured service account. Set its audience to the exact endpoint
    URL. Apply Google's required IAM grants for creating authenticated push
