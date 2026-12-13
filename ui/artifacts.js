@@ -8,10 +8,64 @@ const element=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.clas
 function control(text,action){const b=element('button','artifact-action',text);b.type='button';b.onclick=async()=>{b.disabled=true;try{await action();}finally{b.disabled=false;}};return b;}
 function download(text,name,type='text/plain'){const url=URL.createObjectURL(new Blob([text],{type})),a=element('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}
 const escapeScript=s=>s.replace(/<\/script/gi,'<\\/script');
-export function loadArtifactFrame(frame,document){
+// Opaque frames cannot inherit the shell's CSS variables. Send presentation
+// tokens only, both on first paint and when Kindred resolves a new theme.
+function artifactTheme(){
+ const css=getComputedStyle(document.documentElement),body=getComputedStyle(document.body);
+ const tokens={};
+ for(const name of ['bg','panel','surface','fg','muted','soft','line','hover','selected','button','button-fg','success','danger'])
+  tokens[name]=css.getPropertyValue('--'+name).trim();
+ tokens.accent=css.getPropertyValue('--accent').trim()||tokens.fg;
+ tokens['font-sans']=body.fontFamily;
+ tokens['font-size']=body.fontSize;
+ return {scheme:css.colorScheme.includes('dark')?'dark':'light',tokens};
+}
+// This function runs inside the sandbox, before authored styles and scripts.
+// A low-specificity stylesheet lets dashboards supply their own palette.
+function artifactThemeBridge(initial){
+ const sheet=document.createElement('style');
+ sheet.textContent=':where(:root){}';document.head.append(sheet);
+ const defaults=sheet.sheet.cssRules[0].style;
+ let previous;
+ function apply(theme){
+  const key=JSON.stringify(theme);if(key===previous)return;
+  document.documentElement.dataset.kindredTheme=theme.scheme;
+  defaults.colorScheme=theme.scheme;
+  for(const [name,value] of Object.entries(theme.tokens))defaults.setProperty('--kindred-'+name,value);
+  if(previous)dispatchEvent(new CustomEvent('kindred-theme-change',{detail:{scheme:theme.scheme}}));
+  previous=key;
+ }
+ apply(initial);
+ addEventListener('message',event=>{
+  if(event.source===parent&&event.data?.kind==='kindred-artifact-theme')apply(event.data.theme);
+ });
+}
+let themeObserver;
+function followArtifactTheme(){
+ if(themeObserver)return;
+ // One observer for the page. A detached preview is never retained here.
+ let previous;
+ themeObserver=new MutationObserver(()=>{
+  const frames=document.querySelectorAll('iframe[data-kindred-artifact-frame]');
+  if(!frames.length){previous=undefined;return;}
+  const theme=artifactTheme(),key=JSON.stringify(theme);
+  if(previous===key)return;
+  previous=key;
+  for(const frame of frames)frame.contentWindow?.postMessage({kind:'kindred-artifact-theme',theme},'*');
+ });
+ for(const target of [document.documentElement,document.body])
+  themeObserver.observe(target,{attributes:true,attributeFilter:['style','class','data-theme','data-accent']});
+}
+export function loadArtifactFrame(frame,source){
  // Navigate to a sandboxed response with an independent CSP. Inline srcdoc
  // inherits the app's policy, which intentionally disallows inline scripts.
- frame.addEventListener('load',()=>frame.contentWindow?.postMessage({kind:'kindred-artifact-document',document},'*'));
+ followArtifactTheme();
+ frame.dataset.kindredArtifactFrame='';
+ frame.addEventListener('load',()=>{
+  frame.contentWindow?.postMessage({kind:'kindred-artifact-document',document:source},'*');
+  // Catch a theme switch during navigation or a frame reload.
+  frame.contentWindow?.postMessage({kind:'kindred-artifact-theme',theme:artifactTheme()},'*');
+ });
  frame.src=new URL('./artifact-frame.html',import.meta.url).href;
 }
 // Embed trusted bundled fonts so opaque-origin previews need no network access.
@@ -41,14 +95,15 @@ export function inferArtifactLanguage(source,fallback='markdown'){
  if(/^<(?:[a-z][\w-]*)(?:\s|>)/.test(text))return 'html';
  return text? 'markdown':fallback;
 }
-export async function artifactDocument(source,language,bootstrap=''){
+export async function artifactDocument(source,language,bootstrap='',{studio=false}={}){
  language=inferArtifactLanguage(source,language);
  if((window.__TAURI__||window.__TAURI_INTERNALS__)&&(!window.__KINDRED_FILE_DELIVERY||!window.__KINDRED_ARTIFACT_FRAME))throw new Error('Update Kindred to display interactive artifacts in the app. You can open them in a browser.');
  if(new TextEncoder().encode(source).length>ARTIFACT_SOURCE_MAX_BYTES)throw new Error('This preview is too large (limit about 4 MB of text). Download this file or split it into smaller artifacts.');
  // No same-origin, top-navigation, popups, forms, downloads or native IPC rights.
  const policy="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; media-src data: blob:; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'";
  const fonts=await bundledFontStyles();
- const head=`<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"><style>${fonts}:root{--font-sans:Geist,Inter,system-ui,sans-serif;--font-mono:"Liberation Mono",monospace}body{margin:24px;font:15px/1.5 var(--font-sans);color:#202225;background:#fff}button,input,select,textarea{font:inherit}code,pre,kbd,samp{font-family:var(--font-mono)}button{cursor:pointer}pre{white-space:pre-wrap}*{box-sizing:border-box}</style>${bootstrap?'<script>'+escapeScript(bootstrap)+'</script>':''}`;
+ const theme='('+artifactThemeBridge.toString()+')('+JSON.stringify(artifactTheme())+');';
+ const head=`<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"><style>${fonts}:root{--font-sans:Geist,Inter,system-ui,sans-serif;--font-mono:"Liberation Mono",monospace}body{margin:24px;font:15px/1.5 var(--font-sans);color:var(--kindred-fg);background:var(--kindred-${studio?'bg':'surface'})}button,input,select,textarea{font:inherit;accent-color:var(--kindred-accent)}code,pre,kbd,samp{font-family:var(--font-mono)}button{cursor:pointer}pre{white-space:pre-wrap}*{box-sizing:border-box}</style><script>${escapeScript(theme+bootstrap)}</script>`;
  if(language==='html'){
   // Preserve full documents rather than nesting a second html/head/body tree.
   if(/<head\b[^>]*>/i.test(source))return source.replace(/<head\b[^>]*>/i,match=>match+head);
@@ -73,20 +128,11 @@ export function artifactPreview(source,language,name='Artifact'){
  box.append(header,element('p','artifact-hint','Interactive preview · isolated from your chat and connected accounts'),stage);return box;
 }
 // The bridge only reports presentation state. It cannot call host/native APIs.
-function shardBridge(theme){
+function shardBridge(){
  const send=(kind,extra={})=>parent.postMessage({kind,...extra},'*');
- const apply=next=>{
-  if(!next||typeof next!=='object')return;
-  const root=document.documentElement;
-  for(const key of ['surface','fg','muted','accent','border'])if(typeof next[key]==='string')root.style.setProperty('--'+key,next[key]);
-  if(typeof next.font==='string')root.style.setProperty('--font-sans',next.font);
-  if(typeof next.fontSize==='string')root.style.setProperty('--widget-font-size',next.fontSize);
-  if(next.scheme==='dark'||next.scheme==='light')root.style.colorScheme=next.scheme;
- };
  const style=document.createElement('style');
- style.textContent='html{height:auto;overflow:auto}body{margin:0;padding:16px;background:var(--surface);color:var(--fg);font:var(--widget-font-size,14px)/1.5 var(--font-sans);overflow-wrap:anywhere}button,input,select,textarea{font:inherit;color:inherit}button,input,select,textarea{accent-color:var(--accent)}button{touch-action:manipulation}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}img,svg,canvas{max-width:100%}@media(pointer:coarse){button,input,select{min-height:44px}}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}';
- document.head.append(style);apply(theme);
- addEventListener('message',e=>{if(e.source===parent&&e.data?.kind==='kindred-shard-theme')apply(e.data.theme);});
+ style.textContent=':root{--fg:var(--kindred-fg);--surface:var(--kindred-surface);--muted:var(--kindred-muted);--accent:var(--kindred-accent);--border:var(--kindred-line);--font-sans:var(--kindred-font-sans);--widget-font-size:var(--kindred-font-size)}html{height:auto;overflow:auto}body{margin:0;padding:16px;background:var(--surface);color:var(--fg);font:var(--widget-font-size,14px)/1.5 var(--font-sans);overflow-wrap:anywhere}button,input,select,textarea{font:inherit;color:inherit}button,input,select,textarea{accent-color:var(--accent)}button{touch-action:manipulation}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}img,svg,canvas{max-width:100%}@media(pointer:coarse){button,input,select{min-height:44px}}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}';
+ document.head.append(style);
  const error=value=>send('kindred-shard-error',{message:String(value?.message||value||'This view could not start.').slice(0,240)});
  addEventListener('error',e=>{if(e.message)error(e.message);});
  addEventListener('unhandledrejection',e=>error(e.reason));
@@ -100,17 +146,13 @@ function shardBridge(theme){
   Promise.resolve(document.fonts?.ready).then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{settled=true;size();send('kindred-shard-ready');})));
  });
 }
-function shardTheme(){
- const css=getComputedStyle(document.documentElement),body=getComputedStyle(document.body);
- return {surface:css.getPropertyValue('--surface').trim(),fg:css.getPropertyValue('--fg').trim(),muted:css.getPropertyValue('--muted').trim(),accent:css.getPropertyValue('--accent').trim()||css.getPropertyValue('--fg').trim(),border:css.getPropertyValue('--line').trim(),scheme:css.colorScheme.includes('dark')?'dark':'light',font:body.fontFamily,fontSize:body.fontSize};
-}
 // Shards are temporary, message-local interactive views, not saved artifacts.
 export function inlineShard(source,language,name='Interactive view'){
  const box=element('section','inline-shard'),stage=element('div','shard-stage'),status=element('span','shard-loading','Building view…'),actions=element('div','shard-actions'),sourcePanel=element('div','shard-source');
  box.dataset.shardSignature=JSON.stringify([language,source]);box.setAttribute('aria-label',name);status.setAttribute('role','status');
  const sourcePre=element('pre','',source);sourcePre.tabIndex=0;sourcePre.setAttribute('aria-label','View source');
  sourcePanel.append(element('p','shard-note','Temporary view. Leaving this chat, reloading, or retrying resets your inputs. Save a separate artifact to keep them.'),sourcePre);sourcePanel.hidden=true;
- let frame=null,disposed=false,started=false,visibility=null,removal=null,themeObserver=null,timer=null,generation=0,naturalHeight=180,collapsedHeight=null,expanded=false,failed=false;
+ let frame=null,disposed=false,started=false,visibility=null,removal=null,timer=null,generation=0,naturalHeight=180,collapsedHeight=null,expanded=false,failed=false;
  const expand=control('Expand',()=>{expanded=!expanded;expand.textContent=expanded?'Collapse':'Expand';expand.setAttribute('aria-expanded',String(expanded));box.classList.toggle('shard-expanded',expanded);size();});
  expand.setAttribute('aria-expanded','false');expand.title='Show more of this view';
  const showSource=control('Source',()=>{sourcePanel.hidden=!sourcePanel.hidden;showSource.setAttribute('aria-expanded',String(!sourcePanel.hidden));});showSource.setAttribute('aria-expanded','false');
@@ -120,22 +162,29 @@ export function inlineShard(source,language,name='Interactive view'){
  const receive=e=>{
   if(!frame||e.source!==frame.contentWindow||e.origin!=='null'||disposed)return;
   if(e.data?.kind==='kindred-shard-size'&&Number.isFinite(e.data.height)&&e.data.height>0){naturalHeight=Math.ceil(e.data.height);if(collapsedHeight===null)collapsedHeight=Math.max(120,Math.min(320,naturalHeight));size();}
-  if(e.data?.kind==='kindred-shard-ready'&&!failed){clearTimeout(timer);box.dataset.state='ready';status.hidden=true;lastTheme='';theme();}
+  if(e.data?.kind==='kindred-shard-ready'&&!failed){clearTimeout(timer);box.dataset.state='ready';status.hidden=true;}
   if(e.data?.kind==='kindred-shard-error')fail(typeof e.data.message==='string'?e.data.message:'Try again or view its source.');
  };
- let lastTheme='';
- function theme(){if(!frame)return;const value=shardTheme(),key=JSON.stringify(value);if(key===lastTheme)return;lastTheme=key;frame?.contentWindow?.postMessage({kind:'kindred-shard-theme',theme:value},'*');}
  async function mount(reset=false){
   if((started&&!reset)||disposed||!box.isConnected)return;started=true;visibility?.disconnect();const attempt=++generation;
-  clearTimeout(timer);failed=false;frame?.remove();frame=null;lastTheme='';naturalHeight=180;collapsedHeight=null;stage.hidden=false;status.hidden=false;status.className='shard-loading';status.textContent='Building view…';retry.hidden=true;expand.disabled=false;box.dataset.state='loading';
+  clearTimeout(timer);failed=false;frame?.remove();frame=null;naturalHeight=180;collapsedHeight=null;stage.hidden=false;status.hidden=false;status.className='shard-loading';status.textContent='Building view…';retry.hidden=true;expand.disabled=false;box.dataset.state='loading';
   timer=setTimeout(()=>fail('Try again or view its source.'),12000);
   try{
-   const doc=await artifactDocument(source,language,'('+shardBridge.toString()+')('+JSON.stringify(shardTheme())+');');if(disposed||attempt!==generation||!box.isConnected||failed)return;
+   const doc=await artifactDocument(source,language,'('+shardBridge.toString()+')();');if(disposed||attempt!==generation||!box.isConnected||failed)return;
    frame=element('iframe','artifact-frame shard-frame');frame.title=name;frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='no-referrer';frame.setAttribute('allow',"camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'");loadArtifactFrame(frame,doc);stage.replaceChildren(frame);size();
   }catch(error){if(attempt===generation)fail(error);}
  }
  // Disposable reconciliation nodes never run. Keep mounted frames intact on updates.
- queueMicrotask(()=>{if(!box.isConnected)return;window.addEventListener('message',receive);window.addEventListener('resize',size);visibility=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))void mount();},{rootMargin:'100px'});visibility.observe(box);themeObserver=new MutationObserver(theme);for(const target of [document.documentElement,document.body])themeObserver.observe(target,{attributes:true,attributeFilter:['style','class','data-theme','data-accent']});removal=new MutationObserver(()=>{if(!box.isConnected){disposed=true;generation++;clearTimeout(timer);visibility.disconnect();removal.disconnect();themeObserver.disconnect();window.removeEventListener('message',receive);window.removeEventListener('resize',size);}});removal.observe(document.body,{childList:true,subtree:true});});
+ queueMicrotask(()=>{
+  if(!box.isConnected)return;
+  window.addEventListener('message',receive);window.addEventListener('resize',size);
+  // The transcript clips its children before the window's root margin applies.
+  // Warm the next preview just outside the actual chat scroll area.
+  visibility=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))void mount();},{root:box.closest('#content'),rootMargin:'160px 0px'});
+  visibility.observe(box);
+  removal=new MutationObserver(()=>{if(!box.isConnected){disposed=true;generation++;clearTimeout(timer);visibility.disconnect();removal.disconnect();window.removeEventListener('message',receive);window.removeEventListener('resize',size);}});
+  removal.observe(document.body,{childList:true,subtree:true});
+ });
  return box;
 }
 function completedFences(text){
@@ -146,14 +195,14 @@ function completedFences(text){
  }if(token.tokens)walk(token.tokens);if(token.items)for(const item of token.items)if(item.tokens)walk(item.tokens);}}
  walk(marked.lexer(text));return found;
 }
-export function enhanceMarkdown(root,{sourceText}={}){
+export function enhanceMarkdown(root,{sourceText,interactive=true}={}){
  let complete=null;
  for(const input of root.querySelectorAll('input')){if(input.type!=='checkbox'){input.remove();continue;}input.disabled=true;input.setAttribute('aria-label',input.checked?'Completed item':'Pending item');input.closest('li')?.classList.add('markdown-task');}
  for(const table of root.querySelectorAll('table')){const wrap=element('div','markdown-table');wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label','Table');table.replaceWith(wrap);wrap.append(table);}
  for(const pre of root.querySelectorAll('pre')){
   const code=pre.querySelector('code');if(!code)continue;
   const language=(code.className.match(/(?:^|\s)language-([\w-]+)/)?.[1]||'text').toLowerCase(),source=code.textContent;
-  if(['shard-html','shard-jsx'].includes(language)){
+  if(interactive&&['shard-html','shard-jsx'].includes(language)){
    if(sourceText!==undefined&&!complete)complete=completedFences(sourceText);
    if(complete&&!complete.has(language+'\0'+source.trimEnd())){pre.replaceWith(element('span','shard-loading','Building view…'));continue;}
    pre.replaceWith(inlineShard(source,language.includes('html')?'html':'jsx'));continue;

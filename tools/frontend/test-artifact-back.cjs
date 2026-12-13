@@ -12,7 +12,7 @@ const fs=require('node:fs'),path=require('node:path');
   diagnosticPage=page;diagnosticErrors=errors;page.on('console',m=>{if(m.type()==='error')console.error('BROWSER_CONSOLE',m.text());});page.on('response',r=>{if(r.status()>=400)console.error('HTTP',r.status(),new URL(r.url()).pathname);});page.setDefaultTimeout(6000);page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(t=>{sessionStorage.setItem('kindred-token',t);window.__KINDRED_DESKTOP={platform:'macos'};window.__KINDRED_MAC_OVERLAY=true;window.__TAURI__={core:{invoke:async()=>null}};},token);
   const origin='http://127.0.0.1:'+server.address().port;
-  const records=[{id:'back-doc',title:'Back report',kind:'document',language:'markdown',source:'# Report',state:{},revision:1,updated:Date.now()/1000,path:'/artifacts/back-doc'},
+  const records=[{id:'back-doc',title:'Back report',kind:'document',language:'markdown',source:'# Report',state:{kindredDocument:{version:1}},revision:1,updated:Date.now()/1000,path:'/artifacts/back-doc'},
    {id:'back-app',title:'Back app',kind:'app',language:'html',source:'<h1>Original application</h1>',state:{},revision:1,updated:Date.now()/1000,path:'/artifacts/back-app'}];
   await page.route('**/identity/meta',r=>r.fulfill({json:{profiles:true,registration:true}}));
   await page.route('**/identity/profiles',r=>r.fulfill({json:{active:'personal',profiles:[{id:'personal',name:'Alex',active:true}],directory:[]}}));

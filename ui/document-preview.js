@@ -1,4 +1,6 @@
-import {DOMPurify} from './vendor.js';
+import {setSheetColors} from './sheet-editor.js';
+import {DOMPurify,hljs,marked} from './vendor.js';
+import {enhanceMarkdown} from './artifacts.js';
 const el=(tag,cls,text)=>{const n=document.createElement(tag);n.className=cls||'';if(text!==undefined)n.textContent=text;return n;};
 const button=(text,fn)=>{const b=el('button','artifact-action',text);b.type='button';b.onclick=fn;return b;};
 const iconButton=(label,path,action)=>{const b=button('',action);b.classList.add('document-icon-button');b.title=label;b.setAttribute('aria-label',label);const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');for(const [key,value] of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.7','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))svg.setAttribute(key,value);const line=document.createElementNS(svg.namespaceURI,'path');line.setAttribute('d',path);svg.append(line);b.append(svg);return b;};
@@ -111,7 +113,7 @@ export function renderWordDocument(source,name){
  const root=page.attachShadow({mode:'open'}),style=el('style'),paper=el('div','paper');
  style.textContent=`
  :host{display:block;min-width:0;color-scheme:inherit;font:calc(15px * var(--text-scale,1))/1.65 system-ui}
- .paper{box-sizing:border-box;width:100%;max-width:820px;margin:0 auto;padding:36px 48px;background:var(--word-paper,#fff);color:var(--fg,#20242a);-webkit-text-fill-color:var(--fg,#20242a);text-align:left;text-indent:0;box-shadow:0 1px 4px #0001;overflow-wrap:anywhere}
+ .paper{box-sizing:border-box;width:100%;max-width:820px;margin:0 auto;padding:36px 48px;background:var(--document-paper,#fff);color:var(--document-ink,#171717);-webkit-text-fill-color:currentColor;text-align:left;text-indent:0;box-shadow:0 1px 4px #0001;overflow-wrap:anywhere}
  .paper *{box-sizing:border-box}
  h1,h2,h3{line-height:1.25}table{border-collapse:collapse;max-width:100%;display:block;overflow:auto}
  td,th{border:1px solid var(--line,#d5d9df);padding:8px}img{max-width:100%;height:auto}
@@ -151,7 +153,7 @@ export async function renderWordLayout(buffer,name){
   if(type)image.src='data:image/'+type+';base64,'+data[1];else{image.removeAttribute('src');image.alt=image.alt||'Unsupported document image';omitted=true;}
  }
  for(const link of clean.querySelectorAll('a'))if(!(link.getAttribute('href')||'').startsWith('#'))link.removeAttribute('href');
- const style=el('style');style.textContent=':host{display:block;overflow:auto;color-scheme:light;color:#000;-webkit-text-fill-color:currentColor;font:12pt "Times New Roman",serif}.paper{width:max-content;min-width:100%}section.docx{margin:0 auto 20px;box-shadow:0 1px 5px #0002;color:#000;background:white;flex-shrink:0}*{-webkit-text-fill-color:currentColor}';
+ const style=el('style');style.textContent=':host{display:block;overflow:auto;color-scheme:inherit;color:var(--document-ink,#171717);-webkit-text-fill-color:currentColor;font:12pt "Times New Roman",serif}.paper{width:max-content;min-width:100%}section.docx{margin:0 auto 20px;box-shadow:0 1px 5px #0002;color:var(--document-ink,#171717)!important;background:var(--document-paper,#fff)!important;flex-shrink:0}*{-webkit-text-fill-color:var(--word-ink,currentColor)}';
  const embedded=[],aliases=new Map(),sheets=[];
  // Font faces in shadow-root styles are not supported consistently. Register
  // embedded fonts under private names so a report cannot change the app's fonts.
@@ -166,8 +168,16 @@ export async function renderWordLayout(buffer,name){
   }
  }
  const mapFamily=value=>value.split(',').map(f=>{const name=f.trim().replace(/^['"]|['"]$/g,'');return aliases.has(name)?JSON.stringify(aliases.get(name)):f;}).join(',');
- for(const [css,sheet]of sheets){for(const rule of sheet.cssRules)if(rule.style?.fontFamily)rule.style.fontFamily=mapFamily(rule.style.fontFamily);css.textContent=[...sheet.cssRules].filter(rule=>rule.type!==CSSRule.FONT_FACE_RULE).map(rule=>rule.cssText).join('\n');}
- for(const node of clean.querySelectorAll('[style]')){if(node.style.fontFamily)node.style.fontFamily=mapFamily(node.style.fontFamily);for(const key of [...node.style])if(/url\s*\(/i.test(node.style.getPropertyValue(key)))node.style.removeProperty(key);}
+ // Adapt authored ink and shading only in this isolated preview. Tables with
+ // dark fills retain their shading and the original document bytes stay intact.
+ const themeFills=CSS.supports('color','light-dark(white,oklch(from white min(l,.36) c h))');
+ const format=style=>{
+  if(style.fontFamily)style.fontFamily=mapFamily(style.fontFamily);
+  const fill=style.backgroundColor;
+  if(themeFills&&fill&&fill!=='transparent')style.backgroundColor='light-dark('+fill+',oklch(from '+fill+' min(l,.36) c h))';
+ };
+ for(const [css,sheet]of sheets){for(const rule of sheet.cssRules)if(rule.style)format(rule.style);css.textContent=[...sheet.cssRules].filter(rule=>rule.type!==CSSRule.FONT_FACE_RULE).map(rule=>rule.cssText).join('\n');}
+ for(const node of clean.querySelectorAll('[style]')){format(node.style);for(const key of [...node.style])if(/url\s*\(/i.test(node.style.getPropertyValue(key)))node.style.removeProperty(key);}
  root.append(styles,style,clean);
  root.addEventListener('click',event=>{const link=event.target.closest?.('a[href^="#"]');if(!link)return;event.preventDefault();const id=link.getAttribute('href').slice(1);root.getElementById(id)?.scrollIntoView({block:'start'});});
  await document.fonts.ready;
@@ -199,6 +209,20 @@ export async function renderWordLayout(buffer,name){
   });
  },dispose:()=>{zoom?.dispose();embedded.forEach(face=>document.fonts.delete(face));}};
 }
+// PDF.js records three normalized corners per raster image. Cut those regions
+// out of the dark reading layer so photos and scans keep their original pixels.
+// Percentages stay aligned through pinch zoom. Bound the CSS for tiled scans.
+function pdfPaperClip(coordinates){
+ if(!coordinates?.length)return '';
+ if(coordinates.length>6*64||coordinates.length%6||!coordinates.every(Number.isFinite))return 'inset(100%)';
+ const point=(x,y)=>(x*100).toFixed(4)+'% '+(y*100).toFixed(4)+'%';
+ const holes=new Set();
+ for(let i=0;i<coordinates.length;i+=6){
+  const [x,y,u,v,a,b]=coordinates.subarray(i,i+6);
+  holes.add([point(x,y),point(u,v),point(u+a-x,v+b-y),point(a,b),point(x,y),'0 0'].join(','));
+ }
+ return 'polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,'+[...holes].join(',')+')';
+}
 // Keep the whole document in one scroll surface, but only retain canvases near
 // the reader. Page placeholders preserve scroll position when canvases are freed.
 function renderContinuousPdf(pdf, name, body, foot, firstSize) {
@@ -208,7 +232,7 @@ function renderContinuousPdf(pdf, name, body, foot, firstSize) {
  let disposed=false,frame=0,rendering=false,active=null,zoomScale=0,revision=0,resolveReady,pinchDirty=false;
  const ready=new Promise(resolve=>{resolveReady=resolve;});
  const pages=[],near=new Set();
- const release=entry=>{if(entry.canvas){entry.canvas.width=0;entry.canvas.height=0;entry.canvas.remove();entry.canvas=null;}};
+ const release=entry=>{if(entry.canvas){entry.canvas.width=0;entry.canvas.height=0;entry.canvas.remove();entry.canvas=null;entry.node.classList.remove('document-pdf-images');entry.node.style.removeProperty('--document-paper-clip');}};
  const schedule=()=>{if(!disposed&&!frame)frame=requestAnimationFrame(update);};
  const renderNext=async()=>{
   if(rendering||disposed||viewport.dataset.documentPinching)return;rendering=true;
@@ -227,10 +251,13 @@ function renderContinuousPdf(pdf, name, body, foot, firstSize) {
      const view=page.getViewport({scale:Math.min(scale,2200/natural.height,1800/natural.width)});
      canvas=el('canvas');canvas.width=Math.ceil(view.width);canvas.height=Math.ceil(view.height);
      canvas.setAttribute('role','img');canvas.setAttribute('aria-label',`${name}, page ${entry.number}`);
-     active={entry,task:page.render({canvasContext:canvas.getContext('2d'),viewport:view})};
+     active={entry,task:page.render({canvasContext:canvas.getContext('2d'),viewport:view,recordImages:true})};
      await active.task.promise;
      if(disposed||version!==revision||!near.has(entry))continue;
-     release(entry);entry.canvas=canvas;entry.renderedScale=zoomScale;entry.node.append(canvas);canvas=null;resolveReady();schedule();
+     release(entry);
+     const clip=pdfPaperClip(page.imageCoordinates);
+     if(clip){entry.node.classList.add('document-pdf-images');entry.node.style.setProperty('--document-paper-clip',clip);}
+     entry.canvas=canvas;entry.renderedScale=zoomScale;entry.node.append(canvas);canvas=null;resolveReady();schedule();
     }catch(error){
      if(!disposed&&version===revision&&near.has(entry)&&error.name!=='RenderingCancelledException'){
       entry.failed=true;entry.node.append(el('p','document-status','Could not render this page. Download to view the original.'));resolveReady();
@@ -283,12 +310,87 @@ function renderContinuousPdf(pdf, name, body, foot, firstSize) {
  });
  return {ready,dispose:()=>{if(disposed)return;disposed=true;revision++;resolveReady();cancelAnimationFrame(frame);zoom.dispose();viewport.removeEventListener('kindred-document-pinch-end',finishPinch);viewport.removeEventListener('scroll',schedule);active?.task.cancel();for(const entry of pages)release(entry);near.clear();}};
 }
-// Treat Markdown attachments as editable source, never as document instructions.
-export function renderMarkdownSource(text,name){
+// Preserve the file verbatim, including its YAML envelope and original line endings.
+const markdownFormatLimit=256*1024;
+function frontMatter(text){
+ const match=/^\uFEFF?---[ \t]*(?:\r\n|\r|\n)([\s\S]*?)(?:\r\n|\r|\n)(?:---|\.\.\.)[ \t]*(?:\r\n|\r|\n|$)/.exec(text);
+ // A pair of thematic breaks around ordinary prose is not a metadata block.
+ return match&&/^[\w.-]+[ \t]*:/m.test(match[1])?match[0]:'';
+}
+function colorSource(node,text,metadata=''){
+ if(text.length<=markdownFormatLimit){
+  const highlight=(s,language)=>hljs.highlight(s,{language,ignoreIllegals:true}).value;
+  try{
+   const html=(metadata?highlight(metadata,'yaml'):'')+highlight(text.slice(metadata.length),'markdown');
+   // HTML parsing normalizes CRLF. Preserve CRs, and fall back to plain text if
+   // highlighting changed any other byte or produced too many spans.
+   if(html.length<1024*1024)node.innerHTML=html.replace(/\r/g,'&#13;');
+  }catch{/* Highlighting is optional. */}
+ }
+ if(node.textContent!==text)node.textContent=text;
+}
+export function renderMarkdownSource(text,name,metadata=frontMatter(text)){
  const source=el('div','document-source');source.tabIndex=0;source.setAttribute('role','region');source.setAttribute('aria-label',name+' source');
  const gutter=el('pre','document-source-gutter'),code=el('pre','document-source-code');gutter.setAttribute('aria-hidden','true');
- const lines=text.split(/\r\n|\n|\r/).length;gutter.textContent=Array.from({length:lines},(_,i)=>String(i+1)).join('\n');
- code.textContent=text;code.setAttribute('aria-label','Markdown source');source.append(gutter,code);return source;
+ const newline=/\r\n|\n|\r/g;let lines=1;while(newline.test(text))lines++;
+ source.dataset.lines=String(lines);
+ if(lines<=65536)gutter.textContent=Array.from({length:lines},(_,i)=>String(i+1)).join('\n');
+ else gutter.hidden=true;
+ colorSource(code,text,metadata);code.setAttribute('aria-label','Markdown source');source.append(gutter,code);return source;
+}
+function markdownReading(text,name,metadata){
+ const reading=el('div','markdown-reading'),article=el('article','message-bubble');
+ reading.tabIndex=0;reading.setAttribute('role','region');reading.setAttribute('aria-label',name+' formatted preview');
+ // Documents are inert. Escape raw HTML and render image descriptions locally,
+ // before any HTML parser can request an embedded resource.
+ const renderer=new marked.Renderer();
+ renderer.html=({text})=>el('span','',text).innerHTML;
+ renderer.image=({text})=>el('span','',text||'Image').innerHTML;
+ const markup=marked.parse(text.slice(metadata.length),{renderer});
+ article.append(DOMPurify.sanitize(markup,{
+  RETURN_DOM_FRAGMENT:true,ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false,
+  ALLOWED_TAGS:['p','br','strong','em','del','ul','ol','li','h1','h2','h3','h4','h5','h6','blockquote','pre','code','a','table','thead','tbody','tr','th','td','hr','input'],
+  ALLOWED_ATTR:['href','title','class','type','checked','disabled','start','align']
+ }));
+ for(const link of article.querySelectorAll('a')){
+  if(!/^https?:\/\//i.test(link.getAttribute('href')||''))link.removeAttribute('href');
+  else{link.target='_blank';link.rel='noopener noreferrer';}
+ }
+ enhanceMarkdown(article,{interactive:false});
+ if(metadata){
+  const properties=el('details','markdown-properties'),yaml=el('pre');
+  colorSource(yaml,metadata,metadata);properties.append(el('summary','','Front matter'),yaml);article.prepend(properties);
+ }
+ reading.append(article);return reading;
+}
+export function renderMarkdownDocument(text,name,previous=null){
+ const root=el('section','markdown-document'),bar=el('div','markdown-document-bar'),views=el('div','markdown-document-views');
+ const metadata=frontMatter(text),source=renderMarkdownSource(text,name,metadata),lines=source.dataset.lines;
+ const sourceButton=button('Source',()=>select(false)),previewButton=button('Preview',()=>select(true));
+ const wrap=iconButton('Wrap lines','M3 6h18M3 12h14a3 3 0 0 1 0 6h-4m3-3-3 3 3 3M3 18h5',()=>setWrap(!source.classList.contains('is-wrapped')));
+ const info=el('span','markdown-document-meta','Markdown · '+lines+(lines==='1'?' line':' lines'));
+ views.setAttribute('role','group');views.setAttribute('aria-label','Markdown view');
+ views.append(sourceButton,previewButton);bar.append(views,info,wrap);root.append(bar,source);
+ if(text.length>markdownFormatLimit){previewButton.disabled=true;previewButton.title='Formatted preview supports up to 256K characters.';}
+ let reading=null;
+ function setWrap(on){source.classList.toggle('is-wrapped',on);wrap.setAttribute('aria-pressed',String(on));}
+ function select(preview){
+  if(preview&&!reading){
+   try{reading=markdownReading(text,name,metadata);root.append(reading);}
+   catch{previewButton.disabled=true;info.textContent='Preview unavailable';info.setAttribute('role','status');preview=false;}
+  }
+  sourceButton.setAttribute('aria-pressed',String(!preview));previewButton.setAttribute('aria-pressed',String(preview));
+  source.hidden=wrap.hidden=preview;if(reading)reading.hidden=!preview;
+ }
+ setWrap(!!previous?.querySelector('.document-source.is-wrapped'));
+ select(!previewButton.disabled&&!!previous?.querySelector('.markdown-reading:not([hidden])'));
+ if(previous){
+  const old=previous.querySelector('.markdown-reading:not([hidden]),.document-source:not([hidden])');
+  const top=old?.scrollTop||0,left=old?.scrollLeft||0;
+  if(reading?.querySelector('details')&&old?.querySelector('details[open]'))reading.querySelector('details').open=true;
+  if(top||left)requestAnimationFrame(()=>{if(root.isConnected)(reading||source).scrollTo(left,top);});
+ }
+ return root;
 }
 let documentPreviewHost=null;
 export function setDocumentPreviewHost(host){documentPreviewHost=host;}
@@ -327,7 +429,7 @@ export async function openDocumentPreview(options){
     const tabs=el('div','document-sheets'),grid=el('div','document-grid');tabs.setAttribute('aria-label','Worksheets');grid.tabIndex=0;grid.setAttribute('role','region');body.append(tabs,grid);
     if(!result.sheets.length){body.append(el('p','document-status','No visible worksheets.'));return handle;}
     tabs.setAttribute('role','group');
-    const select=index=>{const sheet=result.sheets[index];for(const [i,b] of [...tabs.children].entries())b.setAttribute('aria-pressed',String(i===index));grid.setAttribute('aria-label',sheet.name+' cells');const table=el('table'),columns=el('colgroup');columns.append(el('col'));for(const width of sheet.widths||[]){const col=el('col');col.style.width=width+'px';columns.append(col);}if(sheet.widths?.length){table.style.tableLayout='fixed';table.style.width=(40+sheet.widths.reduce((n,w)=>n+w,0))+'px';columns.firstChild.style.width='40px';}table.append(columns);const thead=el('thead'),tr=el('tr');tr.append(el('th','',''));for(let c=0;c<(sheet.rows[0]?.length||0);c++)tr.append(el('th','',letters(c)));thead.append(tr);table.append(thead);const tbody=el('tbody');sheet.rows.forEach((row,r)=>{const tr=el('tr');if(sheet.heights?.[r])tr.style.height=sheet.heights[r]+'px';tr.append(el('th','',String(r+1)));for(const cell of row){if(cell.covered)continue;const td=el('td',cell.missingResult?'document-cell-unavailable':'');const content=el('span','document-cell-content',cell.text);td.append(content);if(cell.missingResult)td.setAttribute('aria-label','No saved formula result');td.title=cell.missingResult?'No saved formula result. Open the original in a spreadsheet app to calculate it.':cell.text;td.rowSpan=cell.rowSpan||1;td.colSpan=cell.colSpan||1;td.style.textAlign=cell.align||'left';td.style.whiteSpace=cell.wrap?'pre-wrap':'nowrap';td.style.verticalAlign=cell.vertical||'top';td.style.fontVariantNumeric='tabular-nums';if(cell.bold)td.style.fontWeight='650';if(cell.italic)td.style.fontStyle='italic';if(cell.underline)td.style.textDecoration='underline';if(cell.fontSize)td.style.fontSize=cell.fontSize+'pt';if(cell.color)td.style.color=cell.color;if(cell.fill)td.style.background=cell.fill;tr.append(td);}tbody.append(tr);});table.append(tbody);grid.replaceChildren(table);if(sheet.totalRows>200||sheet.totalColumns>40){const limit=el('p','document-truncation',`Showing rows 1–${sheet.rows.length} of ${sheet.totalRows}, columns 1–${sheet.rows[0]?.length||0} of ${sheet.totalColumns}. Download original for the remaining cells.`);limit.setAttribute('role','note');grid.append(limit);}foot.textContent=`${sheet.name} · Saved values, number/date formats and basic styling${result.truncatedSheets?' · First 30 visible sheets':''} · —: no saved formula result. Open the original to recalculate or see all formatting.`;};
+    const select=index=>{const sheet=result.sheets[index];for(const [i,b] of [...tabs.children].entries())b.setAttribute('aria-pressed',String(i===index));grid.setAttribute('aria-label',sheet.name+' cells');const table=el('table'),columns=el('colgroup');columns.append(el('col'));for(const width of sheet.widths||[]){const col=el('col');col.style.width=width+'px';columns.append(col);}if(sheet.widths?.length){table.style.tableLayout='fixed';table.style.width=(40+sheet.widths.reduce((n,w)=>n+w,0))+'px';columns.firstChild.style.width='40px';}table.append(columns);const thead=el('thead'),tr=el('tr');tr.append(el('th','',''));for(let c=0;c<(sheet.rows[0]?.length||0);c++)tr.append(el('th','',letters(c)));thead.append(tr);table.append(thead);const tbody=el('tbody');sheet.rows.forEach((row,r)=>{const tr=el('tr');if(sheet.heights?.[r])tr.style.height=sheet.heights[r]+'px';tr.append(el('th','',String(r+1)));for(const cell of row){if(cell.covered)continue;const td=el('td',cell.missingResult?'document-cell-unavailable':'');const content=el('span','document-cell-content',cell.text);td.append(content);if(cell.missingResult)td.setAttribute('aria-label','No saved formula result');td.title=cell.missingResult?'No saved formula result. Open the original in a spreadsheet app to calculate it.':cell.text;td.rowSpan=cell.rowSpan||1;td.colSpan=cell.colSpan||1;td.style.textAlign=cell.align||'left';td.style.whiteSpace=cell.wrap?'pre-wrap':'nowrap';td.style.verticalAlign=cell.vertical||'top';td.style.fontVariantNumeric='tabular-nums';if(cell.bold)td.style.fontWeight='650';if(cell.italic)td.style.fontStyle='italic';if(cell.underline)td.style.textDecoration='underline';if(cell.fontSize)td.style.fontSize=cell.fontSize+'pt';setSheetColors(td,cell.color,cell.fill);tr.append(td);}tbody.append(tr);});table.append(tbody);grid.replaceChildren(table);if(sheet.totalRows>200||sheet.totalColumns>40){const limit=el('p','document-truncation',`Showing rows 1–${sheet.rows.length} of ${sheet.totalRows}, columns 1–${sheet.rows[0]?.length||0} of ${sheet.totalColumns}. Download original for the remaining cells.`);limit.setAttribute('role','note');grid.append(limit);}foot.textContent=`${sheet.name} · Saved values, number/date formats and basic styling${result.truncatedSheets?' · First 30 visible sheets':''} · —: no saved formula result. Open the original to recalculate or see all formatting.`;};
     result.sheets.forEach((sheet,i)=>tabs.append(button(sheet.name,()=>select(i))));select(0);
    }
   }else if(extension==='pdf'){
@@ -344,7 +446,9 @@ export async function openDocumentPreview(options){
   }else if(['png','jpg','jpeg','webp','gif'].includes(extension)){
    const img=el('img','document-image');img.alt=name;const url=URL.createObjectURL(blob);img.onload=img.onerror=()=>URL.revokeObjectURL(url);lifecycleAbort.signal.addEventListener('abort',()=>URL.revokeObjectURL(url),{once:true});img.src=url;body.replaceChildren(img);
   }else{
-   if(blob.size>256*1024)throw Error('Text preview supports files up to 256 KB. Download to view the full file.');const text=await blob.text();if(closed)return;const markdownSource=['md','markdown'].includes(extension),content=markdownSource?renderMarkdownSource(text,name):el('pre','deliverable-text',text);if(!markdownSource)content.classList.add('document-prose');body.replaceChildren(content);if(markdownSource)foot.textContent='Markdown source · '+text.split(/\r\n|\n|\r/).length+' lines';
+   if(blob.size>256*1024)throw Error('Text preview supports files up to 256 KB. Download to view the full file.');const text=await blob.text();if(closed)return;
+   if(['md','markdown'].includes(extension)){body.replaceChildren(renderMarkdownDocument(text,name));foot.remove();}
+   else body.replaceChildren(el('pre','deliverable-text document-prose',text));
   }
  }catch(error){clearTimeout(timer);if(!closed&&/Original file (?:not found|identity changed|bytes changed)/.test(String(error.message||'')))onUnavailable();if(!closed&&!passwordRequired)body.replaceChildren(el('p','document-status',/Original file (?:not found|identity changed|bytes changed)/.test(String(error.message||''))?'The original file is no longer available.':'Preview unavailable. '+(error.message||'Download to view this file.')));}
  return handle;

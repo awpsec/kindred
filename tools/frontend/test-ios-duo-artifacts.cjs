@@ -29,8 +29,8 @@ function pdf(count){
   sessionStorage.setItem('kindred-token',token);
   document.addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent=css;document.head.append(s);(0,eval)(js);},{once:true});
  },{token,profileID,nativeDock,css:fs.readFileSync(path.join(resources,'MobileLayout.css'),'utf8'),js:fs.readFileSync(path.join(resources,'MobileLayout.js'),'utf8')});
- const example={id:'duo-document',title:'Weekly project review',language:'markdown',source:'# Weekly project review',state:{},revision:1,updated:1791302400,created:1791302400,type:'document'};
- const app={...example,id:'duo-app',title:'Project checklist',language:'html',type:'app',source:'<!doctype html><html><body style="font:16px system-ui;padding:24px"><h1>Project checklist</h1><p>A sample interactive artifact.</p><button id="counter" onclick="this.textContent=String(Number(this.textContent)+1)">0</button><div style="height:1000px"></div><p>End of checklist</p></body></html>'};
+ const example={id:'duo-document',title:'Weekly project review',language:'markdown',source:'# Weekly project review',state:{kindredDocument:{version:1}},revision:1,updated:1791302400,created:1791302400,type:'document'};
+ const app={...example,id:'duo-app',state:{},title:'Project checklist',language:'html',type:'app',source:'<!doctype html><html><body style="font:16px system-ui;padding:24px"><h1>Project checklist</h1><p>A sample interactive artifact.</p><button id="counter" onclick="this.textContent=String(Number(this.textContent)+1)">0</button><div style="height:1000px"></div><p>End of checklist</p></body></html>'};
  const items=[example,app,...Array.from({length:12},(_,i)=>({...example,id:'duo-doc-'+i,title:'Project notes '+(i+1),updated:example.updated-i-1}))];
  await p.route('**/api/workspace-artifacts**',async r=>{const parts=new URL(r.request().url()).pathname.split('/').filter(Boolean);if(r.request().method()!=='GET')throw Error('Unexpected artifact mutation');
   if(parts[3]==='preview')return r.fulfill({body:pdf(4),contentType:'application/pdf'});
@@ -49,6 +49,19 @@ function pdf(count){
  await p.goto('http://127.0.0.1:'+server.address().port+'/#kindred-chat=dm-vivienne');await p.locator('#prompt').waitFor();await p.waitForFunction(()=>window.__kindredDuoActions);await action('artifacts');await p.locator('[data-artifact-id="duo-document"]').waitFor({state:'visible'});await settle();
  await p.screenshot({path:path.join(out,'inner-library.png')});
  await p.locator('[data-artifact-id="duo-document"]').click();await p.locator('.artifact-title-input').waitFor();await p.locator('.document-pdf-page[data-page="1"] canvas').waitFor();await settle();
+ // A busy WebKit runner can deliver two frames more than 180 ms apart.
+ // Sample a real intermediate zoom, then restore the clock for completion.
+ const sampleZoom=()=>p.evaluate(async()=>{
+  document.documentElement.dataset.motion='on';
+  const surface=document.querySelector('.document-pdf'),r=surface.getBoundingClientRect(),canvas=surface.querySelector('canvas');
+  const now=performance.now.bind(performance),midpoint=now()+90;
+  Object.defineProperty(performance,'now',{configurable:true,value:()=>Math.min(now(),midpoint)});
+  try{
+   surface.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,clientX:r.x+r.width/2,clientY:r.y+140}));
+   await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);
+   return {moving:surface.hasAttribute('data-document-pinching'),retained:canvas.isConnected,scale:visualViewport.scale};
+  }finally{delete performance.now;}
+ });
  if(nativeDock){
   const read=()=>p.evaluate(()=>accountRequests.filter(v=>v.action==='duo-navigation').at(-1)?.artifactControls);
   const perform=(command,model)=>p.evaluate(({command,model})=>__kindredDuoArtifacts.perform({root:model.root,owner:model.owner,...command}),{command,model});
@@ -80,12 +93,7 @@ function pdf(count){
   await p.waitForFunction(before=>parseFloat(document.querySelector('.ios-document-zoom-trigger').textContent)<before,fitPageLevel);
   await settle();
   const fitted=await level();await p.locator('.document-pdf-page canvas').first().waitFor();
-  const animated=await p.evaluate(async()=>{
-   document.documentElement.dataset.motion='on';const surface=document.querySelector('.document-pdf'),r=surface.getBoundingClientRect(),canvas=surface.querySelector('canvas');
-   surface.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,clientX:r.x+r.width/2,clientY:r.y+140}));
-   await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);
-   return {moving:surface.hasAttribute('data-document-pinching'),retained:canvas.isConnected,scale:visualViewport.scale};
-  });
+  const animated=await sampleZoom();
   assert(animated.moving&&animated.retained,'double-tap animates retained document pixels');assert.equal(animated.scale,1);
   await p.waitForFunction(()=>!document.querySelector('.document-pdf').hasAttribute('data-document-pinching'));
   assert(await level()>fitted,'double-tap fits the width');
@@ -119,7 +127,7 @@ function pdf(count){
  const zoom=p.locator('.ios-document-zoom-trigger');
  for(const [theme,surround] of [['dark','rgb(17, 17, 17)'],['light','rgb(233, 235, 239)']]){
   const colors=await p.evaluate(theme=>{document.documentElement.dataset.theme=theme;const view=document.querySelector('.document-pdf'),paper=view.querySelector('.document-pdf-page'),canvas=paper.querySelector('canvas');return {surround:getComputedStyle(view).backgroundColor,paper:getComputedStyle(paper).backgroundColor,filter:getComputedStyle(view).filter,pageFilter:getComputedStyle(canvas).filter};},theme);
-  assert.equal(colors.surround,surround,'document surround follows '+theme+' mode');assert.equal(colors.paper,'rgb(255, 255, 255)','theme never changes the original PDF paper');assert.equal(colors.filter,'none');assert.equal(colors.pageFilter,'none');
+  assert.equal(colors.surround,surround,'document surround follows '+theme+' mode');assert.equal(colors.paper,theme==='dark'?'rgb(28, 28, 28)':'rgb(255, 255, 255)','paper follows Kindred');assert.equal(colors.filter,'none');if(theme==='dark')assert.match(colors.pageFilter,/invert/);else assert.equal(colors.pageFilter,'none');
  }
  await p.evaluate(()=>document.documentElement.dataset.theme='dark');
  await p.waitForFunction(()=>{const trigger=document.querySelector('.ios-document-zoom-trigger'),control=accountRequests.filter(v=>v.action==='glass-controls').at(-1)?.controls.find(c=>c.id==='artifact-zoom');return /%$/.test(trigger?.textContent||'')&&control?.title===trigger.textContent;});
@@ -133,12 +141,7 @@ function pdf(count){
   await zoomAction('Fit page');await settle();
   const level=()=>p.locator('.ios-document-zoom-trigger').textContent().then(v=>Number(v.replace('%','')));
   const fitted=await level();await p.locator('.document-pdf-page canvas').first().waitFor();
-  const animated=await p.evaluate(async()=>{
-   document.documentElement.dataset.motion='on';const surface=document.querySelector('.document-pdf'),r=surface.getBoundingClientRect(),canvas=surface.querySelector('canvas');
-   surface.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,clientX:r.x+r.width/2,clientY:r.y+140}));
-   await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);
-   return {moving:surface.hasAttribute('data-document-pinching'),retained:canvas.isConnected,scale:visualViewport.scale};
-  });
+  const animated=await sampleZoom();
   assert(animated.moving&&animated.retained,'double-tap animates retained document pixels');assert.equal(animated.scale,1);
   await p.waitForFunction(()=>!document.querySelector('.document-pdf').hasAttribute('data-document-pinching'));
   assert(await level()>fitted,'double-tap fits the width');

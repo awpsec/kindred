@@ -20,7 +20,7 @@ Every model uses Kindred's artifact tools. `/artifacts` opens the workspace libr
 
 The library is served by the existing Kindred server, including the standalone bundle. It adds no service, port, VM process or public sharing endpoint. Its API uses the same workspace authentication; private server/Tailscale reachability is still required. Source and data live in SQLite with revision snapshots. Only the active preview runs code in the browser; an offline artifact preserves its data without running a preview. Viewing does not reset the 14-day inactivity clock.
 
-A searchable sidebar lists documents, slides, sheets and apps. The full-size workspace provides Preview and an explicit-save document/source editor. New artifacts can start from Markdown, an editable HTML sheet, an editable HTML slide deck or a React app with saved state. HTML supports embedded CSS and JavaScript in one source; JSX uses bundled React. These are Kindred formats, not Microsoft Office or Google editor integrations; arbitrary external packages and network access are not enabled.
+The sidebar searches across folders, including collapsed ones. It filters by file type and pinned status. The start page lists pinned and recently edited work. The full-size workspace provides Preview and an explicit-save document/source editor. New artifacts can start from Markdown, an editable HTML sheet, an editable HTML slide deck or a React app with saved state. HTML supports embedded CSS and JavaScript in one source; JSX uses bundled React. These are Kindred formats, not Microsoft Office or Google editor integrations; arbitrary external packages and network access are not enabled.
 
 Users and bots share the same source, state and optimistic revision checks. Sheet cells, slide content and app data save through the artifact bridge. `kindredArtifact.markDirty()` marks button-driven edits; input events do so automatically. Unsaved preview changes pause live replacement and block unconfirmed navigation. Conflicts retain the source draft instead of overwriting it. Browser creation uses a stable key for request retries. The chat card stays compact, with its existing limited preview and three-turn collapse behavior.
 
@@ -61,7 +61,7 @@ attachment. `include_content: true` also returns base64 bytes for a connector up
 the returned attachment is not a physical Bot Computer file. Export does not itself
 upload to a third-party service. Bots should read the latest artifact before further
 edits, preserve human changes, and export only after those edits have been saved.
-The browser Download action uses the same authenticated export endpoint.
+In the workspace, Download offers a direct Markdown file from the saved source and a Word copy from the authenticated export endpoint.
 
 Markdown documents export to DOCX with headings, emphasis, lists, links as text,
 and tables. Images/raw HTML are rejected explicitly instead of silently omitted.

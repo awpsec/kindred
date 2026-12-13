@@ -11,6 +11,21 @@ export function parseSheetPaste(text){
  else value+=c;}
  rows.at(-1).push(value);if(rows.length>1&&rows.at(-1).length===1&&rows.at(-1)[0]===''&&/[\r\n]$/.test(text))rows.pop();return rows;
 }
+// A deliberate ink/fill pair belongs to the author. For unfilled cells the
+// theme adjusts ink contrast. A fill without ink needs a readable default.
+export function setSheetColors(cell,ink,fill){
+ if(typeof ink==='string')cell.style.color=ink;
+ if(typeof fill==='string')cell.style.backgroundColor=fill;
+ const filled=cell.style.backgroundColor&&cell.style.backgroundColor!=='transparent';
+ cell.toggleAttribute('data-ink',!!cell.style.color&&!filled);
+ if(filled&&!cell.style.color){
+  const rgb=cell.style.backgroundColor.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
+  if(rgb){
+   const [r,g,b]=rgb.slice(1).map(n=>n/255<=.04045?n/3294.6:((n/255+.055)/1.055)**2.4);
+   cell.style.color=.2126*r+.7152*g+.0722*b>.179?'#000':'#fff';
+  }
+ }
+}
 export function createSheetEditor(value,onDirty=()=>{}){
  let rows=structuredClone(value.state.rows).map(r=>Array.isArray(r)?r.map(v=>String(v??'')):[]),styles=structuredClone(value.state.cellStyles||{}),selected=[0,0],anchor=[0,0],history=[],future=[],pending=null;
  if(!rows.length)rows=[['']];let cols=Math.max(1,...rows.map(r=>r.length));for(const row of rows)while(row.length<cols)row.push('');
@@ -42,7 +57,14 @@ export function createSheetEditor(value,onDirty=()=>{}){
  function updateSelection(){
   const [a,b,c,d]=bounds();address.textContent=letters(a===c&&b===d?selected[1]:b)+(a+1)+(a===c&&b===d?'':':'+letters(d)+(c+1));
   const st=styles[key()]||{};font.value=st.fontFamily||'Geist';size.value=String(parseFloat(st.fontSize)||16);bar.querySelector('[aria-label="Text alignment"]').value=st.textAlign||'left';
-  for(const control of colourControls){const none=control.property==='backgroundColor'&&(!st.backgroundColor||st.backgroundColor==='transparent'),current=hex(st[control.property]|| (control.property==='color'?getComputedStyle(table.querySelector(`[data-row="${selected[0]}"][data-col="${selected[1]}"] input`)).color:'#ffffff'));control.color.value=current;control.swatch.style.backgroundColor=none?'transparent':current;control.swatch.classList.toggle('no-fill',none);control.state.textContent=none?'None':current;}
+  for(const {property,color,swatch,state} of colourControls){
+   const fill=property==='backgroundColor',automatic=!st[property]||st[property]==='transparent';
+   const current=automatic?(fill?'#ffffff':getComputedStyle(table.querySelector('[data-row="'+selected[0]+'"][data-col="'+selected[1]+'"] input')).color):st[property];
+   color.value=hex(current);
+   swatch.style.backgroundColor=automatic?(fill?'transparent':'currentColor'):color.value;
+   swatch.classList.toggle('no-fill',fill&&automatic);
+   state.textContent=automatic?(fill?'None':'Auto'):color.value;
+  }
   removeFill.disabled=!st.backgroundColor||st.backgroundColor==='transparent';
   for(const [label,on]of [['Bold',st.fontWeight==='700'],['Italic',st.fontStyle==='italic']])bar.querySelector(`[aria-label="${label}"]`).setAttribute('aria-pressed',String(on));
   for(const td of table.querySelectorAll('td')){const i=Number(td.dataset.row),j=Number(td.dataset.col);td.classList.toggle('selected',i>=a&&i<=c&&j>=b&&j<=d);}
@@ -51,7 +73,9 @@ export function createSheetEditor(value,onDirty=()=>{}){
  function refreshValues(){const result=calculateSheet(rows);for(const td of table.querySelectorAll('td')){const i=Number(td.dataset.row),j=Number(td.dataset.col),cell=td.firstChild;
   if(document.activeElement!==cell)cell.value=String(result[i][j]);
   cell.classList.toggle('formula-error',rows[i][j].startsWith('=')&&String(result[i][j]).startsWith('#'));cell.title=rows[i][j].startsWith('=')?rows[i][j]:'';
-  cell.removeAttribute('style');for(const prop of ['fontFamily','fontSize','fontWeight','fontStyle','textAlign','color','backgroundColor'])if(typeof styles[i+':'+j]?.[prop]==='string')cell.style[prop]=styles[i+':'+j][prop];
+  const style=styles[i+':'+j]||{};cell.removeAttribute('style');
+  for(const prop of ['fontFamily','fontSize','fontWeight','fontStyle','textAlign'])if(typeof style[prop]==='string')cell.style[prop]=style[prop];
+  setSheetColors(cell,style.color,style.backgroundColor);
  }if(document.activeElement!==input)input.value=rows[selected[0]][selected[1]];updateSelection();}
  function paste(text,i,j){commit();const data=parseSheetPaste(text),nc=Math.max(cols,j+Math.max(...data.map(r=>r.length))),nr=Math.max(rows.length,i+data.length);if(nc*nr>10000){status.textContent='That paste would exceed 10,000 cells.';return;}
   change(()=>{while(rows.length<nr)rows.push(Array(cols).fill(''));cols=nc;rows.forEach(r=>{while(r.length<cols)r.push('');});data.forEach((r,a)=>r.forEach((v,b)=>rows[i+a][j+b]=v));anchor=[i,j];selected=[i+data.length-1,j+Math.max(...data.map(r=>r.length))-1];});}

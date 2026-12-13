@@ -59,12 +59,14 @@ export function createDocumentReview({mount,icon,getContext,prepare,beginLayout,
  function sync(){const context=getContext();if(opened&&(!context.enabled||context.key!==scope))close({animate:false,restore:false});}
  function select(key){
   active=key;const entry=files.get(key);title.textContent=entry.options.name;title.title=entry.options.name;
-  actions.replaceChildren();if(entry.options.createDownloadButton)actions.append(entry.options.createDownloadButton({iconOnly:true}));else if(entry.options.download)actions.append(control('Download','download',()=>entry.options.download()));
+  actions.replaceChildren();
+  if(entry.options.openInLibrary)actions.append(control('Open in Artifacts','folder',entry.options.openInLibrary));
+  if(entry.options.createDownloadButton)actions.append(entry.options.createDownloadButton({iconOnly:true}));else if(entry.options.download)actions.append(control('Download','download',()=>entry.options.download()));
   for(const [id,item] of files){item.mount.hidden=id!==key;item.tab.setAttribute('aria-pressed',String(id===key));}
  }
  function host(options){
   const context=getContext();if(!context.enabled||!options.card?.closest('.conversation,#details-panel'))return null;
-  sync();const key=options.card.dataset.fileSignature||identities.get(options.card)||Symbol(options.name);identities.set(options.card,key);
+  sync();const key=options.key||options.card.dataset.fileSignature||identities.get(options.card)||Symbol(options.name);identities.set(options.card,key);
   opener=options.card.querySelector('.file-preview')||document.activeElement;
   const keyboard=opener?.matches(':focus-visible')||false;
   transition(()=>{prepare();opened=true;scope=context.key;layout();},{keyboard,animate:!opened});
@@ -72,7 +74,12 @@ export function createDocumentReview({mount,icon,getContext,prepare,beginLayout,
   if(files.size>=4){const oldest=[...files.keys()].find(id=>id!==active)||files.keys().next().value;const prior=files.get(oldest);prior.handle?.dispose();prior.mount.remove();prior.tab.remove();files.delete(oldest);}
   const container=element('div','document-review-file'),tab=element('button','document-review-tab');tab.type='button';tab.textContent=options.name;tab.title=options.name;tab.onclick=()=>select(key);
   const entry={options,mount:container,tab,handle:null};files.set(key,entry);stage.append(container);tabs.append(tab);select(key);
-  const pending=openDocumentPreview({...options,mount:container,independent:true,onMount:handle=>{entry.handle=handle;options.onMount?.(handle);}});
+  // Hosted documents use the same tabs and conversation lifetime as attachments.
+  const pending=options.renderInto?options.renderInto(container,name=>{
+   if(files.get(key)!==entry)return;
+   options.name=tab.title=tab.textContent=name;
+   if(active===key)title.title=title.textContent=name;
+  }):openDocumentPreview({...options,mount:container,independent:true,onMount:handle=>{entry.handle=handle;options.onMount?.(handle);}});
   if(keyboard)dismiss.focus({preventScroll:true});
   return pending;
  }
@@ -82,5 +89,5 @@ export function createDocumentReview({mount,icon,getContext,prepare,beginLayout,
  const visibility=new MutationObserver(sync);visibility.observe(mount,{attributes:true,attributeFilter:['inert']});visibility.observe(mount.parentElement,{attributes:true,attributeFilter:['hidden']});
  const motion=new MutationObserver(()=>{if(!motionAllowed())finish();});motion.observe(document.documentElement,{attributes:true,attributeFilter:['data-motion']});
  media.addEventListener('change',()=>{if(media.matches)finish();});document.addEventListener('visibilitychange',()=>{if(document.hidden)finish();});window.addEventListener('blur',finish);
- return {close,sync};
+ return {close,sync,host};
 }

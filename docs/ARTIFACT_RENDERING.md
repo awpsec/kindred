@@ -6,14 +6,38 @@ All executable artifact views now navigate to `/artifact-frame.html`, a static s
 
 The Linux navigation callback also reports subframes. The exact same-server renderer path bypasses main-window connection tracking, so opening an artifact cannot start a false reconnection timeout. The old `about:srcdoc` guard remains for compatibility.
 
-Full HTML documents retain their document/head/body structure. Renderer selection follows recognizable source content, rather than trusting stale format metadata. The source editor no longer exposes folder, kind or format selectors; it saves the detected format and preserves existing metadata. Folder organization remains available through the library context menu. The in-chat editor follows the same behavior.
+## Choosing a renderer
+
+A hosted Markdown source opens in a numbered code view. **Preview** shows the formatted text and folds a leading YAML metadata block. Markdown is inert in both views. Images show their descriptions, raw HTML is escaped, and code fences stay examples. A file containing HTML or JSX examples stays Markdown after a save. Files above 262,144 characters keep a plain source view. The attachment size limit is separate.
+
+**New doc** starts a page-layout document with a `state.kindredDocument.version` marker. The native rich editor saves structured content and HTML on the first edit. Word, spreadsheet and PDF previews retain their page or cell geometry. The dark PDF display adjusts the paper and text, protecting embedded raster images where the renderer can identify them. Scanned pages can keep their original colors. These display changes leave downloads unchanged.
+
+## Interactive artifacts
+
+HTML and React previews use the selected Kindred theme as their starting palette. An explicit color in the artifact still wins. Use the supplied properties for a dashboard that follows the reader's theme and include fallbacks for exported snapshots.
+
+```css
+.panel {
+  background: var(--kindred-surface, #f5f5f5);
+  color: var(--kindred-fg, #171717);
+  border: 1px solid var(--kindred-line, #ddd);
+}
+.caption { color: var(--kindred-muted, #585858); }
+```
+
+The root has `data-kindred-theme="light"` or `"dark"`. Read this attribute on startup and listen for `kindred-theme-change` on the window to redraw canvas charts. The event carries `detail.scheme`. These values reflect the app preference even when a media query sees the device's appearance. A theme change keeps the existing frame, its state and its scroll position.
+
+Full HTML documents retain their document, head and body structure. The app renderer detects HTML and JSX from the supplied code to handle older artifacts with stale format metadata.
 
 A missing frame startup handshake now produces a visible error rather than an unexplained blank page. Script errors and CSP resource failures are also reported. This change does not add unrestricted external dependencies or new executable language runtimes.
 
-Verification:
+## Verification
 
+- Run `test-artifact-markdown.cjs` for editing during a save, cross-tab appearance changes, chat review and downloads.
+- Run `test-markdown-file-actions.cjs` for attachments, syntax highlighting and inert formatting.
+- Run `test-artifact-frame-theme.cjs` and `test-document-theme.cjs` for live dashboards, embedded images, paper and sheets.
 - `test-artifact-policy.cjs`: real response policies, inline-script rejection in the parent, and header-enforced frame isolation even without an HTML sandbox attribute.
-- `test-artifact-rendering.cjs`: HTML/React with deliberately incorrect saved labels, full-document authored styling, opaque frame isolation, automatic detection on edit/save and absence of metadata controls. Optional `KINDRED_ARTIFACT_FIXTURE` loads a local JSON artifact without committing its private contents.
+- `test-artifact-rendering.cjs`: HTML/React with deliberately incorrect saved labels, full-document authored styling, opaque frame isolation, preservation of Markdown during edits and absence of metadata controls. Optional `KINDRED_ARTIFACT_FIXTURE` loads a local JSON artifact without committing its private contents.
 - `test-native-workspace-artifacts.cjs`: actual Linux desktop navigation, shared-state initialization, visible HTML/React content and optional saved artifact. Set `KINDRED_NATIVE_EXE` and run under a display or `xvfb-run`. The fixture now sends the production CSP/X-Frame-Options and loads its probe as a same-origin external script, rather than bypassing policy with an inline probe.
 - `test-artifact-studio.cjs`: existing editing, revision conflict, folders, pinning and interactive-state regression coverage.
 

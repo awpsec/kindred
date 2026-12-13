@@ -30,7 +30,7 @@ const assert=require('node:assert/strict');
  // A refreshed app preview keeps the reader's place instead of jumping to top.
  await p.evaluate(()=>{window.longSample={...sample,source:'<h1>Long report</h1><div style="height:2400px">Report content</div>'};window.longOptions={...options,api:async()=>longSample};window.longPreview=artifactModule.openWorkspaceArtifact(longSample,longOptions);});
  await p.waitForFunction(()=>{const c=document.querySelector('.workspace-artifact-dialog .workspace-artifact');return c&&!c.hasAttribute('aria-busy')&&c.querySelector('iframe:not(.artifact-frame-pending)');});
- await p.frameLocator('.workspace-artifact-dialog iframe').locator('body').evaluate(()=>scrollTo(0,480));await p.waitForTimeout(100);
+ await p.frameLocator('.workspace-artifact-dialog iframe').locator('body').evaluate(()=>scrollTo(0,480));
  await p.evaluate(async()=>{longSample={...longSample,revision:2};await longPreview.querySelector('.workspace-artifact').refreshArtifact(longSample);});
  assert.equal(await p.frameLocator('.workspace-artifact-dialog iframe').locator('body').evaluate(()=>scrollY),480,'Refreshing preserves document scroll');
  await p.getByRole('button',{name:'Close',exact:true}).click();await p.locator('.workspace-artifact-dialog').waitFor({state:'detached'});

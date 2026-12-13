@@ -541,8 +541,20 @@ function applyChatAccent(){
     if(root.style.getPropertyValue('--bot-accent-ink')!==ink)root.style.setProperty('--bot-accent-ink',ink);
   }else for(const property of ['--bot-accent','--bot-accent-ink'])if(root.style.getPropertyValue(property))root.style.removeProperty(property);
 }
-function applyGeneral() {
-  applyChatAccent();
+// A hosted artifact can be open in its own tab. Send only an invalidation,
+// then read that tab's own account preference, even on a multi-profile host.
+let appearanceChanges=null,appearanceRequest=0;
+try{appearanceChanges=new BroadcastChannel('kindred-appearance');}catch{}
+appearanceChanges?.addEventListener('message',async()=>{
+  const current=state.general,token=state.token,request=++appearanceRequest;
+  if(!current||!token||$('settings-dialog').open)return;
+  try{
+    const {theme}=await api('/settings');
+    if(request!==appearanceRequest||token!==state.token||current!==state.general||$('settings-dialog').open||!['dark','light','system'].includes(theme))return;
+    state.general={...current,theme};applyTheme();
+  }catch{/* Keep the last known appearance while offline. */}
+});
+function applyTheme(){
   const theme = state.general.theme;
   document.documentElement.dataset.theme =
     theme === "system"
@@ -550,6 +562,10 @@ function applyGeneral() {
         ? "dark"
         : "light"
       : theme;
+}
+function applyGeneral() {
+  applyChatAccent();
+  applyTheme();
   document.documentElement.dataset.motion = state.general.reduced_motion
     ? "off"
     : "on";
@@ -2842,7 +2858,8 @@ async function settingsGeneral(revision) {
     timezone.value=selected;progress.set(state.general.progress_updates||'summaries');approval.input.value=state.general.approval_mode||'ask';notifications.value=state.general.notifications||'all';
     serverControls.forEach(control=>control.disabled=false);loading.remove();
     void defaultModelSettings(root,current);
-  livePreferences(form,()=>({name:name.input.value,identity:prefs.input.value,theme:theme.value,accent_color:accent.value,reduced_motion:motion.input.checked,approval_mode:approval.input.value,notifications:notifications.value,show_activity:activity.input.checked,separate_bot_chats:separateBots.input.checked,timezone:timezone.value==='auto'?deviceTimezone():timezone.value,timezone_mode:timezone.value==='auto'?'auto':'fixed',progress_updates:progress.value()}),value=>api('/settings','PUT',value),value=>{const zoneChanged=state.general.timezone!==value.timezone;state.general=value;applyGeneral();renderSidebar();void renderChat(true,'cached');if(zoneChanged)void refresh().then(()=>renderComputerRoutines()).catch(e=>notice(e.message,true));});
+  let savedTheme=theme.value;
+  livePreferences(form,()=>({name:name.input.value,identity:prefs.input.value,theme:theme.value,accent_color:accent.value,reduced_motion:motion.input.checked,approval_mode:approval.input.value,notifications:notifications.value,show_activity:activity.input.checked,separate_bot_chats:separateBots.input.checked,timezone:timezone.value==='auto'?deviceTimezone():timezone.value,timezone_mode:timezone.value==='auto'?'auto':'fixed',progress_updates:progress.value()}),value=>api('/settings','PUT',value),value=>{const zoneChanged=state.general.timezone!==value.timezone;state.general=value;applyGeneral();if(savedTheme!==value.theme){savedTheme=value.theme;appearanceChanges?.postMessage('changed');}renderSidebar();void renderChat(true,'cached');if(zoneChanged)void refresh().then(()=>renderComputerRoutines()).catch(e=>notice(e.message,true));});
   }
   const accountActions=node('div','settings-account-actions');root.append(accountActions);
   accountActions.append(button('Manage archived bots and chats',()=>openSettings('archived'),'outline-button'));
@@ -7628,7 +7645,7 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
       group.append(artifactUpdateRow(m.workspace_artifact,{baseUrl:state.status.public_url||location.origin}));
       area.append(group);previousSender=null;continue;
     }
-    if(m.workspace_artifact){const group=node('article','message-group');group.dataset.message=String(m.seq);group.append(workspaceArtifactCard(m.workspace_artifact,{api,markdown,baseUrl:state.status.public_url||location.origin}));area.append(group);previousSender=null;continue;}
+    if(m.workspace_artifact){const group=node('article','message-group');group.dataset.message=String(m.seq);group.append(workspaceArtifactCard(m.workspace_artifact,{api,markdown,review:documentReview?.host,openInLibrary:id=>visitArtifact(id,true),baseUrl:state.status.public_url||location.origin}));area.append(group);previousSender=null;continue;}
     if(m.kind==='model_change'){
       area.append(modelChangeNotice(m));previousSender=null;sequenceAvatar=null;continue;
     }
@@ -8051,6 +8068,15 @@ function preserveProgressCommentary(previous,next){
   if(next.dataset.taskCommentary)previous.dataset.taskCommentary=next.dataset.taskCommentary;else delete previous.dataset.taskCommentary;
   return preserveOrdinaryMessage(previous,next);
 }
+function normalizeActionToolbar(copy){
+  // Hover and focus position the toolbar locally. Ignore those offsets when
+  // comparing shells so adjacent prose edits don't restart a live preview.
+  for(const actions of copy.querySelectorAll('.message-actions')){
+    actions.replaceChildren();
+    actions.style.removeProperty('left');actions.style.removeProperty('right');
+    if(!actions.getAttribute('style'))actions.removeAttribute('style');
+  }
+}
 function preserveOrdinaryMessage(previous,next){
   if(!previous.classList.contains('message-group')||!next.classList.contains('message-group'))return false;
   const before=previous.querySelector('.message-text-content'),after=next.querySelector('.message-text-content');
@@ -8058,7 +8084,7 @@ function preserveOrdinaryMessage(previous,next){
   // Iframes, previews and other live cards have separate ownership. Do not
   // move them merely because adjacent Markdown changed.
   if(before.querySelector('[data-shard-signature],[data-file-signature],[data-visual-signature],.chat-media')||after.querySelector('[data-shard-signature],[data-file-signature],[data-visual-signature],.chat-media'))return false;
-  const shell=n=>{const copy=n.cloneNode(true);copy.removeAttribute('aria-description');copy.classList.remove('message-menu-open','reply-arriving','same-author','quoted-highlight');if(previous.refreshTaskCommentary){copy.removeAttribute('hidden');copy.style.removeProperty('overflow');if(!copy.getAttribute('style'))copy.removeAttribute('style');}copy.querySelector('.mobile-message-time')?.remove();copy.querySelector('.message-text-content').replaceChildren();for(const a of copy.querySelectorAll('.message-actions'))a.replaceChildren();const viewport=copy.querySelector('.message-text-viewport');viewport.removeAttribute('style');viewport.classList.remove('is-truncated');const toggle=copy.querySelector('.message-expand');if(toggle)toggle.replaceWith(document.createElement('button'));return copy;};
+  const shell=n=>{const copy=n.cloneNode(true);copy.removeAttribute('aria-description');copy.classList.remove('message-menu-open','reply-arriving','same-author','quoted-highlight');if(previous.refreshTaskCommentary){copy.removeAttribute('hidden');copy.style.removeProperty('overflow');if(!copy.getAttribute('style'))copy.removeAttribute('style');}copy.querySelector('.mobile-message-time')?.remove();copy.querySelector('.message-text-content').replaceChildren();normalizeActionToolbar(copy);const viewport=copy.querySelector('.message-text-viewport');viewport.removeAttribute('style');viewport.classList.remove('is-truncated');const toggle=copy.querySelector('.message-expand');if(toggle)toggle.replaceWith(document.createElement('button'));return copy;};
   if(!shell(previous).isEqualNode(shell(next)))return false;
   const focused=document.activeElement,action=previous.contains(focused)?focused.dataset.messageAction:null,focusPath=[];
   if(before.contains(focused))for(let n=focused;n!==before;n=n.parentNode)focusPath.unshift([...n.parentNode.childNodes].indexOf(n));
@@ -8142,7 +8168,7 @@ function preserveShardMessage(previous,next){
   if(!before||!after)return false;
   const oldShards=[...before.querySelectorAll('[data-shard-signature]')],newShards=[...after.querySelectorAll('[data-shard-signature]')];
   if(!oldShards.length||oldShards.length!==newShards.length||oldShards.some((s,i)=>s.parentElement!==before||newShards[i].parentElement!==after||s.dataset.shardSignature!==newShards[i].dataset.shardSignature))return false;
-  const shell=n=>{const copy=n.cloneNode(true);copy.removeAttribute('aria-description');copy.classList.remove('message-menu-open','reply-arriving');copy.querySelector('.mobile-message-time')?.remove();(copy.querySelector('.message-text-content')||copy.querySelector('.message-bubble')).replaceChildren();copy.querySelector('.message-reactions')?.remove();for(const actions of copy.querySelectorAll('.message-actions'))actions.replaceChildren();const viewport=copy.querySelector('.message-text-viewport');if(viewport){viewport.removeAttribute('style');viewport.classList.remove('is-truncated');}const toggle=copy.querySelector('.message-expand');if(toggle)toggle.replaceWith(document.createElement('button'));return copy;};
+  const shell=n=>{const copy=n.cloneNode(true);copy.removeAttribute('aria-description');copy.classList.remove('message-menu-open','reply-arriving');copy.querySelector('.mobile-message-time')?.remove();(copy.querySelector('.message-text-content')||copy.querySelector('.message-bubble')).replaceChildren();copy.querySelector('.message-reactions')?.remove();normalizeActionToolbar(copy);const viewport=copy.querySelector('.message-text-viewport');if(viewport){viewport.removeAttribute('style');viewport.classList.remove('is-truncated');}const toggle=copy.querySelector('.message-expand');if(toggle)toggle.replaceWith(document.createElement('button'));return copy;};
   if(!shell(previous).isEqualNode(shell(next)))return false;
   const focused=previous.contains(document.activeElement)?document.activeElement.dataset.messageFocus:null;
   // Never reparent an existing frame, including when prose is added before it.
@@ -10951,11 +10977,15 @@ async function copyText(text) {
   try {input.select();if(!document.execCommand('copy'))throw new Error('Could not copy. Select the text and copy it manually.');}
   finally {input.remove();focused?.focus({preventScroll:true});selection?.removeAllRanges();for(const range of ranges)selection?.addRange(range);}
 }
+function visitArtifact(id,fromChat){
+  if(fromChat)artifactChatReturn={id,chat:currentConversationId(),scroll:$('content').scrollTop};
+  history.pushState({},'', '/artifacts/'+encodeURIComponent(id));syncArtifactRoute();
+}
 document.addEventListener('click',event=>{
   const artifactLink=event.target.closest?.('a.workspace-artifact-link');
   if(artifactLink&&!event.defaultPrevented&&event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){
     const id=artifactLink.closest('[data-workspace-artifact]')?.dataset.workspaceArtifact;
-    if(id){event.preventDefault();if(artifactLink.closest('#content'))artifactChatReturn={id,chat:currentConversationId(),scroll:$('content').scrollTop};history.pushState({},'', '/artifacts/'+encodeURIComponent(id));syncArtifactRoute();return;}
+    if(id){event.preventDefault();visitArtifact(id,!!artifactLink.closest('#content'));return;}
   }
   if(!window.__KINDRED_EXTERNAL_LINKS||event.defaultPrevented||event.button!==0)return;
   const link=event.target.closest?.('a[href]');if(!link||link.hasAttribute('download'))return;

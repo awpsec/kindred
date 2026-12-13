@@ -9,7 +9,7 @@ const assert=require('node:assert/strict');
   const p=await browser.newPage({viewport:{width:1100,height:800}}),errors=[];p.on('pageerror',e=>errors.push(e.message));
   const profileItem=async name=>{await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name,exact:true}).click();};
   await p.addInitScript(({token,platform})=>{sessionStorage.setItem('kindred-token',token);if(platform!=='browser')window.__KINDRED_DESKTOP={platform};window.__KINDRED_MAC_OVERLAY=platform==='macos';window.__TAURI__={core:{invoke:async()=>null}};}, {token,platform});
-  const doc={id:'nav-doc',title:'A document title',kind:'document',language:'markdown',source:'# Report',state:{},revision:1,updated:Date.now()/1000};
+  const doc={id:'nav-doc',title:'A document title',kind:'document',language:'markdown',source:'# Report',state:{kindredDocument:{version:1}},revision:1,updated:Date.now()/1000};
   await p.route('**/api/workspace-artifacts**',r=>r.fulfill({json:new URL(r.request().url()).pathname.endsWith('/workspace-artifacts')?[doc]:doc}));
   await p.route('**/identity/meta',r=>r.fulfill({json:{profiles:true,registration:true}}));
   await p.route('**/identity/profiles',r=>r.fulfill({json:{active:'personal',profiles:[{id:'personal',name:'Alex',active:true}],directory:[]}}));

@@ -3,7 +3,13 @@ import {DOMPurify,marked} from './vendor.js';
 import {createSheetEditor} from './sheet-editor.js';
 export {sheetSource} from './sheet-editor.js';
 const DOC='<!--kindred-document-v1-->';
+// A fresh page-layout document starts as Markdown until the first rich edit.
+// Plain Markdown is a source file even when the server groups it under Documents.
+export function isMarkdownArtifact(v){
+ return v.language==='markdown'&&v.state?.kindredDocument?.version!==1;
+}
 export function visualArtifactKind(v){
+ if(isMarkdownArtifact(v))return null;
  if((v.kind==='document'||(!v.kind&&v.language==='markdown'))&&(v.language==='markdown'||v.source?.startsWith(DOC)))return 'document';
  if(v.kind==='sheet'&&Array.isArray(v.state?.rows)&&(v.source?.includes('kindred-sheet-v1')||v.source?.includes('let rows=[];kindredArtifact.ready')))return 'sheet';
  return null;
