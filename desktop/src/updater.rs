@@ -88,7 +88,7 @@ pub fn show(app: &tauri::AppHandle) {
     }
     let handle = app.clone();
     std::thread::spawn(move || {
-        if let Ok(window) = tauri::WebviewWindowBuilder::new(
+        let builder = tauri::WebviewWindowBuilder::new(
             &handle,
             "updater",
             tauri::WebviewUrl::App("updater.html".into()),
@@ -97,9 +97,10 @@ pub fn show(app: &tauri::AppHandle) {
         .inner_size(440.0, 270.0)
         .resizable(false)
         .center()
-        .on_navigation(|u| u.scheme() == "tauri" || u.host_str() == Some("tauri.localhost"))
-        .build()
-        {
+        .on_navigation(|u| u.scheme() == "tauri" || u.host_str() == Some("tauri.localhost"));
+        #[cfg(windows)]
+        let builder = crate::desktop::configure_dialog(&handle, builder);
+        if let Ok(window) = builder.build() {
             let close_handle = handle.clone();
             window.on_window_event(move |event| {
                 if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {

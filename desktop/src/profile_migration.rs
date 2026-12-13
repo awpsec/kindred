@@ -9,7 +9,7 @@ async fn call(client: &reqwest::Client, server: &str, token: &str, id: &str, act
     transfer_json(client, server, "/identity/migration", token, Some(body)).await
 }
 fn client() -> Result<reqwest::Client> {
-    reqwest::Client::builder().connect_timeout(Duration::from_secs(20))
+    crate::routes::asynchronous().connect_timeout(Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::none()).build().map_err(error)
 }
 fn pending(host: &Host) -> Result<Value> {

@@ -34,6 +34,7 @@ mod notification_sound;
 #[cfg(any(windows, test))]
 mod notification_xml;
 mod profiles;
+mod routes;
 mod server_update;
 mod session_handoff;
 mod setup_progress;
@@ -359,6 +360,17 @@ fn main() {
             let nav_handle = update_handle.clone();
             let nav_server = url.origin().ascii_serialization();
             let nav_key = selected.as_ref().and_then(|e| e["key"].as_str().map(str::to_owned));
+            // Only the underlying connection changes. Keep the WebView URL, IPC
+            // capabilities, session and navigation checks on the original origin.
+            #[cfg(target_os = "macos")]
+            let supports_proxy = objc2::available!(macos = 14.0);
+            #[cfg(not(target_os = "macos"))]
+            let supports_proxy = cfg!(any(windows, target_os = "linux"));
+            let proxy = if supports_proxy && url.scheme() == "https" {
+                routes::start(app.handle().clone(), &url)
+            } else {
+                None
+            };
             let mut window = tauri::WebviewWindowBuilder::new(
                 app,
                 "main",
@@ -436,7 +448,10 @@ fn main() {
                 serde_json::to_string(&uuid::Uuid::new_v4().to_string())?,serde_json::to_string(&token)?
             ));
             #[cfg(windows)]
-            if !profiles::hardware_acceleration() { window = window.additional_browser_args("--disable-gpu"); }
+            if let Some(endpoint) = &proxy {
+                let _ = app.state::<desktop::Desktop>().window_proxy.set(endpoint.clone());
+            }
+            window = desktop::configure_window(window, proxy);
             #[cfg(target_os = "linux")]
             { window = window.initialization_script(include_str!("../../ui/microphone-permission.js")); }
             // Keep AppKit's rounded frame and native fullscreen behavior while

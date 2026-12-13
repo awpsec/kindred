@@ -4,6 +4,60 @@ use tauri::Manager;
 
 #[cfg(windows)]
 const APP_ID: &str = "dev.kindred.personal";
+
+// WebView2 shares its browser environment across the main window, bundled
+// dialogs and embedded settings. All must request the same browser arguments.
+pub(crate) fn configure_window<'a, M: Manager<tauri::Wry>>(
+    mut builder: tauri::WebviewWindowBuilder<'a, tauri::Wry, M>,
+    proxy: Option<tauri::Url>,
+) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, M> {
+    if let Some(proxy) = &proxy {
+        builder = builder.proxy_url(proxy.clone());
+    }
+    #[cfg(windows)]
+    if let Some(args) = browser_args(proxy.as_ref(), crate::profiles::hardware_acceleration()) {
+        builder = builder.additional_browser_args(&args);
+    }
+    builder
+}
+
+#[cfg(any(windows, test))]
+fn browser_args(proxy: Option<&tauri::Url>, accelerated: bool) -> Option<String> {
+    if accelerated {
+        return None;
+    }
+    // Wry skips its own --proxy-server flag when given custom arguments.
+    let mut args = String::from("--disable-gpu");
+    if let Some(proxy) = proxy {
+        args.push_str(" --proxy-server=");
+        args.push_str(&proxy.origin().ascii_serialization());
+    }
+    Some(args)
+}
+
+#[cfg(windows)]
+pub(crate) fn configure_dialog<'a>(
+    app: &tauri::AppHandle,
+    builder: tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>,
+) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle> {
+    configure_window(builder, app.state::<Desktop>().window_proxy.get().cloned())
+}
+
+#[cfg(windows)]
+pub(crate) fn configure_settings_view(
+    app: &tauri::AppHandle,
+    mut builder: tauri::webview::WebviewBuilder<tauri::Wry>,
+) -> tauri::webview::WebviewBuilder<tauri::Wry> {
+    let proxy = app.state::<Desktop>().window_proxy.get().cloned();
+    if let Some(proxy) = &proxy {
+        builder = builder.proxy_url(proxy.clone());
+    }
+    if let Some(args) = browser_args(proxy.as_ref(), crate::profiles::hardware_acceleration()) {
+        builder = builder.additional_browser_args(&args);
+    }
+    builder
+}
+
 pub fn register_notifications() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(windows)]
     {
@@ -222,6 +276,8 @@ pub struct Session {
 }
 pub struct Desktop {
     pub origin: tauri::Url,
+    #[cfg(windows)]
+    pub window_proxy: std::sync::OnceLock<tauri::Url>,
     pub session: Mutex<Session>,
     /// Set by the page when the server signals a change, so the notification
     /// poller checks now instead of finishing its fallback wait.
@@ -241,6 +297,8 @@ impl Desktop {
     pub fn new(origin: tauri::Url) -> Self {
         Self {
             origin,
+            #[cfg(windows)]
+            window_proxy: Default::default(),
             session: Mutex::new(Session::default()),
             wake: (Mutex::new(false), std::sync::Condvar::new()),
             pending_open: Mutex::new(None),
@@ -366,7 +424,7 @@ pub async fn test_notification(
 
 pub fn watch(app: tauri::AppHandle) {
     std::thread::spawn(move || {
-        let Ok(client) = reqwest::blocking::Client::builder()
+        let Ok(client) = crate::routes::blocking()
             .timeout(Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::none())
             .build()
@@ -535,6 +593,19 @@ fn deliver_notifications(
     }
     data["cursor"].as_i64()
 }
+#[cfg(test)]
+#[test]
+fn windows_gpu_override_preserves_the_webview_proxy() {
+    let proxy = tauri::Url::parse("http://127.0.0.1:51234/").unwrap();
+    assert_eq!(browser_args(Some(&proxy), true), None);
+    assert_eq!(browser_args(None, true), None);
+    assert_eq!(browser_args(None, false).as_deref(), Some("--disable-gpu"));
+    assert_eq!(
+        browser_args(Some(&proxy), false).as_deref(),
+        Some("--disable-gpu --proxy-server=http://127.0.0.1:51234")
+    );
+}
+
 #[cfg(test)]
 mod responsiveness_tests {
     use super::*;

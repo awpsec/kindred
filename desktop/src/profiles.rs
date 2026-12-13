@@ -53,7 +53,7 @@ pub fn set_hardware_acceleration(
 fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
-fn root() -> Result<PathBuf> {
+pub(crate) fn root() -> Result<PathBuf> {
     local_files::install_root()
 }
 fn path() -> Result<PathBuf> {
@@ -338,6 +338,8 @@ fn show_context(app: &tauri::AppHandle, context: Option<(&crate::surface::Surfac
         tauri::webview::NewWindowResponse::Deny
     })
     ;
+    #[cfg(windows)]
+    let builder = crate::desktop::configure_dialog(app, builder);
     let builder=if context.is_some(){if let Some(parent)=app.get_webview_window("main"){builder.parent(&parent).map_err(error)?}else{builder}}else{builder};
     let window=builder.build().map_err(error)?;
     if context.is_none(){crate::window_state::restore(&window);}
@@ -379,6 +381,8 @@ pub async fn open_profile_home(
                 && (u.scheme() == "tauri"
                     || (u.scheme() == "http" && u.host_str() == Some("tauri.localhost")))
         });
+        #[cfg(windows)]
+        let builder = crate::desktop::configure_settings_view(window.app_handle(), builder);
         window.add_child(builder, position, size).map_err(error)?;
         return Ok(());
     }
@@ -508,7 +512,7 @@ pub async fn remember_profile(
         return Err("Invalid profile".into());
     }
     let origin = state.origin.origin().ascii_serialization();
-    let response = reqwest::Client::builder()
+    let response = crate::routes::asynchronous()
         .timeout(Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -631,7 +635,18 @@ pub async fn connect_profile_server(
 ) -> Result<()> {
     profile_surface(&window)?;
     let url = validate_url(&address)?;
-    let client = reqwest::Client::builder()
+    // The Accounts window can open before any remote WebView has launched.
+    // Only resume known routes for a server already in this directory.
+    if url.scheme() == "https" {
+        let origin = url.origin().ascii_serialization();
+        let saved = window.state::<Host>().entries.lock().map_err(error)?["entries"]
+            .as_array()
+            .is_some_and(|entries| entries.iter().any(|entry| entry["server"] == origin));
+        if saved {
+            let _ = crate::routes::prepare(&url);
+        }
+    }
+    let client = crate::routes::asynchronous()
         .timeout(Duration::from_secs(12))
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -716,7 +731,10 @@ pub async fn switch_native_profile(
     let mut token = entry["token"].as_str().unwrap_or("").to_owned();
     let profile = entry["profile_id"].as_str().ok_or("Invalid profile")?;
     if !token.is_empty() && profile != "legacy" {
-        let client = reqwest::Client::builder()
+        if url.scheme() == "https" {
+            let _ = crate::routes::prepare(&url);
+        }
+        let client = crate::routes::asynchronous()
             .timeout(Duration::from_secs(12))
             .redirect(reqwest::redirect::Policy::none())
             .build()
@@ -793,7 +811,7 @@ pub async fn profile_activity(
         }
         d["entries"].as_array().unwrap().clone()
     };
-    let client = reqwest::Client::builder()
+    let client = crate::routes::asynchronous()
         .timeout(Duration::from_secs(5))
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -815,6 +833,9 @@ pub async fn profile_activity(
         let client = client.clone();
         pending.push(tauri::async_runtime::spawn(async move {
             let url = validate_url(&server).ok()?;
+            if url.scheme() == "https" {
+                let _ = crate::routes::prepare(&url);
+            }
             let response = client
                 .get(url.join("/identity/profiles").ok()?)
                 .bearer_auth(token)
@@ -1266,7 +1287,11 @@ async fn transfer_json(
     token: &str,
     body: Option<Value>,
 ) -> Result<Value> {
-    let url = validate_url(server)?.join(route).map_err(error)?;
+    let origin = validate_url(server)?;
+    if origin.scheme() == "https" {
+        let _ = crate::routes::prepare(&origin);
+    }
+    let url = origin.join(route).map_err(error)?;
     let copying = body.is_some() && matches!(route, "/identity/transfer" | "/identity/transfer/import" | "/identity/migration");
     let mut request = if let Some(body) = body {
         client.post(url).json(&body)

@@ -184,7 +184,7 @@ async fn save_file(
         .download_dir()
         .map_err(|e| e.to_string())?;
     let path = tauri::async_runtime::spawn_blocking(move || -> Result<PathBuf, String> {
-        let client = reqwest::blocking::Client::builder()
+        let client = crate::routes::blocking()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(60))
             .build()

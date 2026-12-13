@@ -5500,6 +5500,13 @@ function refreshOnForeground(){
 }
 window.addEventListener('focus',refreshOnForeground);
 window.addEventListener('kindred-desktop-resume',refreshOnForeground);
+window.addEventListener('kindred-route-changed',()=>{
+  if(!state.token||pageSuspended)return;
+  // Bypass the old stream's reconnect backoff. Only restart reads, never sends.
+  liveConnected=false;
+  void connectLive();
+  refreshOnForeground();
+});
 window.addEventListener('online',refreshOnForeground);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){activityWasHidden=true;updateReactions();}else refreshOnForeground();});
 window.addEventListener('pagehide',()=>{activityWasHidden=true;});
@@ -5533,6 +5540,7 @@ async function connectLive(){
         }
       }
     }catch{/* Reconnect below; polling covers the gap. */}
+    if(liveAbort!==control)return;
     liveConnected=false;
     if(control.signal.aborted||state.token!==token)break;
     await new Promise(r=>setTimeout(r,delay));delay=Math.min(delay*2,30000);
@@ -9899,7 +9907,7 @@ async function openAppDetails(app) {
       app={...detail,accounts:appAccounts(status.apps.find(a=>a.id===app.id)||{accounts:[]})};
       content.replaceChildren();
       const hero=node('div','app-detail-hero');hero.append(node('span','app-monogram',(app.name||app.id).slice(0,2).toUpperCase()),node('h2','',app.name||app.id));
-      if(app.logo){try{const u=new URL(app.logo);if(u.protocol==='https:'&&!u.username&&!u.password){const img=node('img');img.src=u.href;img.alt='';img.referrerPolicy='no-referrer';img.onerror=()=>img.remove();hero.firstChild.replaceChildren(img);}}catch{}}
+      if(app.logo){try{const u=new URL(app.logo);if(u.protocol==='https:'&&!u.username&&!u.password){const img=node('img');img.alt='';img.referrerPolicy='no-referrer';img.onload=()=>hero.firstChild?.replaceChildren(img);img.src=u.href;}}catch{}}
       content.append(hero,node('p','app-full-description',app.description||'The provider has not supplied a description.'));
       const heading=node('h3','account-section-label','Accounts'),rows=node('div','account-list');content.append(heading,rows);
       for(const account of app.accounts) {

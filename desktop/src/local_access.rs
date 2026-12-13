@@ -84,7 +84,7 @@ pub fn show(app: &tauri::AppHandle) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Ok(w) = tauri::WebviewWindowBuilder::new(
+        let builder = tauri::WebviewWindowBuilder::new(
             &app,
             "local-access",
             tauri::WebviewUrl::App("local-access.html".into()),
@@ -102,9 +102,10 @@ pub fn show(app: &tauri::AppHandle) {
         .on_navigation(|u| {
             u.scheme() == "tauri"
                 || (u.scheme() == "http" && u.host_str() == Some("tauri.localhost"))
-        })
-        .build()
-        {
+        });
+        #[cfg(windows)]
+        let builder = crate::desktop::configure_dialog(&app, builder);
+        if let Ok(w) = builder.build() {
             let handle = app.clone();
             w.on_window_event(move |e| {
                 if matches!(e, tauri::WindowEvent::CloseRequested { .. }) {
@@ -192,6 +193,8 @@ fn set_settings_view(window: &crate::surface::Surface, bounds: PermissionBounds)
             && (u.scheme() == "tauri"
                 || (u.scheme() == "http" && u.host_str() == Some("tauri.localhost")))
     });
+    #[cfg(windows)]
+    let builder = crate::desktop::configure_settings_view(window.app_handle(), builder);
     window
         .add_child(builder, position, size)
         .map_err(|e| e.to_string())?;
@@ -450,7 +453,7 @@ fn watch_inner(app: &tauri::AppHandle) -> Result<()> {
         }
     }
     init(app)?;
-    let client = reqwest::blocking::Client::builder()
+    let client = crate::routes::blocking()
         .timeout(Duration::from_secs(8))
         .redirect(reqwest::redirect::Policy::none())
         .build()

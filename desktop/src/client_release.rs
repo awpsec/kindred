@@ -131,7 +131,12 @@ fn github_package_url(target: &str, version: &str) -> Result<tauri::Url, String>
     format!("https://github.com/awpsec/kindred/releases/download/v{version}/Kindred-{version}-{label}").parse::<tauri::Url>().map_err(|e|e.to_string())
 }
 fn client(github: bool) -> Result<reqwest::blocking::Client, String> {
-    reqwest::blocking::Client::builder()
+    let builder = if github {
+        reqwest::blocking::Client::builder()
+    } else {
+        crate::routes::blocking()
+    };
+    builder
         .redirect(reqwest::redirect::Policy::custom(move |attempt| {
             if github && attempt.previous().len() < 5 && github_redirect(attempt.url()) {
                 attempt.follow()
