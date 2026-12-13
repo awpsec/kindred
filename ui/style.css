@@ -3822,6 +3822,9 @@ html[data-motion="off"] #composer,html[data-motion="off"] .composer-reply .icon-
 
 
 .control-notice {position:fixed;top:48px;right:20px;width:390px;max-width:calc(100vw - 32px);max-height:calc(100dvh - 100px);overflow:auto;padding:15px 17px;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 36px #0004;z-index:45;font-size:calc(12px * var(--text-scale, 1));}
+/* Keep the Computer tab clickable when another bot is waiting. The
+   notice returns when the bot center closes, with its actions intact. */
+#details-panel:not([hidden]):not([inert]) ~ #control-notice {display:none}
 .control-notice-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:calc(14px * var(--text-scale, 1));}
 .control-notice-heading .icon-button {flex:none;}
 .control-notice-row {display:flex;flex-wrap:wrap;gap:10px;align-items:center;border-top:1px solid var(--line);padding-top:12px;margin-top:10px;}
@@ -6055,35 +6058,78 @@ details.workflow-notice-disclosure[open]>summary::before{transform:rotate(90deg)
 /* The existing OpenAI SVG has 33% internal whitespace: 18px gives a 12px visible mark. */
 .model-change-mark .openai-logo { width:18px; height:18px; flex:none; }
 
-/* Takeover requests share the quiet square notice of reminders and email:
-   faint fill, no border or rail, reason first, one obvious action. */
-.task-card.human-task{width:min(100%,560px);max-width:100%;box-sizing:border-box;background:color-mix(in srgb,var(--fg) 3%,var(--bg));border:0;border-radius:3px;box-shadow:none;padding:12px 15px;text-align:left}
-.human-task .human-task-meta{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:calc(12px * var(--text-scale,1));line-height:1.4}
-.human-task .human-task-meta .icon{flex:none}
-.human-task .human-task-meta .task-badge{margin:0;font-size:inherit;color:inherit;background:none;padding:0;border-radius:0}
-.human-task .human-task-meta .task-badge::before{display:none}
-.human-task[data-status=pending] .human-task-meta .task-badge{color:var(--fg);font-weight:500}
-.human-task .task-card-title{margin:4px 0 0}
-.human-task .task-card-title>strong{font-size:calc(14px * var(--text-scale,1));font-weight:600;line-height:1.4;overflow-wrap:anywhere}
-.human-task .task-instructions{margin:4px 0 0;font-size:calc(13.5px * var(--text-scale,1));line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+/* Bot Computer handoffs keep the same footprint in short and staged work.
+   The active screen can change independently of the conversation. */
+.task-card.human-task {
+  --handoff-surface:color-mix(in srgb,var(--fg) 5%,var(--bg));
+  --handoff-line:color-mix(in srgb,var(--fg) 11%,transparent);
+  width:min(100%,460px);max-width:100%;text-align:left;
+  color:var(--fg);overflow-wrap:anywhere;
+}
+.task-card.human-task:not(.compact-receipt),
+.human-task.compact-receipt .decision-receipt-body {
+  container:human-handoff / inline-size;
+  padding:15px;background:var(--handoff-surface);
+  border:1px solid var(--handoff-line);border-radius:12px;
+}
+.human-task-head{display:flex;align-items:flex-start;gap:11px}
+.human-task-icon{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:10px;background:color-mix(in srgb,var(--fg) 7%,var(--handoff-surface));color:var(--fg)}
+.human-task-copy{flex:1;min-width:0}
+.human-task .human-task-copy .human-task-meta{display:flex;align-items:center;gap:6px;color:var(--soft);font-size:calc(12px * var(--text-scale,1));line-height:1.35;font-weight:450}
+.human-task-bot{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
+.human-task-bot+span::before{content:'·';margin-right:6px}
+.human-task .human-task-meta .task-badge{margin-inline-start:auto;color:var(--soft);font-size:inherit}
+.human-task[data-control=local] .task-badge{color:light-dark(#217650,#85d7b0)}
+.human-task .task-card-title{margin:2px 0 0}
+.human-task .task-card-title>strong{font-size:calc(14px * var(--text-scale,1));font-weight:600;line-height:1.35;text-wrap:balance}
+.human-task .task-instructions{margin:10px 0 0;color:var(--soft);font-size:calc(13px * var(--text-scale,1));line-height:1.5;white-space:pre-wrap;text-wrap:pretty}
+.human-task .task-instructions:empty,.human-task-feedback:empty{display:none}
 .human-task .task-instructions.is-clamped{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .human-task .human-task-details{margin:2px 0 0;padding:0;border:0;background:none}
-.human-task .human-task-details>summary{display:inline-block;list-style:none;cursor:pointer;color:var(--muted);font-size:calc(12px * var(--text-scale,1));padding:2px 0;text-decoration:underline;text-underline-offset:3px}
+.human-task .human-task-details>summary{display:inline-block;list-style:none;cursor:pointer;color:var(--soft);font-size:calc(12px * var(--text-scale,1));padding:2px 0;text-decoration:underline;text-underline-offset:3px}
 .human-task .human-task-details>summary::-webkit-details-marker{display:none}
 .human-task .human-task-details>summary::before{display:none}
 .human-task .human-task-details>summary:hover{color:var(--fg)}
-.human-task>p.muted.small{margin:6px 0 0}
-.human-task .verification-code-form{margin-top:10px}
-.human-task .task-card-actions{margin-top:12px;gap:6px}
-.human-task .task-card-actions button{min-height:32px;padding:6px 12px;border-radius:7px}
-.human-task .task-card-actions .subtle-button{color:var(--muted)}
+.human-task .human-task-details>summary:focus-visible{outline:2px solid var(--soft);outline-offset:2px;border-radius:4px}
+.human-task>p.muted.small{margin:0 0 10px}
+.human-task .verification-code-form{display:block;margin-top:10px}
+.human-task .verification-code-entry{width:min(100%,calc(var(--code-columns)*42px))}
+.human-task .verification-code-slot{height:40px;font-size:20px}
+.human-task-destination,.human-task-feedback,.human-task-note{margin:6px 0 0;font-size:calc(12px * var(--text-scale,1));line-height:1.45}
+.human-task-note{color:var(--soft)}
+.human-task .task-card-actions{margin-top:14px;gap:7px}
+.human-task .task-card-actions button{min-height:34px;min-width:0;margin:0;padding:6px 12px;border-radius:9px;font-size:calc(12.5px * var(--text-scale,1));line-height:1.35;white-space:normal}
+.human-task .task-card-actions .icon{width:15px;height:15px}
+.human-task .task-card-actions .notice-primary{background:var(--button);color:var(--button-fg);font-weight:550}
+.human-task .task-card-actions .notice-primary:hover:not(:disabled){background:color-mix(in srgb,var(--button) 90%,var(--button-fg))}
+.human-task .task-card-actions .outline-button{border-color:color-mix(in srgb,var(--fg) 20%,transparent)}
+.human-task .task-card-actions .subtle-button{color:var(--soft);margin-inline-start:auto}
 .human-task .task-card-actions .subtle-button:hover{color:var(--fg)}
-@media(pointer:coarse){.human-task .task-card-actions button,.human-task .verification-code-form button{min-height:44px}.human-task .human-task-details>summary{padding:12px 0;margin:-8px 0}}
+@container human-handoff (max-width:360px){
+  .human-task .task-card-actions:has(>:nth-child(3)){display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+  .human-task .task-card-actions:has(>:nth-child(3)) .notice-primary{grid-column:1/-1}
+  .human-task .task-card-actions:has(>:nth-child(3)) button{margin:0;padding-inline:6px}
+}
+@container human-handoff (max-width:300px){
+  .human-task .human-task-meta .task-badge{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .human-task .task-card-actions button{padding-inline:8px}
+}
+@media(pointer:coarse){
+  .human-task .task-card-actions button{min-height:44px}
+  .human-task .human-task-details>summary{padding:12px 0;margin:-8px 0}
+}
 .human-task.compact-receipt .decision-receipt-summary{color:var(--muted)}
 .human-task.compact-receipt[data-receipt-tone=success] .decision-receipt-summary{color:light-dark(#217650,#6bc6a0)}
-.human-task.compact-receipt:not(.receipt-collapsed){padding:0 0 4px}
-.human-task.compact-receipt:not(.receipt-collapsed) .decision-receipt-body{background:color-mix(in srgb,var(--fg) 3%,var(--bg));border-radius:3px;padding:12px 15px;margin-top:4px}
-.human-task.compact-receipt.decision-receipt,.human-task.compact-receipt.receipt-collapsed{background:transparent;padding:0}
+.human-task.compact-receipt .decision-receipt-body{margin-top:4px}
+.human-task.compact-receipt.decision-receipt{background:transparent;padding:0}
+/* Resolved handoffs follow the centered activity journal and its text inset. */
+#content>.message-group.human-handoff-message.task-owned-review{
+  --journal-available:calc(100% - var(--ios-message-lane-left,0px) - var(--ios-message-lane-right,0px));
+  --journal-width:min(var(--journal-available),560px);--journal-inset:42px;
+  margin-inline:calc(var(--ios-message-lane-left,0px) + (var(--journal-available) - var(--journal-width)) / 2 + var(--journal-inset)) auto;
+  max-width:calc(var(--journal-width) - var(--journal-inset));
+}
+@media(max-width:520px){#content>.message-group.human-handoff-message.task-owned-review{--journal-inset:20px}}
 /* The likely choice inside a quiet notice: softly favoured with a tonal fill,
    never a solid white or black slab. Scoped; global .primary is unchanged. */
 .notice-primary{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:6px 12px;border:0;border-radius:7px;background:color-mix(in srgb,var(--fg) 11%,var(--bg));color:var(--fg);font:inherit;font-size:calc(12px * var(--text-scale,1));font-weight:500;cursor:pointer;transition:background-color .15s ease}
@@ -7031,3 +7077,56 @@ html[data-kindred-ios] [data-ios-artifact-compact=true] .artifact-item-actions{d
 html[data-kindred-ios] .artifact-studio:not([data-ios-artifact-compact=true]) .ios-artifact-searching .artifact-library-searchbar{display:flex;margin:0 12px 12px}
 html[data-kindred-ios] .ios-artifact-searching .artifact-library-searchbar .artifact-studio-library-search{display:block;flex:1;margin:0;min-width:0;padding-left:32px}
 html[data-kindred-ios] .artifact-studio:not([data-ios-artifact-compact=true]) .artifact-library-row .artifact-studio-library-item{padding-right:48px}
+
+/* Owner-only login and vault dialogs share the handoff card's icon and controls. */
+.vault-settings,.vault-intro {display:flex;align-items:center;gap:11px;min-width:0;overflow-wrap:anywhere}
+.vault-settings {width:100%;border-radius:12px;padding:12px 14px;border:1px solid var(--line);text-align:left;margin-bottom:8px}
+.vault-settings>svg {color:var(--muted)}
+.vault-icon {display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:10px;background:color-mix(in srgb,var(--fg) 7%,transparent);color:var(--fg)}
+.vault-label {display:flex;flex-direction:column;flex:1;min-width:0;gap:2px;line-height:1.4}
+.vault-label strong {color:var(--fg);font-size:calc(14px * var(--text-scale,1));font-weight:600}
+.vault-label>span {font-size:calc(12px * var(--text-scale,1));color:var(--soft)}
+.vault-dialog {width:min(430px,calc(100vw - 24px));max-width:none;padding:21px;overflow-wrap:anywhere}
+.vault-dialog .dialog-header {margin-bottom:16px}
+.vault-dialog .dialog-header h2 {margin:0;font-size:calc(17px * var(--text-scale,1));font-weight:600}
+.vault-body,.vault-form,.vault-passphrase,.vault-choices {display:flex;flex-direction:column;gap:13px;min-width:0}
+.vault-dialog .vault-intro,.vault-choice {padding:12px;background:color-mix(in srgb,var(--fg) 4%,var(--panel));border:1px solid var(--line);border-radius:12px}
+.vault-dialog .vault-field {display:block;font-size:calc(13px * var(--text-scale,1));margin:0;min-width:0;color:var(--fg);font-weight:500}
+.vault-field input,.vault-field select {width:100%;min-width:0;height:40px;margin:6px 0 0;padding:8px 11px;border-radius:9px;background:var(--bg);font-size:calc(14px * var(--text-scale,1));font-weight:400}
+.vault-dialog .vault-note,.vault-feedback {color:var(--soft);font-size:calc(12.5px * var(--text-scale,1));line-height:1.5;margin:0}
+.vault-feedback:not(:empty) {margin:12px 0 0;color:var(--danger)}
+.vault-dialog .vault-choices {gap:7px}
+.vault-choice,.vault-check {display:flex;align-items:center;gap:10px;color:var(--fg);font-size:calc(13px * var(--text-scale,1));margin:0;cursor:pointer}
+.vault-check {justify-content:space-between;flex-direction:row-reverse;min-height:28px}
+.vault-check input,.vault-choice input {accent-color:var(--fg);margin:0}
+.vault-choice input {width:16px;height:16px;flex:none;padding:0}
+.vault-dialog input:is([type=radio],[type=checkbox]):focus-visible {outline:2px solid var(--soft);outline-offset:3px}
+.vault-dialog .vault-choice:has(input:checked) {border-color:var(--muted);background:var(--hover)}
+.vault-dialog .vault-choice:hover {background:var(--hover)}
+.vault-dialog .vault-passphrase {border-radius:10px}
+.vault-form>div:empty,.vault-feedback:empty {display:none}
+.vault-dialog .vault-actions {display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin-top:3px}
+.vault-dialog .vault-actions button,.vault-dialog .vault-use {display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;border-radius:9px;padding:7px 12px;font-size:calc(13px * var(--text-scale,1));margin:0}
+.vault-actions button:first-child:nth-last-child(3) {margin-right:auto;padding-left:0;color:var(--soft)}
+.vault-dialog .vault-actions .notice-primary:not(.vault-destructive) {background:var(--button);color:var(--button-fg);font-weight:550}
+.vault-dialog .vault-actions .notice-primary:not(.vault-destructive):hover {background:color-mix(in srgb,var(--button) 90%,var(--button-fg))}
+.vault-dialog .vault-intro strong {font-size:calc(13px * var(--text-scale,1))}
+.vault-choice input {accent-color:var(--fg)}
+.vault-dialog .vault-destructive {background:light-dark(#b32e35,#9e3538);color:#fff}
+.vault-dialog .vault-destructive:hover:not(:disabled) {background:light-dark(#9c252b,#b64044)}
+.vault-dialog .vault-forgot {color:var(--soft);align-self:flex-start;padding:6px 0;margin:0;font-size:calc(12px * var(--text-scale,1))}
+.vault-list {border-radius:12px;border:1px solid var(--line);max-height:45dvh;overflow:auto}
+.vault-list .vault-intro {background:none;border:0;border-radius:0;padding:11px;gap:6px}
+.vault-list .vault-icon {margin-right:4px}
+.vault-list .vault-intro+.vault-intro {border-top:1px solid var(--line)}
+.vault-list button {flex:none}
+.vault-dialog[aria-busy=true] .vault-body {cursor:progress}
+@media(max-width:480px) {
+  .vault-dialog {padding:16px}
+  .vault-list .vault-icon {display:none}
+  .vault-dialog .vault-actions button {padding-inline:9px}
+}
+@media(pointer:coarse){
+  .vault-field input,.vault-field select {height:44px;font-size:16px}
+  .vault-dialog .vault-actions button,.vault-check,.vault-use,.vault-dialog .vault-forgot,.vault-list button {min-height:44px}
+}

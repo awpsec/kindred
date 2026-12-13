@@ -28,11 +28,18 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
    return route.continue();
   });
   await context.addInitScript(t=>sessionStorage.setItem('kindred-token',t),token);await p.goto(origin);
+  // Direct chats open the computer through the bot center.
+  async function openScreen(){
+    await p.locator('#bot-details').click();
+    if(!await p.locator('#computer-panel').isVisible())
+      await p.locator('#details-panel [data-tab=computer]').click();
+  }
+  const closeScreen=()=>p.locator('#computer-panel').getByRole('button',{name:'Close bot center',exact:true}).click();
   const notice=p.locator('#control-notice');await p.locator('#content .empty').waitFor();assert(await notice.isHidden(),'Stored pauses do not cover the controls on startup');
   for(const name of ['Izabella','Vivienne']){
-    await p.locator('#bots').getByRole('button',{name,exact:true}).click();await p.locator('#show-computer').click();await p.getByRole('button',{name:'Use screen',exact:true}).click();
+    await p.locator('#bots').getByRole('button',{name,exact:true}).click();await openScreen();await p.getByRole('button',{name:'Use screen',exact:true}).click();
     assert(await notice.isHidden(),'Rejoining a screen keeps controls clear');
-    await p.locator('#computer-close').click();await notice.waitFor();
+    await closeScreen();await notice.waitFor();
   }
   await p.locator('#bots').getByRole('button',{name:'Piper',exact:true}).click();assert.match(await notice.textContent(),/earlier action was not recorded/);assert.match(await notice.textContent(),/Opening an app paused/);
   await p.waitForTimeout(10500);assert(await notice.isVisible(),'Control notice outlives ordinary toast timers');assert.deepEqual(writes,[],'Reading/reopening does not take or return control');assert.equal(await p.locator('#notice.error:not([hidden])').count(),0);await p.locator('#content .empty').waitFor();
@@ -40,16 +47,16 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
   await p.setViewportSize({width:390,height:844});const box=await notice.boundingBox();assert(box.x>=0&&box.x+box.width<=390);assert.equal(await notice.evaluate(n=>n.scrollWidth<=n.clientWidth),true);await p.screenshot({path:path.join(artifacts,engine+'-control-mobile.png')});await p.setViewportSize({width:1320,height:900});
   await notice.getByRole('button',{name:'Dismiss control notice',exact:true}).click();await p.waitForTimeout(3200);assert(await notice.isHidden());assert.deepEqual(writes,[]);
   await p.locator('#bots').getByRole('button',{name:'Vivienne',exact:true}).click();await p.locator('#queue-status').getByRole('button',{name:'Return control',exact:true}).waitFor();
-  await p.locator('#show-computer').click();await p.getByRole('button',{name:'Use screen',exact:true}).click();
+  await openScreen();await p.getByRole('button',{name:'Use screen',exact:true}).click();
   for(let i=0;i<100&&!sessions.some(s=>s.control);i++)await p.waitForTimeout(20);assert(sessions.some(s=>s.bot_id==='viv'&&s.control));assert.deepEqual(writes,[],'Rejoining manual control must not cancel queued work');
-  await p.locator('#computer-close').click();await notice.waitFor();
+  await closeScreen();await notice.waitFor();
   fail=true;
   await notice.getByRole('button',{name:'Return control to Vivienne',exact:true}).click();await notice.getByRole('alert').filter({hasText:'Fixture could not return control'}).waitFor();assert(await notice.isVisible());
   await p.locator('#bots').getByRole('button',{name:'Piper',exact:true}).click();
   await notice.getByRole('button',{name:'Return control to Vivienne',exact:true}).click();await notice.getByRole('button',{name:'Return control to Vivienne',exact:true}).waitFor({state:'hidden'});assert.equal(writes.length,2);assert(writes.every(w=>w.path==='/takeover'&&w.body.bot_id==='viv'&&w.body.enabled===false));assert.equal(runs[0].status,'queued');assert.deepEqual(pauses.map(p=>p.bot_id),['iz']);
   await p.reload();await p.locator('#content .empty').waitFor();assert(await notice.isHidden(),'Reload waits for a new leave-pane gesture');
   await p.locator('#bots').getByRole('button',{name:'Izabella',exact:true}).click();await p.locator('#queue-status').getByRole('button',{name:'Return control',exact:true}).click();await notice.waitFor({state:'hidden'});assert.equal(pauses.length,0);
-  pauses=[{bot_id:'viv',name:'Vivienne',control_id:'viv-pause-2',reason:'manual',queued:1}];await p.locator('#bots').getByRole('button',{name:'Vivienne',exact:true}).click();await p.locator('#show-computer').click();await p.getByRole('button',{name:'Use screen',exact:true}).click();assert(await notice.isHidden());await p.locator('#computer-close').click();await notice.getByRole('button',{name:'Return control to Vivienne',exact:true}).waitFor();
+  pauses=[{bot_id:'viv',name:'Vivienne',control_id:'viv-pause-2',reason:'manual',queued:1}];await p.locator('#bots').getByRole('button',{name:'Vivienne',exact:true}).click();await openScreen();await p.getByRole('button',{name:'Use screen',exact:true}).click();assert(await notice.isHidden());await closeScreen();await notice.getByRole('button',{name:'Return control to Vivienne',exact:true}).waitFor();
   assert.deepEqual(errors,[]);assert.equal(await p.locator('#notice.error:not([hidden])').count(),0);await context.close();console.log(JSON.stringify({passed:true,engine,persistentPastToastTimeout:true,reloadWaitsForLeaveGesture:true,dismissDoesNotResume:true,returnActionRemainsInChat:true,exactBotReturnedAcrossNavigation:true,queuedWorkNotCancelled:true,otherPausesPreserved:true,failedReturnStaysActionable:true,newPauseReshows:true,mobile:true}));
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exit(1);});

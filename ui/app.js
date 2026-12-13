@@ -10,6 +10,7 @@ import {createBotCenter,libraryItems} from './bot-center.js';
 import {createComputerPopout} from './computer-popout.js';
 import {transcriptAttachments} from './transcript-attachments.js';
 import {mobileSession,mobileConversationKey,mobileRequestedChat,mobileRequestedEvent,installMobileNavigation} from './mobile.js';
+import {createWebsiteLogins} from './website-login.js';
 import {createServerUpdater} from './server-update.js';
 import {settingsHeaderArt} from './settings-header-art.js';
 import {workspaceArtifactCard,artifactStudio,artifactUpdateRow} from './workspace-artifacts.js';
@@ -105,6 +106,8 @@ const state = {
 const serverChatsUI=createServerChatsUI({api,state,node,button,field,select,modal,icon,buddy,notice,refresh:()=>refresh(true),chooseChat,chooseBot});
 const workspaceUI = createWorkspaceImportUI({api,node,button,field,select,modal,notice,getBots:()=>state.bots,refresh:()=>{commandsUI?.invalidate();return refresh(true);},openBot:async id=>{const bot=state.bots.find(b=>b.id===id);if(bot){$("settings-dialog").close();await chooseBot(bot);}}});
 const privateDrafts=new Map(),pendingPrivateActions=new Map();
+const websiteLogins=createWebsiteLogins({state,api,node,button,iconButton,icon,select,modal,notice,refresh:()=>refresh(true),takeOver:t=>openHumanComputer(t,true)});
+const websiteLoginAvailable=websiteLogins.available,openWebsiteLogin=websiteLogins.open;
 const profilesUI = createProfileUI({
   getServerVersion:()=>state.status.version,
   workingBots:()=>new Set(state.allRuns.filter(r=>active(r)||delegationContext(r)?.waiting||(r.status==='queued'&&r.delegation?.resuming)).map(r=>r.bot_id)).size,
@@ -277,6 +280,7 @@ async function api(path, method = "GET", body, options = {}) {
   const early=method==='GET'&&!options.responseType&&!timeout.signal.aborted?window.__KINDRED_PREFETCH?.take(path,requestToken):null;
   const res = (early&&await Promise.race([early,new Promise(resolve=>setTimeout(resolve,8000,null))])) || await fetch("/api" + path, {
     signal:timeout.signal,
+    redirect:options.redirect,
     method,
     headers: {
       Authorization: "Bearer " + requestToken,
@@ -691,10 +695,12 @@ async function refresh(force = false) {
         chats.find((c) => c.id === state.chat.id && !c.archived) || null;
     if (statusEpoch===(state.statusEpoch||0) && (!status.screen_bot_id || status.screen_bot_id === screenBotId()))
       state.status = status;
+    else state.status.login_vault=status.login_vault===true; // Server capability, independent of the selected screen.
     state.allRuns = runs;
     for(const id of stoppingTasks){const run=runs.find(r=>r.id===id);if(!run||(!active(run)&&run.status!=='queued'))stoppingTasks.delete(id);}
     state.approvals = approvals;
     state.userTasks = userTasks;
+    websiteLogins.reconcile(userTasks);
     state.questions = questions;
     state.routines = routines;
     routineFlights.observe(routines,routineRead);
@@ -3385,6 +3391,7 @@ async function settingsConnections(revision) {
   if(state.settings!=='connections'||!$('settings-dialog').open)return;
   revision??=++settingsRevision;
   const root=$('settings-content'),apps=section('Apps'),ai=section('AI accounts');root.replaceChildren(apps,ai);
+  if(websiteLoginAvailable())apps.append(websiteLogins.settingsRow());
   settingsSlackConnection(apps,connectionView);
   settingsGmailConnection(apps,connectionView);
   let connections,providers;
@@ -4779,6 +4786,8 @@ function updateDesktopState() {
   const previewOpen=$('desktop').querySelector('.desktop-preview-open');if(previewOpen)previewOpen.hidden=!state.desktopConnected;
   $('done-subtask').hidden = !human || !takeover;
   $('done-subtask').disabled = state.takingControl;
+  // A control change alone doesn't invalidate the chat transcript.
+  for(const card of document.querySelectorAll('.human-task[data-status="pending"]'))card.syncHumanControl?.();
   $('take-control').hidden = !!human && takeover;
   renderControlNotice();
   $('teach-task').hidden = !!human;
@@ -6786,6 +6795,7 @@ function clearPrivateEntry(key){
   privateDrafts.delete(key);
 }
 function clearPrivateEntries(){
+  websiteLogins.lock();
   pendingPrivateActions.clear();
   for(const card of document.querySelectorAll('[data-private-entry]')){
     resetPrivateCard(card);syncPrivateControls(card,card.dataset.privateEntry);
@@ -10789,13 +10799,20 @@ async function finishHumanTask(task, outcome='done') {
     await connectDesktop({wake:!skipping});
   return result;
 }
+function humanControl(task) {
+  const selected=screenBotId()===task.bot_id&&(!state.status.screen_bot_id||state.status.screen_bot_id===task.bot_id);
+  if(selected&&state.status.takeover&&state.desktopControlRequested&&pendingHumanTask(task.bot_id)?.id===task.id)return 'local';
+  return (selected&&state.status.takeover)||state.status.control_pauses?.some(p=>p.bot_id===task.bot_id)?'paused':'idle';
+}
 async function openHumanComputer(task, takeOver=false) {
   if(state.teaching)throw new Error('Finish or discard the lesson before opening another subtask.');
   const bot=state.bots.find(b=>b.id===task.bot_id);
   if(!bot)throw new Error('This bot is no longer available.');
+  const controlling=takeOver&&humanControl(task)==='local';
+  if(controlling&&state.desktopConnected&&!$('computer-panel').hidden){setComputerExpanded(true);return;}
   state.screenBotId=task.bot_id;
-  await openComputer(false,true);
-  if(takeOver && !(state.status.takeover && state.desktopControlRequested))await toggleControl();
+  await openComputer(controlling,true);
+  if(takeOver&&screenBotId()===task.bot_id&&!(state.status.takeover&&state.desktopControlRequested))await toggleControl();
 }
 const humanInstructionsOpen=new Set();
 function taskCards(run) {
@@ -10804,15 +10821,20 @@ function taskCards(run) {
   const approvals=receipts || state.approvals.filter(a=>a.run_id===run.id);
   for(const a of approvals)if(!a.args?.artifact_id&&!a.message_seq&&!((a.status||'pending')==='pending'&&simpleApproval(a))){const card=approvalCard(a,run);card.dataset.approval=a.id;card.dataset.taskReviewRun=run.id;card.dataset.taskReviewPending=String((a.status||'pending')==='pending');block.append(card);}
   for(const t of state.userTasks.filter(t=>t.run_id===run.id).reverse()) {
-    // A takeover request is a quiet notice: what the bot needs, why, and one
-    // obvious Take over action. Long instructions fold; finished steps collapse
-    // to a one-line receipt.
     const box=node('section','task-card human-task');box.dataset.userTask=t.id;
     const pending=t.status==='pending'&&run.status==='awaiting_user';
     const done=t.status==='resumed';box.dataset.status=pending?'pending':t.status;box.dataset.taskReviewPending=String(pending);
-    const meta=node('div','human-task-meta');meta.append(icon('computer',15),node('span','task-badge '+(done?'done':''),done?(t.outcome==='skipped'?'Skipped':'Done'):t.status==='ready'?'Resuming':pending?'Waiting for you':'Expired'));
-    const title=node('div','task-card-title');title.append(node('strong','',t.title||'Computer'));
-    const instructions=node('p','task-instructions',t.instructions);box.append(meta,title,instructions);
+    const bot=state.bots.find(b=>b.id===t.bot_id)?.name||'Your bot';
+    const auth=t.authentication,codeMethod=['sms','email','authenticator'].includes(auth?.method);
+    const label=auth?(codeMethod?'Verification code for ':auth.method==='signin'?'Sign in to ':'Verify sign-in to ')+auth.service:t.title||'Help with this step';
+    box.setAttribute('aria-label',bot+' · Computer · '+label);
+    const header=node('div','human-task-head'),tile=node('span','human-task-icon'),copy=node('div','human-task-copy');
+    tile.append(icon(codeMethod?'lock':'computer',18));
+    const meta=node('div','human-task-meta'),status=node('span','task-badge',done?(t.outcome==='skipped'?'Skipped':'Done'):t.status==='ready'?'Resuming':'Expired');
+    meta.append(node('span','human-task-bot',bot),node('span','','Computer'),status);
+    const title=node('div','task-card-title');title.append(node('strong','',label));
+    copy.append(meta,title);header.append(tile,copy);
+    const instructions=node('p','task-instructions',t.instructions);box.append(header,instructions);
     if((t.instructions||'').length>200||(t.instructions||'').split('\n').length>3){
       const more=node('details','human-task-details'),summary=node('summary','');more.append(summary);box.append(more);
       const paint=open=>{more.open=open;instructions.classList.toggle('is-clamped',!open);summary.textContent=open?'Show less':'Show full instructions';summary.setAttribute('aria-expanded',String(open));};
@@ -10832,42 +10854,66 @@ function taskCards(run) {
     }
     const codeKey='verification:'+t.id;
     if(!pending)privateDrafts.delete(codeKey);
-    if(t.authentication){
-      const auth=t.authentication,codeMethod=['sms','email','authenticator'].includes(auth.method);
-      title.querySelector('strong').textContent=(codeMethod?'Two-factor authentication code for ':auth.method==='signin'?'Sign in to ':'Verify sign-in to ')+auth.service;
-      if(auth.destination)box.append(node('p','muted small',auth.destination));
-      if(pending&&codeMethod){
-        const form=node('form','verification-code-form'),input=document.createElement('input');
-        const expected=Number.isInteger(auth.code_length)&&auth.code_length>=4&&auth.code_length<=16?auth.code_length:null;
-        input.inputMode=auth.method==='authenticator'?'numeric':'text';
-        input.pattern=expected?`[A-Za-z0-9]{${expected}}`:'[A-Za-z0-9]{4,16}';
-        input.setAttribute('aria-label',`${expected?expected+'-character ':''}Verification code for ${auth.service}`);
-        rememberPrivateField(codeKey,input,'code');
-        const entry=codeSlotEntry(input,expected,true);
-        const submit=document.createElement('button');submit.type='submit';submit.className='notice-primary';submit.textContent='Submit code';
-        const feedback=node('p','muted small');feedback.setAttribute('role','status');
-        form.append(entry,submit);box.append(form,feedback,node('p','muted small','The code is sent directly to the computer. Your bot will verify sign-in and continue.'));
-        form.onsubmit=e=>{e.preventDefault();if(submit.disabled||!form.reportValidity())return;
-          void perform(()=>privateAction(codeKey,async()=>{
-            const token=state.token,body={bot_id:t.bot_id,run_id:t.run_id,code:input.value};
-            clearPrivateEntry(codeKey);
-            try{await api('/user-tasks/'+encodeURIComponent(t.id)+'/code','POST',body);}
-            finally{delete body.code;}
-            if(token!==state.token)return;
-            feedback.textContent='Code submitted. Verifying sign-in…';
-            await refresh(true);
-          }),submit);
-        };
-      }
+    let codeEntry=null;
+    if(auth?.destination)box.append(node('p','human-task-destination',auth.destination));
+    if(pending&&codeMethod){
+      const form=node('form','verification-code-form'),input=document.createElement('input');
+      const expected=Number.isInteger(auth.code_length)&&auth.code_length>=4&&auth.code_length<=16?auth.code_length:null;
+      input.inputMode=auth.method==='authenticator'?'numeric':'text';
+      input.pattern=expected?`[A-Za-z0-9]{${expected}}`:'[A-Za-z0-9]{4,16}';
+      input.setAttribute('aria-label',`${expected?expected+'-character ':''}Verification code for ${auth.service}`);
+      rememberPrivateField(codeKey,input,'code');
+      const entry=codeSlotEntry(input,expected,true);
+      const submit=document.createElement('button');submit.type='submit';submit.className='notice-primary';submit.textContent='Submit code';
+      const feedback=node('p','human-task-feedback');feedback.setAttribute('role','status');
+      form.append(entry,node('p','human-task-note','The code goes directly to the computer. '+bot+' will check the sign-in.'),feedback);
+      codeEntry={form,submit};
+      form.onsubmit=e=>{e.preventDefault();if(humanControl(t)!=='idle'||submit.disabled||!form.reportValidity())return;
+        void perform(()=>privateAction(codeKey,async()=>{
+          const token=state.token,body={bot_id:t.bot_id,run_id:t.run_id,code:input.value};
+          clearPrivateEntry(codeKey);
+          try{await api('/user-tasks/'+encodeURIComponent(t.id)+'/code','POST',body);}
+          finally{delete body.code;}
+          if(token!==state.token)return;
+          feedback.textContent='Code submitted. Verifying sign-in…';
+          await refresh(true);
+        }),submit);
+      };
     }
 
     const actions=node('div','task-card-actions');
-    const codeEntry=!!box.querySelector('.verification-code-form');
-    const handoff=action=>codeEntry?privateAction(codeKey,()=>{clearPrivateEntry(codeKey);return action();}):action();
-    actions.append(button(pending?'Take over':'Open computer',()=>handoff(()=>openHumanComputer(t,pending)),pending&&!codeEntry?'notice-primary':'outline-button','computer'));
-    if(pending)actions.append(button('Skip this step',()=>handoff(()=>finishHumanTask(t,'skipped')),'subtle-button'));
-    box.append(actions);
-    if(codeEntry)syncPrivateControls(box,codeKey);
+    if(!pending){
+      actions.append(button('Open computer',()=>openHumanComputer(t),'outline-button','computer'));
+      box.append(actions);
+    }else{
+      const handoff=action=>privateAction(codeKey,()=>{if(codeEntry)clearPrivateEntry(codeKey);return action();});
+      // Keep the input and its selection in place across ordinary status polls.
+      // Manual control disables automated entry, even from another device.
+      box.syncHumanControl=()=>{
+        const control=humanControl(t),local=control==='local';
+        const login=control==='idle'&&auth?.method==='signin'&&typeof openWebsiteLogin==='function'&&websiteLoginAvailable();
+        const mode=login?'signin':control;
+        if(box.dataset.control===mode)return;
+        box.dataset.control=mode;
+        status.textContent=local?'You’re in control':control==='paused'?'Manual control':'Waiting for you';
+        actions.replaceChildren();
+        if(codeEntry&&control==='idle'){
+          box.append(codeEntry.form);codeEntry.form.append(actions);actions.append(codeEntry.submit);
+        }else{
+          if(codeEntry){codeEntry.form.remove();resetPrivateCard(codeEntry.form);privateDrafts.delete(codeKey);}
+          box.append(actions);
+        }
+        if(login)actions.append(button('Sign in',()=>handoff(()=>openWebsiteLogin(t)),'notice-primary','lock'));
+        if(local)actions.append(button('Done & resume',()=>handoff(()=>{
+          if(humanControl(t)!=='local')throw new Error('You no longer control this computer.');
+          return finishHumanTask(t);
+        }),'notice-primary','check'));
+        actions.append(button(local?'Open computer':'Take over',()=>handoff(()=>openHumanComputer(t,true)),actions.childElementCount?'outline-button':'notice-primary',local?'computer':'pointer'));
+        actions.append(button('Skip this step',()=>handoff(()=>finishHumanTask(t,'skipped')),'subtle-button'));
+        syncPrivateControls(box,codeKey);
+      };
+      box.syncHumanControl();
+    }
     block.append(decisionReceipt(box,{key:'human:'+t.id,title:t.title||'Computer',outcome:done?(t.outcome==='skipped'?'Skipped':'Completed'):'Expired',terminal:done||t.status==='expired',compact:true}));
   }
   return block;

@@ -47,6 +47,22 @@ try{
  await handoff.locator('.decision-receipt-outcome').filter({hasText:/^Completed$/}).waitFor();
  assert.deepEqual(completions.slice(1),[{bot_id:'piper',run_id:'human-run',outcome:'done'}]);
  assert.equal(takeover,false,'Done still returns control');
+ // The chat card follows local control even when neither the task nor the run changed.
+ phase='pending';await page.reload();await handoff.waitFor();
+ await handoff.getByRole('button',{name:'Take over',exact:true}).press('Enter');
+ await page.locator('#done-subtask').waitFor();
+ await page.locator('#computer-close').click();
+ await panel.waitFor({state:'hidden'});
+ const finish=handoff.getByRole('button',{name:'Done & resume',exact:true});
+ await finish.waitFor();
+ assert(await handoff.getByRole('button',{name:'Open computer',exact:true}).isVisible());
+ assert.equal(await handoff.getByRole('button',{name:'Take over',exact:true}).count(),0);
+ const sessionCount=sessions.length;
+ await finish.press('Enter');
+ await handoff.locator('.decision-receipt-outcome').filter({hasText:/^Completed$/}).waitFor();
+ assert.deepEqual(completions.slice(2),[{bot_id:'piper',run_id:'human-run',outcome:'done'}]);
+ assert.equal(sessions.length,sessionCount,'Finishing in chat leaves the computer closed');
+ assert.equal(takeover,false);
  for(const stage of ['running','done']){
  phase=stage;await page.reload();await handoff.waitFor();
  assert.equal(await page.locator('[data-user-task="human-step"]').count(),1);
