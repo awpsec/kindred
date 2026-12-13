@@ -146,6 +146,10 @@ html:not([data-mobile]) .conversation .messages{padding-top:65px;scroll-padding-
 .artifact-studio-library-heading{padding:0 4px;}
 .artifact-studio-library-heading h1{font-size:14px;color:var(--fg);font-weight:600;}
 .artifact-studio-library-heading .artifact-add,.artifact-library-pin,.artifact-library-reveal{width:34px;height:34px;border-radius:50%;background:var(--surface);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;}
+/* On macOS the pane control sits above Add, in the same column as the pin filter. */
+.artifact-studio-macos .artifact-studio-library-heading{padding-right:0;}
+.artifact-studio-macos :is(.artifact-library-pin,.artifact-add,.artifact-library-pins){flex:none;width:34px;height:34px;}
+@media(pointer:coarse){.artifact-studio-macos :is(.artifact-library-pin,.artifact-add,.artifact-library-pins){width:44px;height:44px;}}
 .artifact-studio-library-heading .artifact-add:hover,.artifact-library-pin:hover,.artifact-library-reveal:hover{background:var(--hover);}
 .artifact-studio-library-search{min-height:36px;border:1px solid var(--line);border-radius:18px;padding:8px 13px;background:var(--surface);font:inherit;font-size:12px;}
 .artifact-studio .artifact-studio-library-item{border-radius:10px;min-height:52px;padding:8px 10px;gap:9px;}

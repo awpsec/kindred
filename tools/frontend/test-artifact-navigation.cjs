@@ -16,6 +16,19 @@ const assert=require('node:assert/strict');
   await p.goto('http://127.0.0.1:'+server.address().port);await p.locator('#bots').getByRole('button',{name:'Piper',exact:true}).waitFor();await profileItem('Artifacts');
   await p.locator('.artifact-library-reveal').click();const library=p.locator('.artifact-studio-library');
   await library.locator('#identity-button').waitFor();await p.waitForFunction(()=>Math.abs(document.querySelector('.artifact-studio-library').getBoundingClientRect().left)<1);assert.equal(await library.locator('.sidebar-bottom').getByRole('button',{name:'Chats',exact:true}).count(),0,'no standalone Chats entry');
+  const checkMacColumn=async()=>{
+   if(platform!=='macos')return;
+   const [pane,add,pins]=await library.evaluate(root=>['.artifact-library-pin','.artifact-add','.artifact-library-pins'].map(selector=>{
+    const button=root.querySelector(selector),box=button.getBoundingClientRect(),icon=button.querySelector('svg').getBoundingClientRect();
+    const center=box.x+box.width/2;
+    return {center,width:box.width,height:box.height,iconX:icon.x+icon.width/2-center,iconY:icon.y+icon.height/2-(box.y+box.height/2)};
+   }));
+   assert.deepEqual(add,pane,'Add and pane buttons share a center line, size and icon placement');
+   assert.equal(pins.center,pane.center,'The pinned filter is in the same column');
+   assert.equal(pane.iconX,0);
+   assert.equal(pane.iconY,0);
+  };
+  await checkMacColumn();
   if(screenshots&&platform==='macos'){
    await p.screenshot({path:path.join(screenshots,(process.env.WEBKIT?'webkit':'chromium')+'-artifacts-dark.png')});
    await p.evaluate(()=>document.documentElement.dataset.theme='light');await p.waitForTimeout(200);await p.screenshot({path:path.join(screenshots,(process.env.WEBKIT?'webkit':'chromium')+'-artifacts-light.png')});await p.evaluate(()=>document.documentElement.dataset.theme='dark');
@@ -43,6 +56,7 @@ const assert=require('node:assert/strict');
   assert.equal(new URL(p.url()).pathname,'/');assert.equal(await p.locator('.sidebar-bottom').count(),1);assert.equal(await p.locator('#artifacts-button').textContent(),'Artifacts');assert.equal(await p.locator('#settings-button').isVisible(),false);assert.equal(await p.locator('#artifacts-button').isVisible(),false);
   await profileItem('Artifacts');await p.locator('.artifact-studio').waitFor();assert.equal(await p.locator('.sidebar-bottom').count(),1,'Reopening does not duplicate controls');
   await p.setViewportSize({width:390,height:780});await p.locator('.artifact-library-reveal').click();await library.locator('#identity-button').waitFor();await p.waitForFunction(()=>Math.abs(document.querySelector('.artifact-studio-library').getBoundingClientRect().left)<1);assert.equal(await library.locator('.sidebar-bottom').getByRole('button',{name:'Chats',exact:true}).count(),0,'no standalone Chats entry');assert((await library.locator('#identity-button').boundingBox()).y<780,'Profile is reachable on mobile');
+  await checkMacColumn();
   assert.deepEqual(errors,[]);await p.close();
  }
  console.log('PASS artifact shared navigation and Mac traffic-light clearance across desktop bridges and browser, including narrow layouts');
