@@ -31,12 +31,12 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
    if(['/runs/parent/cancel','/runs/parent-2/cancel'].includes(name)){stops.push(name);waiting=false;return send({ok:true});}
    return route.continue();
   });
-  await p.goto(origin);await p.getByText('Piper is waiting on Mara',{exact:true}).waitFor();
+  await p.goto(origin);await p.locator('.nametag-status-label').filter({hasText:/^Waiting on Mara$/}).waitFor();
   assert.equal(await p.locator('.collaboration-wait .character').count(),0);
   multiple=true;
-  await p.reload();await p.getByText('Piper is waiting on Mara, Seneca',{exact:true}).waitFor();
+  await p.reload();await p.locator('.nametag-status-label').filter({hasText:/^Waiting on Mara, Seneca$/}).waitFor();
   assert.equal(await p.locator('.collaboration-wait').count(),1);
-  await p.setViewportSize({width:390,height:844});await p.waitForTimeout(300);
+  await p.setViewportSize({width:390,height:844});await p.getByText('Piper is waiting on Mara, Seneca',{exact:true}).waitFor();
   assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   await p.screenshot({path:path.join(artifacts,engine+'-waiting-mobile.png')});
   await p.locator('.collaboration-wait').hover();await p.locator('.collaboration-wait').getByRole('button',{name:'Stop tasks for Piper',exact:true}).click();await p.locator('.collaboration-wait').waitFor({state:'hidden'});assert.deepEqual(stops.sort(),['/runs/parent-2/cancel','/runs/parent/cancel']);

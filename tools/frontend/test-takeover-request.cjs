@@ -19,6 +19,8 @@ try{for(const [name,spec] of Object.entries(CASES)){
  const page=await browser.newPage({viewport:{width:1000,height:760},hasTouch:!!process.env.TOUCH}),now=Math.floor(Date.now()/1000);page.setDefaultTimeout(15000);
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const pending=spec.status==='pending',writes=[],codes=[];let taskReads=0,codeFails=1;
+ let releaseCode;
+ const firstCode=new Promise(resolve=>{releaseCode=resolve;});
  const run={id:'human-run',bot_id:'piper',chat_id:'dm-piper',status:pending?'awaiting_user':'completed',prompt:'Search the web.',output:pending?'':'Verified the page after your help.',created:now-10};
  const task={id:'human-step',run_id:'human-run',bot_id:'piper',created:now-5,outcome:'',...spec};
  await page.addInitScript(t=>sessionStorage.setItem('kindred-token',t),token);
@@ -26,7 +28,7 @@ try{for(const [name,spec] of Object.entries(CASES)){
   if(n==='/api/runs')return send([run]);
   if(n==='/api/runs/human-run')return send({run,events:[],approvals:[]});
   if(n==='/api/user-tasks'){taskReads++;return send([task]);}
-  if(n==='/api/user-tasks/human-step/code'){codes.push(req.postDataJSON());if(codeFails-->0)return r.fulfill({status:400,json:{error:'That code was not accepted. Try again.'}});return send({ok:true});}
+  if(n==='/api/user-tasks/human-step/code'){codes.push(req.postDataJSON());await firstCode;if(codeFails-->0)return r.fulfill({status:400,json:{error:'That code was not accepted. Try again.'}});return send({ok:true});}
   if(n==='/api/status')return send({screen_bot_id:'piper',takeover:false,vm_enabled:true});
   if(n==='/api/takeover'){writes.push(req.postDataJSON());return send({ok:true});}
   if(n==='/api/computer/session')return send({ticket:'fixture'});
@@ -52,7 +54,21 @@ try{for(const [name,spec] of Object.entries(CASES)){
  if(name==='long'){await page.setViewportSize({width:1000,height:760});const more=card.locator('.human-task-details summary');assert.equal(await more.count(),1,'Long instructions fold');{await more.click();assert.equal(await more.innerText(),'Show less');const reads=taskReads;await page.waitForFunction(()=>true);for(let i=0;taskReads<reads+2&&i<120;i++)await page.waitForTimeout(100);assert(taskReads>=reads+2,'App refreshed the card');assert.equal(await card.locator('.human-task-details summary').innerText(),'Show less','Expanded instructions survive a refresh');assert(!await card.locator('.task-instructions').evaluate(n=>n.classList.contains('is-clamped')));await page.waitForTimeout(350);await card.screenshot({path:path.join(out,`${engine}-long-expanded-dark-1000.png`)});}}
  if(name==='code'){await page.setViewportSize({width:1000,height:760});await page.evaluate(()=>document.documentElement.dataset.theme='light');
   const input=card.getByRole('textbox',{name:/Verification code for Example Bank/}),submit=card.getByRole('button',{name:'Submit code',exact:true});
-  await input.fill('482913');await submit.click();await page.getByText('That code was not accepted. Try again.').first().waitFor();
+  await input.fill('4813');
+  await input.evaluate(input=>{
+    input.setSelectionRange(2,2);
+    const e=new Event('paste',{bubbles:true,cancelable:true});
+    Object.defineProperty(e,'clipboardData',{value:{getData:()=> ' 2-9 99 '}});input.dispatchEvent(e);
+  });
+  assert.equal(await input.inputValue(),'482913','Paste respects the code length and existing suffix');
+  task.instructions='Check the code on your device.';
+  await card.getByText(task.instructions).waitFor();
+  assert.equal(await input.inputValue(),'482913','Code survives an instruction update');
+  await submit.click();
+  assert(await card.getByRole('button',{name:'Take over',exact:true}).isDisabled());
+  assert(await card.getByRole('button',{name:'Skip this step',exact:true}).isDisabled());
+  assert(await input.isDisabled());assert.equal(await input.inputValue(),'');
+  releaseCode();await page.getByText('That code was not accepted. Try again.').first().waitFor();
   assert.equal(codes.length,1);assert.deepEqual(codes[0],{bot_id:'piper',run_id:'human-run',code:'482913'});
   assert.equal(await input.inputValue(),'','A rejected one-time code is not kept on screen');assert(!await submit.isDisabled(),'Submit is available again after a failure');
   assert(await card.getByRole('button',{name:'Take over',exact:true}).isVisible(),'Takeover remains available after a failed code');

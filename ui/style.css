@@ -3494,6 +3494,9 @@ html[data-motion='off'] .color-option {transition:none;scale:1;}
 .secret-card-actions {display:flex;align-items:center;gap:6px;margin-left:auto;}
 .secret-card-actions button {margin:0;white-space:nowrap;}
 .secret-send {display:inline-flex;align-items:center;gap:6px;}
+.owner-sign-in .secret-card-actions {margin:14px 0 0;flex-wrap:wrap;}
+.owner-sign-in .secret-card-feedback:not(:empty) {margin-top:10px;}
+.owner-sign-in .secret-card-reason {overflow-wrap:anywhere;}
 .secret-card-feedback:empty {display:none;}
 .secret-card-feedback {margin:0;color:var(--soft);font-size:calc(12px * var(--text-scale, 1));}
 .secret-card .verification-code-entry {width:min(100%,calc(var(--code-columns)*42px));}

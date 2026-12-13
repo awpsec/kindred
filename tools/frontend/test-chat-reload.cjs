@@ -3,7 +3,8 @@ const {server,token}=require('./fixtures/desktop.cjs');
 const assert=require('node:assert/strict');
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
- const browser=await(process.env.WEBKIT?webkit:chromium).launch(process.env.WEBKIT?{headless:true}:{headless:true,channel:'msedge'});
+ const engine=process.env.WEBKIT?'webkit':process.env.KINDRED_TEST_CHROMIUM?'chromium':'edge';
+ const browser=await(process.env.WEBKIT?webkit:chromium).launch({headless:true,...(engine==='edge'?{channel:'msedge'}:{})});
  try{
   const context=await browser.newContext(),p=await context.newPage(),errors=[],sent=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(12000);
   const bots=['Piper','Izabella'].map((name,i)=>({id:'b'+i,name,memory:'',provider:'codex',profile:{shape:'pebble',color:'#2475ff'}}));
@@ -19,10 +20,10 @@ const assert=require('node:assert/strict');
   const history=id=>p.locator('#content').getByText('History in '+id,{exact:true});
   await p.goto(origin);await history('dm-b0').waitFor();await p.locator('#bots').getByRole('button',{name:'Izabella',exact:true}).click();await history('dm-b1').waitFor();await p.locator('#prompt').fill('Unsent private draft');
   await p.reload();await history('dm-b1').waitFor();assert.equal(await p.locator('#prompt').evaluate(n=>n.value),'Unsent private draft');
-  await p.locator('#pinned-bots').getByRole('button',{name:group.name,exact:true}).click();await history('pair').waitFor();await p.locator('[data-message="1"]').hover();await p.locator('[data-message="1"]').getByRole('button',{name:'Reply to message',exact:true}).click();await p.locator('#prompt').fill('Quoted team response');
+  await p.locator('#pinned-bots').getByRole('button',{name:'#team-chat',exact:true}).click();await history('pair').waitFor();await p.locator('[data-message="1"]').hover();await p.locator('[data-message="1"]').getByRole('button',{name:'Reply to message',exact:true}).click();await p.locator('#prompt').fill('Quoted team response');
   await p.reload();await history('pair').waitFor();assert.equal(await p.locator('#prompt').evaluate(n=>n.value),'Quoted team response');await p.locator('#send').click();await p.waitForFunction(()=>document.querySelector('#prompt').value==='');assert.equal(sent.length,1);assert.equal(sent[0].chat,'pair');assert.equal(sent[0].reply_to,1);
   await p.locator('#bots').getByRole('button',{name:'Izabella',exact:true}).click();await history('dm-b1').waitFor();assert.equal(await p.locator('#prompt').evaluate(n=>n.value),'Unsent private draft');
   await p.evaluate(()=>sessionStorage.setItem('kindred-token','a-different-profile-session'));await p.reload();await history('dm-b0').waitFor();assert.equal(await p.locator('#prompt').evaluate(n=>n.value),'');await p.locator('#bots').getByRole('button',{name:'Izabella',exact:true}).click();await history('dm-b1').waitFor();assert.equal(await p.locator('#prompt').evaluate(n=>n.value),'');
-  assert.deepEqual(errors,[]);await context.close();console.log(JSON.stringify({passed:true,engine:process.env.WEBKIT?'webkit':'edge',dmSelectionAndDraft:true,groupSelectionAndQuote:true,sendToRestoredChat:true,sessionIsolation:true}));
+  assert.deepEqual(errors,[]);await context.close();console.log(JSON.stringify({passed:true,engine,dmSelectionAndDraft:true,groupSelectionAndQuote:true,sendToRestoredChat:true,sessionIsolation:true}));
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

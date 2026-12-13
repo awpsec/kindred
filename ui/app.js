@@ -104,10 +104,11 @@ const state = {
 };
 const serverChatsUI=createServerChatsUI({api,state,node,button,field,select,modal,icon,buddy,notice,refresh:()=>refresh(true),chooseChat,chooseBot});
 const workspaceUI = createWorkspaceImportUI({api,node,button,field,select,modal,notice,getBots:()=>state.bots,refresh:()=>{commandsUI?.invalidate();return refresh(true);},openBot:async id=>{const bot=state.bots.find(b=>b.id===id);if(bot){$("settings-dialog").close();await chooseBot(bot);}}});
+const privateDrafts=new Map(),pendingPrivateActions=new Map();
 const profilesUI = createProfileUI({
   getServerVersion:()=>state.status.version,
   workingBots:()=>new Set(state.allRuns.filter(r=>active(r)||delegationContext(r)?.waiting||(r.status==='queued'&&r.delegation?.resuming)).map(r=>r.bot_id)).size,
-  getServerAddress:()=>state.status?.public_url||location.origin, getToken:()=>state.token, setToken:token=>{if(state.token!==token){resetChatMedia();voiceUI?.reset();}state.token=token;computerPopout?.sync();}, connect, nativeInvoke:(...args)=>nativeInvoke(...args), notice,
+  getServerAddress:()=>state.status?.public_url||location.origin, getToken:()=>state.token, setToken:token=>{if(state.token!==token){clearPrivateEntries();resetChatMedia();voiceUI?.reset();}state.token=token;computerPopout?.sync();}, connect, nativeInvoke:(...args)=>nativeInvoke(...args), notice,
   restoreAfterSwitch:async()=>{
     if(window.__KINDRED_DESKTOP)await nativeInvoke('start_desktop',{token:state.token});
     if(!$('computer-panel').hidden)await connectDesktop();
@@ -117,6 +118,7 @@ const profilesUI = createProfileUI({
     if(!leaveDocumentReview()||(artifactWorkspace&&!await artifactWorkspace.prepareLeave()))throw new Error("Save or discard your artifact edits before switching profiles.");
     if(window.__KINDRED_PROFILE_HOST)await nativeInvoke('prepare_profile_switch',{});
     workspaceUI.close();
+    clearPrivateEntries();
     voiceUI?.reset();
     dictationUI?.cancel();
     saveDraft();
@@ -605,7 +607,7 @@ async function connect() {
   // macOS can end a background page's process; the desktop then reloads it and
   // a notification click sent meanwhile never reached this page. Open it now,
   // after the restored conversation, so the click wins. Older clients lack this.
-  if(window.__KINDRED_DESKTOP)void window.__TAURI__?.core?.invoke('take_notification_open').then(item=>{if(item&&(item.chat_id||item.bot_id))void openNotificationChat(item);}).catch(()=>{});
+  recoverNotificationOpen();
   if(window.__KINDRED_DESKTOP)await nativeInvoke("start_desktop",{token:state.token});
   else void pollBrowserNotifications();
 }
@@ -651,7 +653,10 @@ async function refresh(force = false) {
     if (force) state.pendingRefresh = true;
     return;
   }
-  state.refreshing = true;
+  // A notification can retire a suspended read and wait for its history lock
+  // to clear. Ordinary background refreshes still coalesce without waiting.
+  let settled;
+  state.refreshing = new Promise(resolve=>{settled=resolve;});
   const controller=new AbortController(),signal=controller.signal,token=state.token;state.refreshController=controller;
   let renderingId=null;
   const routineRead=routineFlights.beginRead();
@@ -764,6 +769,7 @@ async function refresh(force = false) {
   } finally {
     if(state.refreshController===controller)state.refreshController=null;
     state.refreshing = false;
+    settled();
     if (state.pendingRefresh) {
       state.pendingRefresh = false;
       await refresh(true);
@@ -2873,7 +2879,7 @@ async function settingsGeneral(revision) {
         disconnectDesktop();
         sessionStorage.removeItem("kindred-token");
         localStorage.removeItem("kindred-token");
-        state.token = "";
+        clearPrivateEntries();state.token = "";
         mobileSession("");
         commandsUI?.reset();
         browserNotificationCursor=null;
@@ -4927,7 +4933,7 @@ if (pairCode) {
 $("connect-form").onsubmit = (e) => {
   e.preventDefault();
   resetChatMedia();
-  state.token = $("token").value.trim();
+  clearPrivateEntries();state.token = $("token").value.trim();
   perform(async () => {
     try {
       if (pairCode) {
@@ -5519,7 +5525,7 @@ async function connectLive(){
   const token=state.token;if(!token)return;
   liveAbort?.abort();const control=new AbortController();liveAbort=control;liveToken=token;
   let delay=1500,connectedBefore=false;
-  while(!control.signal.aborted&&state.token===token){
+  while(!pageSuspended&&!control.signal.aborted&&state.token===token){
     try{
       const res=await fetch('/api/live',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:control.signal});
       // Older servers (and test fixtures) answer with an error or an ordinary page.
@@ -5591,7 +5597,7 @@ async function openInitialWorkspace(){
         delete document.documentElement.dataset.starting;status.hidden=true;break;
       }catch(e){
         if(window.__KINDRED_STARTUP?.failed)return;
-        if(e.status===401){$('app').hidden=true;$('connect').hidden=false;state.token='';resetChatMedia();sessionStorage.removeItem('kindred-token');localStorage.removeItem('kindred-token');continue;}
+        if(e.status===401){$('app').hidden=true;$('connect').hidden=false;clearPrivateEntries();state.token='';resetChatMedia();sessionStorage.removeItem('kindred-token');localStorage.removeItem('kindred-token');continue;}
         if(attempt<3){status.replaceChildren(node('span','','Reconnecting to your workspace…'));await new Promise(r=>setTimeout(r,1500));continue;}
         if(window.__KINDRED_STARTUP){window.__KINDRED_STARTUP.fail();break;}
         status.replaceChildren(node('span','','Your server isn’t responding.'),button('Try again',()=>location.reload(),'outline-button'));
@@ -6740,9 +6746,80 @@ async function submitQuestion(q,body){
     }finally{questionPending.delete(q.id);if(state.token===token){setQuestionControlsPending(q.id,false);state.chatKey='';await renderChat(true,'cached');syncQuestionComposer();}}
 }
 
-// Per-character code boxes over one real input, shared by sign-in and secure entry cards.
-function codeSlotEntry(input,expected){
+// Private values belong to this page and session only. Keep them out of
+// chat models, the composer and the drafts saved for reload/profile changes.
+function rememberPrivateField(key,input,name){
+  const draft=privateDrafts.get(key),selection=draft?.focus;
+  // Restore only mounted fields, after chat reconciliation has compared the
+  // new card. Private characters must not enter a row's render signature.
+  if(draft?.values.has(name))queueMicrotask(()=>{
+    if(!input.isConnected||privateDrafts.get(key)!==draft)return;
+    input.value=draft.values.get(name);
+    input.dispatchEvent(new Event('select'));
+  });
+  const remember=()=>{
+    if(!input.isConnected||pendingPrivateActions.has(key))return;
+    const current=privateDrafts.get(key)||{values:new Map()};
+    current.values.set(name,input.value);
+    if(document.activeElement===input)current.focus={name,start:input.selectionStart,end:input.selectionEnd};
+    privateDrafts.set(key,current);
+  };
+  for(const event of ['input','change','focus','select','keyup','click'])input.addEventListener(event,remember);
+  input.addEventListener('blur',()=>setTimeout(()=>{
+    const current=privateDrafts.get(key);
+    if(input.isConnected&&document.activeElement!==input&&current?.focus?.name===name)current.focus=null;
+  },0));
+  if(selection?.name===name)requestAnimationFrame(()=>{
+    if(!input.isConnected||input.disabled||privateDrafts.get(key)!==draft||document.activeElement!==document.body)return;
+    input.focus({preventScroll:true});
+    input.setSelectionRange(selection.start,selection.end);
+    input.dispatchEvent(new Event('select'));
+  });
+}
+function resetPrivateCard(card){
+  for(const input of card.querySelectorAll('input')){
+    input.value='';input.hidePrivateValue?.();input.dispatchEvent(new Event('input'));
+  }
+}
+function clearPrivateEntry(key){
+  for(const card of document.querySelectorAll('[data-private-entry]'))if(card.dataset.privateEntry===key)resetPrivateCard(card);
+  privateDrafts.delete(key);
+}
+function clearPrivateEntries(){
+  pendingPrivateActions.clear();
+  for(const card of document.querySelectorAll('[data-private-entry]')){
+    resetPrivateCard(card);syncPrivateControls(card,card.dataset.privateEntry);
+  }
+  privateDrafts.clear();
+}
+window.addEventListener('pagehide',clearPrivateEntries);
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)for(const input of document.querySelectorAll('.secret-field input'))input.hidePrivateValue?.();
+});
+function syncPrivateControls(card,key){
+  card.dataset.privateEntry=key;
+  const busy=pendingPrivateActions.has(key);
+  if(busy)card.setAttribute('aria-busy','true');else card.removeAttribute('aria-busy');
+  for(const control of card.querySelectorAll('input,button'))control.disabled=busy;
+}
+async function privateAction(key,action){
+  if(pendingPrivateActions.has(key))return;
+  const operation=Symbol(),sync=()=>{
+    for(const card of document.querySelectorAll('[data-private-entry]'))if(card.dataset.privateEntry===key)syncPrivateControls(card,key);
+  };
+  pendingPrivateActions.set(key,operation);sync();
+  try{await action();}
+  finally{
+    if(pendingPrivateActions.get(key)===operation){pendingPrivateActions.delete(key);sync();}
+  }
+}
+
+// One native input supports autofill, paste and accessible navigation.
+function codeSlotEntry(input,expected,stripHyphens=false){
   const entry=node('div','verification-code-entry'),slots=node('div','verification-code-slots');slots.setAttribute('aria-hidden','true');
+  input.type='text';input.autocomplete='one-time-code';input.spellcheck=false;input.autocapitalize='off';
+  input.setAttribute('autocorrect','off');input.setAttribute('writingsuggestions','false');
+  input.minLength=expected||4;input.maxLength=expected||16;input.required=true;
   entry.append(slots,input);
   const renderSlots=()=>{
     const count=expected||Math.max(6,Math.min(16,input.value.length)),position=input.selectionStart??input.value.length;
@@ -6753,22 +6830,73 @@ function codeSlotEntry(input,expected){
       slot.classList.toggle('is-selected',i>=position&&i<(input.selectionEnd??position));return slot;
     }));
   };
-  for(const event of ['input','keyup','click','select','focus'])input.addEventListener(event,renderSlots);
+  for(const event of ['input','change','keyup','click','select','focus'])input.addEventListener(event,renderSlots);
   input.addEventListener('paste',e=>{
     const value=e.clipboardData?.getData('text/plain');if(value==null)return;
-    e.preventDefault();input.setRangeText(value.replace(/\s/g,''),input.selectionStart??0,input.selectionEnd??input.value.length,'end');renderSlots();
+    e.preventDefault();
+    const start=input.selectionStart??0,end=input.selectionEnd??input.value.length;
+    const room=Math.max(0,input.maxLength-input.value.length+end-start);
+    const code=value.replace(stripHyphens?/[\s-]/g:/\s/g,'');
+    if(!room||!code)return;
+    input.setRangeText(code.slice(0,room),start,end,'end');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
   });
   renderSlots();
-  return {entry,renderSlots};
+  return entry;
 }
-// Secure entry: values are sent straight to the server, which keeps them in
-// memory for the bot's task. While typing, chat refreshes rebuild the card, so
-// what was typed and where the caret was live in this page's memory only
-// (never browser storage) and are wiped on send, decline or resolution.
-const secretDrafts=new Map();
+// Only public metadata appears in the transcript. Resolve a short-lived URL
+// after an explicit click and pass it straight to the owner's browser.
+function ownerSignInCard(r){
+  const browser=r.interaction==='device_link',key='owner:'+r.id;
+  const card=node('section','secret-card owner-sign-in');card.dataset.secretRequest=r.id;
+  card.setAttribute('aria-label',r.title);
+  const head=node('div','secret-card-head'),badge=node('span','secret-card-badge');
+  badge.append(icon(browser?'external':'lock',13),node('span','',browser?'In your browser':'On your device'));
+  head.append(badge,node('strong','secret-card-title',r.title));card.append(head);
+  if(r.status!=='pending'){
+    card.classList.add('is-resolved');
+    const receipt=node('p','secret-card-receipt'),success=['verified','confirmed'].includes(r.status);
+    receipt.append(icon(success?'check':'close',15),node('span','',({verified:'VM connected',confirmed:'Approval reported',declined:'Skipped',expired:'Expired'})[r.status]||'Cancelled'));
+    card.append(receipt);return card;
+  }
+  const reason=browser?'Check the device and network on login.tailscale.com before approving. Kindred will continue when the VM connects.':'Approve the sign-in prompt on your device, then confirm here.';
+  card.append(node('p','secret-card-reason',reason));
+  if(!browser&&r.destination)card.append(node('p','secret-card-reason',r.destination));
+  const actions=node('div','secret-card-actions'),feedback=node('p','secret-card-feedback');
+  feedback.setAttribute('role','status');
+  const wait='Waiting for Tailscale to confirm the connection…';
+  if(browser&&r.opened)feedback.textContent=wait;
+  const respond=action=>privateAction(key,async()=>{
+    const token=state.token,opening=action==='open',native=!!window.__KINDRED_EXTERNAL_LINKS;
+    const popup=opening&&!native?authPopup():null;
+    if(opening&&!native&&!popup){feedback.textContent='Allow pop-ups for Kindred, then try again.';return;}
+    let launched=false;
+    if(opening)feedback.textContent='Checking the bot VM…';
+    try{
+      const reply=await api('/secret-requests/'+encodeURIComponent(r.id),'POST',{action,run_id:r.run_id,bot_id:r.bot_id});
+      if(state.token!==token||pageSuspended){popup?.close();return;}
+      if(opening&&!reply.connected){
+        if(typeof reply.url!=='string'||!/^https:\/\/login\.tailscale\.com\/a\/[A-Za-z0-9_-]{8,256}$/.test(reply.url))throw Error('Tailscale returned an unexpected sign-in address.');
+        if(native)await nativeInvoke('open_external_url',{url:reply.url});
+        else if(!popup.closed)popup.location.replace(reply.url);
+        else throw Error('The sign-in window was closed. Try opening it again.');
+        launched=true;feedback.textContent=wait;
+      }else popup?.close();
+      await refresh(true);
+    }catch(error){
+      if(!launched)popup?.close();
+      if(token!==state.token)return;
+      feedback.textContent=error?.message||'Could not complete this step. Please try again.';
+    }
+  });
+  const primary=button(browser?'Open Tailscale':'I approved it',()=>respond(browser?'open':'confirm'),'notice-primary',browser?'external':'check');
+  actions.append(primary,button('Skip this step',()=>respond('decline'),'subtle-button'));
+  card.append(actions,feedback);syncPrivateControls(card,key);
+  return card;
+}
 function secretCard(r){
-  if(r.status!=='pending')secretDrafts.delete(r.id);
-  const draft=secretDrafts.get(r.id)||{values:{},focus:null,start:null,end:null,shown:new Set()};
+  const key='secret:'+r.id;
+  if(r.status!=='pending')privateDrafts.delete(key);
   const bot=state.bots.find(b=>b.id===r.bot_id)?.name||'Your bot';
   const card=node('section','secret-card');card.dataset.secretRequest=r.id;card.setAttribute('aria-label','Secure entry: '+r.title);
   const head=node('div','secret-card-head'),badge=node('span','secret-card-badge');badge.append(icon('lock',13),node('span','','Secure entry'));
@@ -6776,7 +6904,7 @@ function secretCard(r){
   if(r.status!=='pending'){
     card.classList.add('is-resolved');
     const done=r.status==='submitted';
-    const receipt=node('p','secret-card-receipt');receipt.append(icon(done?'check':'close',15),node('span','',done?'Sent securely · not saved':r.status==='declined'?'Declined':r.status==='expired'?'Expired · nothing was sent':'No longer needed · nothing was sent'));
+    const receipt=node('p','secret-card-receipt');receipt.append(icon(done?'check':'close',15),node('span','',done?'Sent securely':r.status==='declined'?'Declined':r.status==='expired'?'Expired · nothing was sent':'No longer needed · nothing was sent'));
     card.append(receipt);return card;
   }
   if(r.reason)card.append(node('p','secret-card-reason',r.reason));
@@ -6786,43 +6914,48 @@ function secretCard(r){
   for(const f of r.fields||[]){
     const row=node('label','secret-field'),input=document.createElement('input'),secret=f.kind!=='text';
     input.name=f.name;input.required=true;input.setAttribute('aria-label',f.label);input.spellcheck=false;input.autocapitalize='off';input.setAttribute('autocorrect','off');
+    input.setAttribute('writingsuggestions','false');
+    rememberPrivateField(key,input,f.name);
     row.append(node('span','secret-field-label',f.label));
     if(f.kind==='code'){
-      input.type='text';input.autocomplete='one-time-code';input.inputMode='text';input.maxLength=16;input.minLength=4;input.setAttribute('aria-label',f.label);
-      const {entry}=codeSlotEntry(input,null);row.append(entry);
+      input.inputMode=/\bdigits?\b/i.test(f.label)?'numeric':'text';input.pattern='.{4,16}';
+      row.append(codeSlotEntry(input,null,input.inputMode==='numeric'));
     }else{
       input.type=secret?'password':'text';input.autocomplete='off';input.maxLength=8192;
       const box=node('div','secret-field-input');box.append(input);
       if(secret){
-        const reveal=iconButton('eye','Show '+f.label,()=>{const shown=input.type==='text';shown?draft.shown.delete(f.name):draft.shown.add(f.name);input.type=shown?'password':'text';reveal.replaceChildren(icon(shown?'eye':'eyeOff',16));reveal.setAttribute('aria-label',(shown?'Show ':'Hide ')+f.label);reveal.setAttribute('aria-pressed',String(!shown));input.focus();});
-        reveal.type='button';reveal.classList.add('secret-reveal');reveal.setAttribute('aria-pressed','false');box.append(reveal);
+        const show=visible=>{
+          input.type=visible?'text':'password';
+          reveal.replaceChildren(icon(visible?'eyeOff':'eye',16));
+          reveal.title=(visible?'Hide ':'Show ')+f.label;reveal.setAttribute('aria-label',reveal.title);reveal.setAttribute('aria-pressed',String(visible));
+        };
+        const reveal=iconButton('eye','Show '+f.label,()=>{show(input.type==='password');input.focus({preventScroll:true});});
+        input.hidePrivateValue=()=>{if(input.type==='text')show(false);};
+        reveal.classList.add('secret-reveal');reveal.setAttribute('aria-pressed','false');box.append(reveal);
       }else row.append(node('span','secret-field-note',`Visible to ${bot}`));
       row.insertBefore(box,row.querySelector('.secret-field-note'));
     }
     inputs.push(input);form.append(row);
-    if(draft.values[f.name])input.value=draft.values[f.name];
-    if(draft.shown.has(f.name)&&input.type==='password'){input.type='text';const reveal=row.querySelector('.secret-reveal');reveal?.replaceChildren(icon('eyeOff',16));reveal?.setAttribute('aria-label','Hide '+f.label);reveal?.setAttribute('aria-pressed','true');}
-    const remember=()=>{draft.values[f.name]=input.value;draft.start=input.selectionStart;draft.end=input.selectionEnd;secretDrafts.set(r.id,draft);};
-    input.addEventListener('input',remember);input.addEventListener('keyup',remember);input.addEventListener('select',remember);
-    input.addEventListener('focus',()=>{draft.focus=f.name;remember();});
-    input.addEventListener('blur',()=>{setTimeout(()=>{if(input.isConnected&&draft.focus===f.name)draft.focus=null;},0);});
   }
-  if(draft.focus){const target=inputs.find(i=>i.name===draft.focus);if(target)requestAnimationFrame(()=>{if(!target.isConnected||document.activeElement?.closest?.('input,textarea,[contenteditable="true"]'))return;target.focus({preventScroll:true});try{target.setSelectionRange(draft.start??target.value.length,draft.end??target.value.length);}catch{}target.dispatchEvent(new Event('input'));});}
-  const foot=node('div','secret-card-foot'),note=node('p','secret-card-note');note.append(icon('lock',13),node('span','',`Not saved anywhere. ${bot} gets a reference to use, never the value.`));
+  const foot=node('div','secret-card-foot'),note=node('p','secret-card-note');
+  const codeOnly=r.fields?.length===1&&r.fields[0].kind==='code';
+  note.append(icon('lock',13),node('span','',codeOnly?'Your code stays out of chat and is used only for this task.':'Private values stay out of chat and are used only for this task.'));
   const actions=node('div','secret-card-actions'),feedback=node('p','secret-card-feedback');feedback.setAttribute('role','status');
-  const clear=()=>{for(const input of inputs){input.value='';input.dispatchEvent(new Event('input'));}secretDrafts.delete(r.id);};
-  const decline=button('Decline',async()=>{clear();await api('/secret-requests/'+encodeURIComponent(r.id),'POST',{action:'decline'});await refresh(true);},'subtle-button');
+  const respond=action=>privateAction(key,async()=>{
+    const token=state.token,body={action};
+    if(action==='submit')body.values=Object.fromEntries(inputs.map(input=>[input.name,input.value]));
+    else clearPrivateEntry(key);
+    try{await api('/secret-requests/'+encodeURIComponent(r.id),'POST',body);}
+    finally{delete body.values;}
+    if(token!==state.token)return;
+    clearPrivateEntry(key);feedback.textContent=action==='submit'?'Sent securely.':'Declined.';
+    await refresh(true);
+  });
+  const decline=button('Decline',()=>respond('decline'),'subtle-button');
   const send=document.createElement('button');send.type='submit';send.className='notice-primary secret-send';send.append(icon('lock',15),node('span','','Send securely'));
   actions.append(decline,send);foot.append(note,actions);form.append(foot,feedback);card.append(form);
-  form.onsubmit=e=>{e.preventDefault();if(send.disabled||!form.reportValidity())return;
-    let values=Object.fromEntries(inputs.map(input=>[input.name,input.value]));
-    send.disabled=decline.disabled=true;card.setAttribute('aria-busy','true');
-    perform(async()=>{try{
-      await api('/secret-requests/'+encodeURIComponent(r.id),'POST',{action:'submit',values});
-      clear();feedback.textContent='Sent securely.';
-      await refresh(true);
-    }finally{values=null;send.disabled=decline.disabled=false;card.removeAttribute('aria-busy');}},send);
-  };
+  form.onsubmit=e=>{e.preventDefault();if(!send.disabled&&form.reportValidity())void perform(()=>respond('submit'),send);};
+  syncPrivateControls(card,key);
   return card;
 }
 function questionCard(q){
@@ -7002,12 +7135,8 @@ function showConversationOpening(id){
   loading.id='chat-loading';loading.setAttribute('role','status');loading.setAttribute('aria-live','polite');
   loading.append(node('span','','Opening conversation…'));
   chatOpening={id,loading};chatResize.disconnect();cancelAnimationFrame(chatScroll.frame);chatScroll.frame=0;
-  area.replaceChildren();releaseScreenshotUrls();
+  area.replaceChildren();state.chatKey='';releaseScreenshotUrls();
   area.inert=true;area.setAttribute('aria-busy','true');area.parentElement.classList.add('is-loading');area.after(loading);
-}
-function finishConversationOpening(id){
-  if(!chatOpening||!chatOpening.ready||chatOpening.id!==id||currentConversationId()!==id||state.renderedChatId!==id||chatOpening.failed)return;
-  clearConversationOpening();scheduleReadReceipt();requestAnimationFrame(loadVisibleHistoryEdge);
 }
 function clearConversationOpening(){
   if(!chatOpening)return;
@@ -7627,7 +7756,7 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
       if(files.children.length)area.append(files);
       continue;
     }
-    if(stacked.has(m.seq)||m.kind==='continuation'||(!m.text?.trim()&&m.kind!=='task_progress')){
+    if(stacked.has(m.seq)||m.kind==='continuation'||(!m.text?.trim()&&!m.secret_request&&m.kind!=='task_progress')){
       if(anchoredTracker){appendTranscriptTimestamp(m.created);area.append(anchoredTracker);}
       continue;
     }
@@ -7643,7 +7772,7 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
     if(m.kind==='task_progress'){previousSender=null;continue;}
     if(taskQuestionSeqs.has(m.seq)){const owner=runs.find(r=>r.id===m.question.run_id)||state.allRuns.find(r=>r.id===m.question.run_id)||state.details.get(m.question.run_id)?.run;area.append(attachTaskReview(taskQuestionReceipt(m,entry,m.question.task_group_id,owner?.progress_started||owner?.created||0),m.question.task_group_id,taskTrackers,m.question.status==='pending'));previousSender=null;continue;}
     if(m.secret_request){
-      const group=node('article','message-group secret-message');group.dataset.message=String(m.seq);group.append(secretCard(m.secret_request));area.append(group);previousSender=null;continue;
+      const group=node('article','message-group secret-message');group.dataset.message=String(m.seq);group.append(m.secret_request.interaction?ownerSignInCard(m.secret_request):secretCard(m.secret_request));area.append(group);previousSender=null;continue;
     }
     if(m.kind==='connection_card'&&validConnectionCard(m.text)){
       const group=node('article','message-group connection-message');group.dataset.message=String(m.seq);group.append(chatConnectionCard(m.text));area.append(group);previousSender=null;continue;
@@ -10224,7 +10353,7 @@ function settleChatDisclosure(){
 }
 function scheduleChatPosition(){
   if(chatScroll.frame)return;
-  chatScroll.frame=requestAnimationFrame(()=>{chatScroll.frame=0;restoreChatPosition();chatScroll.rendering=false;finishConversationOpening(chatScroll.view);});
+  chatScroll.frame=requestAnimationFrame(()=>{chatScroll.frame=0;restoreChatPosition();chatScroll.rendering=false;});
 }
 const chatResize=new ResizeObserver(()=>{
   // ResizeObserver runs before paint. Deferring this correction exposes a frame
@@ -10255,7 +10384,12 @@ function beginChatRender(view){
 function endChatRender(){
   syncQuotedHighlight();
   const id=currentConversationId(),entry=chatHistory.get(id);
-  if(state.renderedChatId===id){if(entry)entry.ready=true;if(chatOpening?.id===id)chatOpening.ready=true;}
+  if(state.renderedChatId===id){
+    if(entry)entry.ready=true;
+    // Reveal the committed rows before positioning them. A background WebView
+    // can drop the next animation frame, which is only a layout correction.
+    if(chatOpening?.id===id&&!chatOpening.failed)clearConversationOpening();
+  }
   const boundary=unreadBoundaries.get(currentConversationId()),divider=$('content').querySelector('.unread-divider');
   // Chats open at the latest message, like other chat apps. The "New" divider
   // stays as a marker for scrolling back; it no longer pulls the view up to it.
@@ -10626,10 +10760,15 @@ async function openHumanRequest(task) {
   followChatLatest();await renderChat(true);focusRequest('user_action',task.id);
 }
 function focusRequest(kind,id) {
-  const key=kind==='user_action'?'userTask':kind==='approval'?'approval':kind==='question'?'questionId':null;
-  const card=key&&[...document.querySelectorAll('[data-'+(key==='userTask'?'user-task':key==='questionId'?'question-id':key)+']')].find(n=>n.dataset[key]===id);
+  const attribute={user_action:'data-user-task',approval:'data-approval',question:'data-question-id',secret_request:'data-secret-request'}[kind];
+  if(typeof attribute!=='string')return false;
+  const card=[...document.querySelectorAll('['+attribute+']')].find(n=>n.getAttribute(attribute)===id);
   if(!card)return false;
-  card.classList.add('notification-target');card.tabIndex=-1;card.scrollIntoView({block:'center',behavior:'auto'});(card.querySelector('input:not(:disabled),button:not(:disabled),a[href]')||card).focus({preventScroll:true});return true;
+  card.classList.add('notification-target');card.tabIndex=-1;
+  card.scrollIntoView({block:'center',behavior:'auto'});
+  const field=kind==='secret_request'&&card.querySelector('input:not(:disabled):not([type="hidden"])');
+  (field||card.querySelector('input:not(:disabled),button:not(:disabled),a[href]')||card).focus({preventScroll:true});
+  return true;
 }
 async function finishHumanTask(task, outcome='done') {
   if(state.teaching)throw new Error('Finish or discard the lesson before returning control.');
@@ -10691,6 +10830,8 @@ function taskCards(run) {
         motion.onfinish=motion.oncancel=()=>{instructions.style.overflow='';instructions.classList.toggle('is-clamped',!more.open);motion=null;};
       };
     }
+    const codeKey='verification:'+t.id;
+    if(!pending)privateDrafts.delete(codeKey);
     if(t.authentication){
       const auth=t.authentication,codeMethod=['sms','email','authenticator'].includes(auth.method);
       title.querySelector('strong').textContent=(codeMethod?'Two-factor authentication code for ':auth.method==='signin'?'Sign in to ':'Verify sign-in to ')+auth.service;
@@ -10698,28 +10839,36 @@ function taskCards(run) {
       if(pending&&codeMethod){
         const form=node('form','verification-code-form'),input=document.createElement('input');
         const expected=Number.isInteger(auth.code_length)&&auth.code_length>=4&&auth.code_length<=16?auth.code_length:null;
-        input.type='text';input.autocomplete='one-time-code';input.spellcheck=false;input.autocapitalize='off';input.minLength=expected||4;input.maxLength=expected||16;input.required=true;input.pattern=expected?`[A-Za-z0-9]{${expected}}`:'[A-Za-z0-9]{4,16}';
+        input.inputMode=auth.method==='authenticator'?'numeric':'text';
+        input.pattern=expected?`[A-Za-z0-9]{${expected}}`:'[A-Za-z0-9]{4,16}';
         input.setAttribute('aria-label',`${expected?expected+'-character ':''}Verification code for ${auth.service}`);
-        const {entry,renderSlots}=codeSlotEntry(input,expected);
+        rememberPrivateField(codeKey,input,'code');
+        const entry=codeSlotEntry(input,expected,true);
         const submit=document.createElement('button');submit.type='submit';submit.className='notice-primary';submit.textContent='Submit code';
         const feedback=node('p','muted small');feedback.setAttribute('role','status');
         form.append(entry,submit);box.append(form,feedback,node('p','muted small','The code is sent directly to the computer. Your bot will verify sign-in and continue.'));
         form.onsubmit=e=>{e.preventDefault();if(submit.disabled||!form.reportValidity())return;
-          let code=input.value;input.value='';renderSlots();submit.disabled=true;
-          perform(async()=>{try{
-            await api('/user-tasks/'+encodeURIComponent(t.id)+'/code','POST',{bot_id:t.bot_id,run_id:t.run_id,code});
+          void perform(()=>privateAction(codeKey,async()=>{
+            const token=state.token,body={bot_id:t.bot_id,run_id:t.run_id,code:input.value};
+            clearPrivateEntry(codeKey);
+            try{await api('/user-tasks/'+encodeURIComponent(t.id)+'/code','POST',body);}
+            finally{delete body.code;}
+            if(token!==state.token)return;
             feedback.textContent='Code submitted. Verifying sign-in…';
             await refresh(true);
-          }finally{code='';submit.disabled=false;}},submit);
+          }),submit);
         };
       }
     }
 
     const actions=node('div','task-card-actions');
     const codeEntry=!!box.querySelector('.verification-code-form');
-    actions.append(button(pending?'Take over':'Open computer',()=>openHumanComputer(t,pending),pending&&!codeEntry?'notice-primary':'outline-button','computer'));
-    if(pending)actions.append(button('Skip this step',()=>finishHumanTask(t,'skipped'),'subtle-button'));
-    box.append(actions);block.append(decisionReceipt(box,{key:'human:'+t.id,title:t.title||'Computer',outcome:done?(t.outcome==='skipped'?'Skipped':'Completed'):'Expired',terminal:done||t.status==='expired',compact:true}));
+    const handoff=action=>codeEntry?privateAction(codeKey,()=>{clearPrivateEntry(codeKey);return action();}):action();
+    actions.append(button(pending?'Take over':'Open computer',()=>handoff(()=>openHumanComputer(t,pending)),pending&&!codeEntry?'notice-primary':'outline-button','computer'));
+    if(pending)actions.append(button('Skip this step',()=>handoff(()=>finishHumanTask(t,'skipped')),'subtle-button'));
+    box.append(actions);
+    if(codeEntry)syncPrivateControls(box,codeKey);
+    block.append(decisionReceipt(box,{key:'human:'+t.id,title:t.title||'Computer',outcome:done?(t.outcome==='skipped'?'Skipped':'Completed'):'Expired',terminal:done||t.status==='expired',compact:true}));
   }
   return block;
 }
@@ -11187,41 +11336,68 @@ async function pollBrowserNotifications() {
 }
 let browserNotificationPolled=0;
 setInterval(()=>{if(liveConnected&&Date.now()-browserNotificationPolled<20000)return;void pollBrowserNotifications();},4000);
+let notificationNavigation=0;
 async function openNotificationChat(item){
-  const token=state.token;
+  const token=state.token,visit=++notificationNavigation,from=currentConversationId();
+  const current=()=>token===state.token&&visit===notificationNavigation;
   return perform(async()=>{
-    const event=String(item.id??item.event_id??''),targetRead=/^[0-9]{1,32}$/.test(event)?api('/notification-target/'+event):Promise.resolve(item);
-    const open=async target=>{
-      const chat=state.chats.find(c=>c.id===target.chat_id),bot=state.bots.find(b=>b.id===target.bot_id);
-      if(target.chat_id?.startsWith('dm-')&&bot)await chooseBot(bot);else if(chat&&!chat.bot_only)await chooseChat(chat);else if(bot)await chooseBot(bot);else return false;
-      return true;
-    };
-    // Open the conversation the notification names at once (from the cache when
-    // it has one) and check the target alongside, instead of waiting for the
-    // target lookup and a full refresh before showing anything.
-    const opened=(item.chat_id||item.bot_id)?await open(item):false;
-    if(token!==state.token)return;
-    const target=await targetRead;
-    if(token!==state.token)return;
+    // Resolve stale native hints before changing the selected chat or its draft.
+    const event=String(item.id??item.event_id??'');
+    const target=/^[0-9]{1,32}$/.test(event)?await api('/notification-target/'+event):item;
+    if(!current()||from!==currentConversationId())return;
     if(target.unavailable){notice('This notification is no longer available in this profile.',true);return;}
-    if(!opened||target.chat_id!==item.chat_id||target.bot_id!==item.bot_id){
-      await refresh();if(token!==state.token)return;
-      if(!await open(target)){notice('This conversation is no longer available in this profile.',true);return;}
-    }else void perform(()=>refreshActivityPoll(true));
-    if(token!==state.token)return;
+    // Native focus often starts a read of the previous conversation first.
+    // Cancel only that snapshot. Never abort a pending send or approval.
+    if(state.refreshing){
+      const pending=state.refreshing;
+      state.refreshController?.abort('foreground-refresh');
+      await pending;
+      if(!current()||from!==currentConversationId())return;
+    }
+    const destination=()=>{
+      const chat=state.chats.find(c=>c.id===target.chat_id&&!c.archived&&!c.bot_only);
+      const dm=target.chat_id?.startsWith('dm-');
+      const bot=state.bots.find(b=>(dm?'dm-'+b.id===target.chat_id:b.id===target.bot_id)&&!profile(b).archived);
+      if(chat&&!dm)return {id:chat.id,open:()=>chooseChat(chat)};
+      if(bot)return {id:'dm-'+bot.id,open:()=>chooseBot(bot)};
+    };
+    let next=destination();
+    if(!next){
+      await refresh(true);
+      if(!current()||from!==currentConversationId())return;
+      next=destination();
+      if(!next){notice('This conversation is no longer available in this profile.',true);return;}
+    }
+    await next.open();
+    if(!current()||currentConversationId()!==next.id)return;
+    // Reselecting the current conversation only renders its cache.
+    if(from===next.id)await refresh(true);
+    if(!current()||currentConversationId()!==next.id)return;
     if(target.request_id){
       if(target.status!=='pending'){
         const message=target.status==='resumed'&&target.outcome==='done'?'This request was already completed.':target.status==='resumed'&&target.outcome==='skipped'?'This step was skipped.':target.status==='ready'?'Already done · '+(state.bots.find(b=>b.id===target.bot_id)?.name||'Your bot')+' is continuing.':target.status==='cancelled'?'This request was cancelled.':target.status==='expired'?'This request expired.':'This request is no longer waiting for you.';
         notice(message);return;
       }
-      followChatLatest();await renderChat(true);if(token!==state.token)return;
+      followChatLatest();await renderChat(true);if(!current()||currentConversationId()!==next.id)return;
       if(!focusRequest(target.request_kind,target.request_id))notice('This request is no longer available. Check the latest messages in this chat.',true);
     }
   });
 }
+function recoverNotificationOpen(){
+  if(!window.__KINDRED_DESKTOP||!state.token||pageSuspended)return;
+  const token=state.token,visit=notificationNavigation;
+  void window.__TAURI__?.core?.invoke('take_notification_open').then(item=>{
+    if(item&&state.token===token&&visit===notificationNavigation)void openNotificationChat(item);
+  }).catch(()=>{});
+}
 if(window.__KINDRED_DESKTOP&&window.__TAURI__?.event?.listen){
-  // Taking the click clears the native copy kept for a page that was reloading.
-  void window.__TAURI__.event.listen('kindred-notification-open',event=>{window.__TAURI__.core?.invoke('take_notification_open').catch(()=>{});void openNotificationChat(event.payload);});
+  void window.__TAURI__.event.listen('kindred-notification-open',event=>{
+    // During restoration the native pending copy is the only reliable handoff.
+    if(pageSuspended||!state.token||!state.restoredReload)return;
+    window.__TAURI__.core?.invoke('take_notification_open').catch(()=>{});
+    void openNotificationChat(event.payload);
+  });
+  window.addEventListener('pageshow',event=>{if(event.persisted)recoverNotificationOpen();});
 }
 // macOS notch: tell the native surface which bots are working so it can show
 // them beside the camera while Kindred is in the background. Only a name,

@@ -35,6 +35,18 @@ const {chromium,webkit}=require(process.env.KINDRED_PLAYWRIGHT_MODULE||'playwrig
   await p.evaluate(()=>sessionStorage.setItem('test-pending-open',JSON.stringify({id:100,chat_id:'dm-ochrane',bot_id:'ochrane'})));
   await p.reload();await showing('Ochrane');
   assert.equal(await p.evaluate(()=>sessionStorage.getItem('test-pending-open')),null);
+  // The old page may still receive native events after pagehide. It must
+  // leave the click for the restored page rather than consume it while frozen.
+  await p.evaluate(()=>{
+   dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+   const payload={chat_id:'dm-helia',bot_id:'helia'};
+   sessionStorage.setItem('test-pending-open',JSON.stringify(payload));
+   nativeListeners['kindred-notification-open']({payload});
+  });
+  assert(await p.evaluate(()=>!!sessionStorage.getItem('test-pending-open')));
+  await p.evaluate(()=>dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+  await showing('Helia');
+  assert.equal(await p.evaluate(()=>sessionStorage.getItem('test-pending-open')),null);
   assert.deepEqual(errors,[]);
   console.log(engine+': reload returns to the current conversation and a click sent during a reload opens its sender');
  }finally{await browser.close();server.closeAllConnections();server.close();}
