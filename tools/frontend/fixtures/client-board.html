@@ -1,0 +1,56 @@
+<style>
+ body{margin:0;font:14px/1.5 var(--font-sans)}
+ main{max-width:780px;margin:auto;padding:clamp(18px,5vw,44px)}
+ header,article,footer,section{display:flex;align-items:center;gap:14px}
+ header,footer,section{justify-content:space-between}
+ h1{margin:0;font-size:clamp(22px,5vw,29px);letter-spacing:-.04em}
+ h2{margin:32px 0 8px;font-size:14px}
+ strong{font-size:14px;font-weight:600}
+ small,p{color:var(--kindred-muted);font-size:12px;margin:2px 0}
+ section{margin-top:24px}
+ section b{font-size:24px;display:block;font-weight:550;letter-spacing:-.02em}
+ #track{display:flex;gap:4px;height:6px;margin-top:10px}
+ #track i{flex:1;border-radius:2px;background:var(--kindred-line)}
+ #track i.done{background:#38ae88}
+ article{border-top:1px solid var(--kindred-line);padding:16px 0;gap:12px}
+ article span{flex:1}
+ .logo{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:10px;color:var(--tone);background:color-mix(in srgb,var(--tone) 14%,transparent);font-size:15px}
+ em{font-style:normal;font-size:12px;font-weight:500;color:var(--tone);white-space:nowrap}
+ :root{--green:#17805d;--blue:#2772ba;--orange:#b46618;--violet:#8859c1}
+ :root[data-kindred-theme=dark]{--green:#67c9a4;--blue:#8dbeff;--orange:#f5b768;--violet:#bd9aeb}
+ footer{margin-top:18px;border-top:1px solid var(--kindred-line);padding-top:12px}
+ button{color:inherit;background:none;font:inherit;border:0;padding:5px;cursor:pointer;font-size:12px}
+ input{background:transparent;border:1px solid var(--kindred-line);color:inherit;border-radius:6px;padding:7px;min-width:0}
+ @media(max-width:380px){.logo{display:none}article{gap:6px}}
+</style>
+<main>
+ <header><h1>Client delivery</h1><small>This week</small></header>
+ <section><b id="total"></b><small>Milestones complete</small></section>
+ <div id="track"></div>
+ <h2>Active clients</h2>
+ <div id="clients"></div>
+ <footer><small id="latest"></small><button id="add">Add note</button></footer>
+ <div id="edit" hidden><input aria-label="Note"><button>Save</button></div>
+</main>
+<script>
+kindredArtifact.ready.then(state=>{
+ const done=state.approved?13:12;
+ document.querySelector('#total').textContent=done+' of 16';
+ for(let i=0;i<16;i++)document.querySelector('#track').append(Object.assign(document.createElement('i'),{className:i<done?'done':''}));
+ const rows=[
+  ['B','Birch Studio',state.approved?'Launch scheduled for Monday':'Waiting for sign-off',state.approved?'Approved':'In review',state.approved?'green':'orange'],
+  ['F','Fieldwork','Homepage copy due tomorrow','On track','green'],
+  ['N','Northstar','Product walkthrough on Friday','In progress','blue'],
+  ['A','Atlas Works','Monday kickoff confirmed','Scheduled','violet']
+ ];
+ for(const [initial,name,task,label,color] of rows){
+  const row=document.createElement('article');row.style.setProperty('--tone','var(--'+color+')');
+  row.innerHTML='<b class="logo">'+initial+'</b><span><strong>'+name+'</strong><p>'+task+'</p></span><em>'+label+'</em>';
+  document.querySelector('#clients').append(row);
+ }
+ document.querySelector('#latest').textContent=state.note||(state.approved?'Birch Studio approved the launch.':'One approval pending');
+ const form=document.querySelector('#edit'),input=form.querySelector('input');
+ document.querySelector('#add').onclick=()=>{form.hidden=false;input.value=state.note||'';input.focus();};
+ form.querySelector('button').onclick=async()=>{state.note=input.value;await kindredArtifact.save(state);form.hidden=true;};
+});
+</script>

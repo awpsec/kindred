@@ -3,7 +3,7 @@ import {openDocumentPreview,setDocumentPreviewHost} from './document-preview.js'
 // One reading session per conversation. The renderer stays mounted while its
 // containing pane changes size; neither a transcript refresh nor expansion
 // reparents an iframe or restarts document conversion.
-export function createDocumentReview({mount,icon,getContext,prepare,beginLayout,motionAllowed,returnFocus}){
+export function createDocumentReview({mount,icon,getContext,prepare,beginLayout,motionAllowed,returnFocus,notice}){
  const element=(tag,cls)=>{const n=document.createElement(tag);n.className=cls;return n;};
  const pane=element('aside','document-review'),head=element('header','document-review-header'),title=element('strong','document-review-title'),actions=element('div','document-review-actions'),tabs=element('div','document-review-tabs'),stage=element('div','document-review-stage');
  pane.hidden=true;pane.setAttribute('aria-label','File review');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Open files');
@@ -17,6 +17,15 @@ export function createDocumentReview({mount,icon,getContext,prepare,beginLayout,
  const moving=()=>[mount.querySelector('.conversation-header'),mount.querySelector('.conversation-history'),mount.querySelector('#composer-area')].filter(Boolean);
  const snapshot=()=>moving().map(node=>({node,rect:node.getBoundingClientRect()}));
  const clearEffects=()=>{clearTimeout(timer);for(const a of effects){a.onfinish=null;a.oncancel=null;a.cancel();}effects=[];pane.style.cssText='';pane.classList.remove('document-review-exiting');};
+ // A hosted app owns its draft inside a sandboxed frame. Check all tabs,
+ // including hidden ones, before removing their frames.
+ const artifact=entry=>entry.mount.querySelector('.workspace-artifact');
+ const saving=entry=>artifact(entry)?.isSavingArtifact?.();
+ const dirty=entry=>artifact(entry)?.hasArtifactDraft?.();
+ const protectedTab=entry=>saving(entry)||dirty(entry);
+ window.addEventListener('beforeunload',event=>{
+  if(opened&&[...files.values()].some(protectedTab)){event.preventDefault();event.returnValue='';}
+ });
  function disposeFiles(){for(const entry of files.values())entry.handle?.dispose();files.clear();stage.replaceChildren();tabs.replaceChildren();actions.replaceChildren();active=null;}
  function finish(){clearEffects();if(!opened){pane.hidden=true;disposeFiles();}settleLayout?.();settleLayout=null;}
  function layout(){
@@ -50,28 +59,47 @@ export function createDocumentReview({mount,icon,getContext,prepare,beginLayout,
   // The finalizer also covers webviews that lose a finish event.
   timer=setTimeout(finish,timing.duration+100);
  }
- function close({keyboard=false,animate=true,restore=true}={}){
-  if(!opened){if(!animate)finish();return;}
+ function close({keyboard=false,animate=true,restore=true,force=false}={}){
+  if(!opened){if(!animate&&files.size)finish();return true;}
+  if(!force){
+   const entries=[...files.values()];
+   if(entries.some(saving)){notice('Wait for your artifact to finish saving.');return false;}
+   if(entries.some(dirty)){
+    if(!window.confirm('Discard your unsaved artifact edits?'))return false;
+    animate=false; // A quick reopen must not resurrect discarded edits.
+   }
+  }
   const focus=pane.contains(document.activeElement);
   transition(()=>{opened=false;full=false;layout();},{keyboard,animate});
   if(restore&&(focus||keyboard)){if(opener?.isConnected)opener.focus({preventScroll:true});else returnFocus();}
+  return true;
  }
- function sync(){const context=getContext();if(opened&&(!context.enabled||context.key!==scope))close({animate:false,restore:false});}
+ // Navigation preflights close(). If the session or conversation has already
+ // changed, even tabs in a closing animation must be detached immediately.
+ function sync(){const context=getContext();if((opened||files.size)&&(!context.enabled||context.key!==scope))close({animate:false,restore:false,force:true});}
  function select(key){
   active=key;const entry=files.get(key);title.textContent=entry.options.name;title.title=entry.options.name;
   actions.replaceChildren();
   if(entry.options.openInLibrary)actions.append(control('Open in Artifacts','folder',entry.options.openInLibrary));
+  if(entry.options.browserLink)actions.append(entry.options.browserLink);
   if(entry.options.createDownloadButton)actions.append(entry.options.createDownloadButton({iconOnly:true}));else if(entry.options.download)actions.append(control('Download','download',()=>entry.options.download()));
   for(const [id,item] of files){item.mount.hidden=id!==key;item.tab.setAttribute('aria-pressed',String(id===key));}
  }
  function host(options){
   const context=getContext();if(!context.enabled||!options.card?.closest('.conversation,#details-panel'))return null;
   sync();const key=options.key||options.card.dataset.fileSignature||identities.get(options.card)||Symbol(options.name);identities.set(options.card,key);
-  opener=options.card.querySelector('.file-preview')||document.activeElement;
-  const keyboard=opener?.matches(':focus-visible')||false;
+  const trigger=options.card.querySelector('.file-preview,.workspace-artifact-link')||document.activeElement;
+  const keyboard=trigger?.matches(':focus-visible')||false;
+  if(options.toggle&&opened&&key===active){close({keyboard});return Promise.resolve();}
+  if(!files.has(key)&&files.size>=4){
+   const clean=[...files.keys()].filter(id=>!protectedTab(files.get(id)));
+   const oldest=clean.find(id=>id!==active)??clean[0];
+   if(oldest===undefined){notice('Save an open artifact before opening another file.');return Promise.resolve();}
+   const prior=files.get(oldest);prior.handle?.dispose();prior.mount.remove();prior.tab.remove();files.delete(oldest);
+  }
+  opener=trigger;
   transition(()=>{prepare();opened=true;scope=context.key;layout();},{keyboard,animate:!opened});
   if(files.has(key)){select(key);return Promise.resolve(files.get(key).handle);}
-  if(files.size>=4){const oldest=[...files.keys()].find(id=>id!==active)||files.keys().next().value;const prior=files.get(oldest);prior.handle?.dispose();prior.mount.remove();prior.tab.remove();files.delete(oldest);}
   const container=element('div','document-review-file'),tab=element('button','document-review-tab');tab.type='button';tab.textContent=options.name;tab.title=options.name;tab.onclick=()=>select(key);
   const entry={options,mount:container,tab,handle:null};files.set(key,entry);stage.append(container);tabs.append(tab);select(key);
   // Hosted documents use the same tabs and conversation lifetime as attachments.
@@ -81,7 +109,7 @@ export function createDocumentReview({mount,icon,getContext,prepare,beginLayout,
    if(active===key)title.title=title.textContent=name;
   }):openDocumentPreview({...options,mount:container,independent:true,onMount:handle=>{entry.handle=handle;options.onMount?.(handle);}});
   if(keyboard)dismiss.focus({preventScroll:true});
-  return pending;
+  return Promise.resolve(pending);
  }
  setDocumentPreviewHost(host);
  mount.addEventListener('keydown',event=>{if(event.key!=='Escape'||event.defaultPrevented||!opened||document.querySelector('dialog[open],:popover-open'))return;event.preventDefault();event.stopPropagation();if(full)transition(()=>{full=false;layout();expand.focus({preventScroll:true});},{keyboard:true});else close({keyboard:true});});

@@ -50,9 +50,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   });
   const button=(name,root=page)=>root.getByRole('button',{name,exact:true});
   const setTheme=async value=>{await page.evaluate(theme=>document.documentElement.dataset.theme=theme,value);await page.waitForTimeout(220);};
-  await page.goto(origin);await button('Read beside chat').waitFor();
+  await page.goto(origin);await page.getByRole('link',{name:'Toggle SKILL.md beside chat'}).waitFor();
   const draft=page.locator('#prompt');await draft.fill('Can we add one more review step?');
-  await button('Read beside chat').click();
+  await page.getByRole('link',{name:'Toggle SKILL.md beside chat'}).click();
   const pane=page.locator('.document-review'),code=pane.locator('.document-source-code');
   await code.waitFor();assert.equal(await code.textContent(),content);
   await button('Preview',pane).click();await pane.locator('h1').getByText('Weekly brief').waitFor();

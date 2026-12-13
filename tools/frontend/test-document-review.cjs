@@ -6,10 +6,21 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.
 try{const p=await browser.newPage({viewport:{width:1500,height:1000}}),errors=[];p.setDefaultTimeout(20000);p.on('pageerror',e=>errors.push(e.message));
 await p.addInitScript(t=>{if(window.top!==window)return;sessionStorage.setItem('kindred-token',t);window.__KINDRED_FILE_DELIVERY=true;window.__KINDRED_ARTIFACT_FRAME=true;window.__KINDRED_DESKTOP={platform:'linux'};window.__TAURI__={core:{invoke:async()=>null}};},token);
 const attachments=['review.docx','forecast.xlsx','review.pdf','counter.html'].map(name=>({id:name,kind:'file',name,size:files[name].length}));
-const messages=()=>Array.from({length:70},(_,i)=>({seq:i+1,kind:i===69?'result':'message',sender:i===69||i%3?'piper':'user',text:`Message ${i+1}. `+'A stable reading position matters while reviewing a document. '.repeat(5),created:1789050000+i,attachments:i===69?attachments:[]}));
+const dashboard={id:'clients',path:'/artifacts/clients',title:'Clients',language:'html',kind:'app',revision:1,chat_id:'dm-piper'};
+const source=`<input aria-label="Note"><button onclick="kindredArtifact.save({note:document.querySelector('input').value})">Save</button>`;
+let releaseSave,saved={};
+const saving=new Promise(resolve=>releaseSave=resolve);
+await p.route(origin+'/api/workspace-artifacts/clients',async route=>{
+ if(route.request().method()==='PATCH'){
+  await saving;
+  saved=route.request().postDataJSON().state;dashboard.revision++;
+ }
+ await route.fulfill({json:{...dashboard,source,state:saved}});
+});
+const messages=()=>Array.from({length:70},(_,i)=>i===68?{seq:69,kind:'workspace_artifact',artifact_action:'created',workspace_artifact:dashboard,sender:'piper',text:'Clients',created:1789050068}:({seq:i+1,kind:i===69?'result':'message',sender:i===69||i%3?'piper':'user',text:`Message ${i+1}. `+'A stable reading position matters while reviewing a document. '.repeat(5),created:1789050000+i,attachments:i===69?attachments:[]}));
 await p.route(origin+'/api/chats/dm-piper*',r=>r.fulfill({json:{chat:{id:'dm-piper',name:'Piper',members:['piper']},messages:messages(),page:{has_before:false,has_after:false}}}));
 await p.route(origin+'/api/deliverables/*',r=>{const name=decodeURIComponent(new URL(r.request().url()).pathname.split('/').pop());return name==='preview'?r.fulfill({status:503,body:'Conversion unavailable'}):r.fulfill({body:files[name],contentType:'application/octet-stream'});});
-await p.route(origin+'/app.js',r=>r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.resolve(__dirname,'../../ui/app.js'),'utf8')+'\nwindow.reviewFixture={refresh,showPane,hidePane,finishComputerTransition,state,renderHeader,documentReview};'}));
+await p.route(origin+'/app.js',r=>r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.resolve(__dirname,'../../ui/app.js'),'utf8')+'\nwindow.reviewFixture={refresh,showPane,hidePane,finishComputerTransition,state,renderHeader,documentReview,chooseChat,chooseBot,openComputer};'}));
 await p.goto(origin);await p.locator('#prompt').waitFor();await p.locator('.document-stack>summary').click();await p.locator('.file-preview').first().waitFor();
 const pane=p.getByRole('complementary',{name:'File review'}),draft=p.locator('#prompt');
 const open=async name=>{await p.waitForFunction(name=>!document.querySelector('[aria-label="File: '+CSS.escape(name)+'"] .file-preview')?.disabled,name);await p.getByRole('region',{name:'File: '+name,exact:true}).getByRole('button',{name:'Preview',exact:true}).evaluate(b=>b.click());await pane.waitFor();};
@@ -52,7 +63,55 @@ await p.evaluate(()=>{reviewFixture.hidePane(document.querySelector('#details-pa
 // Reversing before a pending renderer finishes must leave one usable pane.
 await p.evaluate(()=>{reviewFixture.state.token=sessionStorage.getItem('kindred-token');reviewFixture.renderHeader();});
 await open('forecast.xlsx');await p.evaluate(()=>reviewFixture.documentReview.close({restore:false}));await open('review.pdf');await pane.locator('.document-review-file:not([hidden]) canvas').first().waitFor();await p.waitForTimeout(400);assert.equal(await pane.count(),1);assert.equal(await draft.innerText(),'Keep this unsent draft.\nAnd this second line.');await close();passed++;
+// Exercise a real sandboxed dashboard, its draft bridge and the host together.
+const clients=p.getByRole('link',{name:'Toggle Clients beside chat'}),dashboardFrame=pane.locator('iframe.artifact-frame:not(.artifact-frame-pending)').contentFrame();
+const note=dashboardFrame.getByLabel('Note');
+await clients.click();await note.fill('Call tomorrow');
+await p.waitForFunction(()=>document.querySelector('.document-review .workspace-artifact')?.hasArtifactDraft());
+const browserLink=pane.getByRole('link',{name:'Open in browser'});
+assert.equal(await browserLink.getAttribute('target'),'_blank');assert.equal(new URL(await browserLink.getAttribute('href')).pathname,'/artifacts/clients');
+await pane.getByRole('button',{name:'Enlarge preview',exact:true}).click();
+await pane.getByRole('button',{name:'Return to conversation'}).click();
+await p.evaluate(()=>reviewFixture.refresh(true));
+assert.equal(await note.inputValue(),'Call tomorrow');passed++;
+// The oldest tab is dirty. A fifth file must displace a clean tab instead.
+await p.evaluate(async()=>{
+ const card=document.querySelector('#content [data-workspace-artifact="clients"]');
+ for(const name of ['One','Two','Three','Four'])await reviewFixture.documentReview.host({card,name,key:name,renderInto:mount=>mount.textContent=name});
+});
+assert.deepEqual(await pane.locator('.document-review-tab').allTextContents(),['Clients','Two','Three','Four']);
+assert.equal(await browserLink.count(),0);
+const cancel=async action=>{
+ let prompt;p.once('dialog',async d=>{prompt=d.message();await d.dismiss();});await action();
+ assert.match(prompt,/Discard your unsaved artifact edits/);assert(await pane.isVisible());
+};
+await cancel(()=>pane.getByRole('button',{name:'Close preview',exact:true}).click());
+await clients.click();assert.equal(await note.inputValue(),'Call tomorrow');assert.equal(await browserLink.count(),1);passed++;
+await cancel(()=>clients.click());
+await draft.focus();await cancel(()=>p.keyboard.press('Escape'));
+await cancel(()=>p.evaluate(()=>reviewFixture.chooseChat({id:'other'})));
+await cancel(()=>p.evaluate(()=>reviewFixture.chooseBot({id:'other'})));
+await cancel(()=>p.evaluate(()=>reviewFixture.openComputer()));
+await cancel(()=>p.evaluate(()=>document.querySelector('#artifacts-button').click()));
+await cancel(()=>pane.getByRole('button',{name:'Open in Artifacts',exact:true}).click());
+assert.equal(new URL(p.url()).pathname,'/');
+await cancel(()=>p.evaluate(()=>{history.pushState({},'', '/artifacts/clients');window.dispatchEvent(new PopStateEvent('popstate'));}));
+assert.equal(new URL(p.url()).pathname,'/');assert.equal(await note.inputValue(),'Call tomorrow');passed++;
+// A pending write blocks closing without a discard prompt. Once saved, the
+// same chat link dismisses the pane and no extra prompt appears.
+await dashboardFrame.getByRole('button',{name:'Save'}).click();
+await p.waitForFunction(()=>document.querySelector('.document-review .workspace-artifact')?.isSavingArtifact());
+await clients.click();assert(await pane.isVisible());
+assert.equal(await p.locator('#notice').innerText(),'Wait for your artifact to finish saving.');
+releaseSave();
+await p.waitForFunction(()=>!document.querySelector('.document-review .workspace-artifact').hasArtifactDraft());
+assert.deepEqual(saved,{note:'Call tomorrow'});
+await clients.click();await pane.waitFor({state:'hidden'});passed++;
+await clients.click();await note.fill('Discard this edit');
+await p.waitForFunction(()=>document.querySelector('.document-review .workspace-artifact')?.hasArtifactDraft());
+p.once('dialog',d=>d.accept());await clients.click();await pane.waitFor({state:'hidden'});
+assert.equal(await p.locator('.document-review iframe').count(),0);assert.equal(await draft.innerText(),'Keep this unsent draft.\nAnd this second line.');passed++;
 // The native mobile platform does not install the desktop review host.
 const mobile=await browser.newPage({viewport:{width:390,height:844}});await mobile.addInitScript(t=>{sessionStorage.setItem('kindred-token',t);window.__KINDRED_DESKTOP={platform:'ios'};window.__KINDRED_MOBILE_PLATFORM='ios';},token);await mobile.goto(origin);await mobile.waitForFunction(()=>document.querySelector('#prompt')?.dataset.placeholder==='Message Piper');assert.equal(await mobile.locator('.document-review').count(),0);await mobile.close();passed++;
-assert.deepEqual(errors,[]);const receipt={engine,passed,draft:true,readerAnchor:true,bottomFollow:true,retainedRenderer:true,compositorMotion:true,iosUnchanged:true};fs.writeFileSync(path.join(out,engine+'-checks.json'),JSON.stringify({receipt,motion},null,2));console.log(JSON.stringify(receipt));
+assert.deepEqual(errors,[]);const receipt={engine,passed,draft:true,readerAnchor:true,bottomFollow:true,retainedRenderer:true,artifactDraftGuard:true,compositorMotion:true,iosUnchanged:true};fs.writeFileSync(path.join(out,engine+'-checks.json'),JSON.stringify({receipt,motion},null,2));console.log(JSON.stringify(receipt));
 }finally{await browser.close();server.closeAllConnections();server.close();}})().catch(e=>{console.error(e);process.exit(1)});

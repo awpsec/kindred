@@ -33,6 +33,7 @@ A missing frame startup handshake now produces a visible error rather than an un
 
 ## Verification
 
+- Run `test-artifact-destinations.cjs` and `test-document-review.cjs` for desktop card clicks, browser links, live revisions and unsaved dashboard changes.
 - Run `test-artifact-markdown.cjs` for editing during a save, cross-tab appearance changes, chat review and downloads.
 - Run `test-markdown-file-actions.cjs` for attachments, syntax highlighting and inert formatting.
 - Run `test-artifact-frame-theme.cjs` and `test-document-theme.cjs` for live dashboards, embedded images, paper and sheets.

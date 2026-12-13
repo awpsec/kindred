@@ -62,6 +62,7 @@ let chatOpening=null;
 const stoppingTasks=new Set();
 const $ = (id) => document.getElementById(id);
 let documentReview=null;
+function leaveDocumentReview(){return documentReview?.close({animate:false,restore:false})!==false;}
 const state = {
   token:
     window.__KINDRED_NEW_ACCOUNT ? "" : sessionStorage.getItem("kindred-token") ||
@@ -113,7 +114,7 @@ const profilesUI = createProfileUI({
   },
   beforeSwitch:async(previous,next)=>{
     if(state.teaching)throw new Error("Finish teaching before switching profiles.");
-    if(artifactWorkspace&&!await artifactWorkspace.prepareLeave())throw new Error("Save or discard your artifact edits before switching profiles.");
+    if(!leaveDocumentReview()||(artifactWorkspace&&!await artifactWorkspace.prepareLeave()))throw new Error("Save or discard your artifact edits before switching profiles.");
     if(window.__KINDRED_PROFILE_HOST)await nativeInvoke('prepare_profile_switch',{});
     workspaceUI.close();
     voiceUI?.reset();
@@ -612,6 +613,7 @@ async function chooseBot(b) {
   if(voiceUI&&!voiceUI.canNavigate(`dm-${b.id}`))return;
   if(state.teaching && b.id!==state.teaching.botId){notice("Finish teaching before switching bots.");return;}
   if(!state.chat && state.bot?.id===b.id){captureUnreadBoundary(`dm-${b.id}`);$('app').classList.remove('sidebar-open');await renderChat(true,'cached');return;}
+  if(currentConversationId()!==`dm-${b.id}`&&!leaveDocumentReview())return;
   cancelQuotedNavigation();
   dictationUI?.cancel();
   $('details-content').querySelector('.artifact-library')?.remove();
@@ -1739,7 +1741,7 @@ async function renderChat(force, mode='sync', signal) {
   endChatRender();
 }
 function openDetails(view = "details") {
-  if (!state.bot) return;
+  if (!state.bot || !leaveDocumentReview()) return;
   state.view = view;
   showPane($("details-panel"));
   if(state.rfb&&state.desktopConnected){state.desktopNavigationHidden=true;state.desktopNavigationBot=screenBotId();state.desktopNavigationExpanded=false;}else disconnectDesktop();
@@ -4627,6 +4629,7 @@ async function retryDesktop(generation, message, allowRetry=true, explicitPhase=
   state.desktopRetryTimer = setTimeout(() => perform(() => connectDesktop({wake:false})), delay);
 }
 async function openComputer(controlRequested = false, expanded = false) {
+  if(!leaveDocumentReview())return;
   state.view="details";
   hidePane($("details-panel"));
   if(state.desktopNavigationHidden && state.rfb && state.desktopConnected && state.desktopNavigationBot===screenBotId() && (!controlRequested||state.desktopControlRequested)){
@@ -5597,6 +5600,7 @@ async function chooseChat(chat) {
   if(voiceUI&&!voiceUI.canNavigate(chat.id))return;
   if(state.teaching){notice("Finish teaching before switching conversations.");return;}
   if(state.chat?.id===chat.id){captureUnreadBoundary(chat.id);$('app').classList.remove('sidebar-open');await renderChat(true,'cached');return;}
+  if(currentConversationId()!==chat.id&&!leaveDocumentReview())return;
   cancelQuotedNavigation();
   dictationUI?.cancel();
   $('details-content').querySelector('.artifact-library')?.remove();
@@ -5714,8 +5718,9 @@ async function editChat(chat = null) {
       button(
         "Archive chat",
         async () => {
+          if(state.chat?.id===chat.id&&!leaveDocumentReview())return;
           await api("/chats/" + chat.id, "PUT", { ...chat, archived: true });
-          state.chat = null;
+          if(state.chat?.id===chat.id)state.chat = null;
           d.close();
           await refresh(true);
         },
@@ -5807,7 +5812,7 @@ function showChatMenu(chat,trigger,x,y){
     [current().pinned?'Unpin':'Pin',async()=>{const c=current();await api('/chats/'+c.id+'/pin','PUT',{pinned:!c.pinned});state.navKey='';await refresh(true);},'pin'],
     muteMenuAction('chat',chat.id),
     ['Chat settings',()=>editChat(current()),'settings'],
-    ['Archive chat',async()=>{const fresh=(await api('/chats/'+chat.id+'?limit=1')).chat;await api('/chats/'+chat.id,'PUT',chat.shared?{archived:true}:{...fresh,archived:true});if(state.chat?.id===chat.id)state.chat=null;await refresh(true);}]
+    ['Archive chat',async()=>{if(state.chat?.id===chat.id&&!leaveDocumentReview())return;const fresh=(await api('/chats/'+chat.id+'?limit=1')).chat;await api('/chats/'+chat.id,'PUT',chat.shared?{archived:true}:{...fresh,archived:true});if(state.chat?.id===chat.id)state.chat=null;await refresh(true);}]
   );
   showConversationMenu('Chat actions',trigger,x,y,actions);
 }
@@ -5860,6 +5865,7 @@ async function archiveBot(id){
   if(state.allRuns.some(r=>r.bot_id===id&&(active(r)||r.status==='queued')))throw new Error('Wait for or stop this bot’s tasks before archiving.');
   const b=(await api('/bots')).find(b=>b.id===id);
   if(!b)throw new Error('This bot is no longer available.');
+  if(currentConversationId()===`dm-${id}`&&!leaveDocumentReview())return;
   archivingBots.add(id);
   try {
     await api('/bots/'+id,'PUT',{...b,preserve_text:true,profile:{...profile(b),archived:true,pinned:false}});
@@ -6616,7 +6622,7 @@ function editReminder(reminder){
 }
 
 async function openArtifacts(){
-  const bot=state.bot;if(!bot)return;state.view='artifacts';state.panelKey='';syncBotCenter();
+  const bot=state.bot;if(!bot||!leaveDocumentReview())return;state.view='artifacts';state.panelKey='';syncBotCenter();
   showPane($('details-panel'));hidePane($('computer-panel'));disconnectDesktop();
   $('details-title').textContent='Artifacts';$('details-back').hidden=false;$('bot-settings').hidden=true;
   const root=node('section','artifact-library'),intro=node('p','muted','Files, shards, hosted artifacts, lists and reminders saved by '+bot.name+'. Ask in chat to create or update them.'),toolbar=node('div','artifact-library-toolbar');
@@ -7642,10 +7648,10 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
     }
     if(m.workspace_artifact&&m.artifact_action==='updated'){
       const group=node('article','message-group artifact-update-message');group.dataset.message=String(m.seq);
-      group.append(artifactUpdateRow(m.workspace_artifact,{baseUrl:state.status.public_url||location.origin}));
+      group.append(artifactUpdateRow(m.workspace_artifact,chatArtifactOptions()));
       area.append(group);previousSender=null;continue;
     }
-    if(m.workspace_artifact){const group=node('article','message-group');group.dataset.message=String(m.seq);group.append(workspaceArtifactCard(m.workspace_artifact,{api,markdown,review:documentReview?.host,openInLibrary:id=>visitArtifact(id,true),baseUrl:state.status.public_url||location.origin}));area.append(group);previousSender=null;continue;}
+    if(m.workspace_artifact){const group=node('article','message-group');group.dataset.message=String(m.seq);group.append(workspaceArtifactCard(m.workspace_artifact,chatArtifactOptions()));area.append(group);previousSender=null;continue;}
     if(m.kind==='model_change'){
       area.append(modelChangeNotice(m));previousSender=null;sequenceAvatar=null;continue;
     }
@@ -8973,7 +8979,7 @@ let artifactWorkspace=null,artifactWorkspaceToken=null,artifactChatReturn=null,a
 function restoreArtifactChat(){const saved=artifactChatReturn;artifactChatReturn=null;if(!saved||saved.chat!==currentConversationId())return;requestAnimationFrame(()=>{const content=$('content');content.scrollTop=saved.scroll;content.querySelector('[data-workspace-artifact="'+CSS.escape(saved.id)+'"] .workspace-artifact-link')?.focus({preventScroll:true});});}
 function syncArtifactRoute(){
  const legacy=new URLSearchParams(location.hash.slice(1)).get('artifact'),match=location.pathname.match(/^\/artifacts(?:\/([^/]+))?\/?$/),requested=!!match||!!legacy;
- if(requested)documentReview?.close({animate:false,restore:false});
+ if(requested&&!leaveDocumentReview()){history.pushState({},'', '/');return;}
  if(artifactWorkspace&&artifactWorkspaceToken!==state.token){artifactWorkspace.dispose();artifactWorkspace=null;}
  if(!state.token)return;
  if(!requested){if(artifactWorkspace){if(!artifactWorkspace.canLeave()){history.pushState({},'',artifactWorkspace.selected?'/artifacts/'+encodeURIComponent(artifactWorkspace.selected):'/artifacts');return;}artifactWorkspace.dispose();artifactWorkspace=null;restoreArtifactChat();}return;}
@@ -8995,7 +9001,7 @@ async function openMobileNotification(){
     if(chat)await chooseChat(chat);else notice('This conversation is no longer available in this profile.',true);
   }catch(e){notice(e.message||'Could not open this conversation.',true);}
 }
-function openArtifactWorkspace(){history.pushState({},'','/artifacts');syncArtifactRoute();}
+function openArtifactWorkspace(){if(!leaveDocumentReview())return;history.pushState({},'','/artifacts');syncArtifactRoute();}
 $('artifacts-button').onclick=openArtifactWorkspace;
 $('artifacts-button').replaceChildren(icon('folder'),node('span','','Artifacts'));
 $("marketplace-button").onclick = () => perform(openMarketplace);
@@ -9488,7 +9494,7 @@ function transitionPaneLayout(change){
   for(const animation of animations.slice(1))animation.oncancel=()=>control.finish();
 }
 function showPane(panel){
-  documentReview?.close({animate:false,restore:false});
+  if(!leaveDocumentReview())return;
   if(!panel.hidden&&!panel.inert)return;
   transitionPaneLayout(()=>{panel.hidden=false;panel.inert=false;});
 }
@@ -10977,7 +10983,11 @@ async function copyText(text) {
   try {input.select();if(!document.execCommand('copy'))throw new Error('Could not copy. Select the text and copy it manually.');}
   finally {input.remove();focused?.focus({preventScroll:true});selection?.removeAllRanges();for(const range of ranges)selection?.addRange(range);}
 }
+function chatArtifactOptions(){
+  return {api,markdown,review:documentReview?.host,openInLibrary:id=>visitArtifact(id,true),baseUrl:state.status.public_url||location.origin};
+}
 function visitArtifact(id,fromChat){
+  if(!leaveDocumentReview())return;
   if(fromChat)artifactChatReturn={id,chat:currentConversationId(),scroll:$('content').scrollTop};
   history.pushState({},'', '/artifacts/'+encodeURIComponent(id));syncArtifactRoute();
 }
@@ -11707,7 +11717,7 @@ async function downloadBotLibraryItem(item){
 }
 async function botLibraryPreview(item,signal){if(item.kind==='artifact')return null;const file=botLibraryFile(item),type=chatMediaType(file);return type&&!type.video?botLibraryReader(item)(signal):null;}
 async function openBotLibraryItem(item,origin){
- if(item.kind==='artifact'){history.pushState({},'', '/artifacts/'+encodeURIComponent(item.file.id));syncArtifactRoute();return;}
+ if(item.kind==='artifact'){visitArtifact(item.file.id,false);return;}
  const file=botLibraryFile(item),name=file.name||file.title||'File',type=chatMediaType(file),getBlob=botLibraryReader(item),download=()=>perform(()=>downloadBotLibraryItem(item));
  if(type){openChatMedia({name,type,getBlob,download,icon,origin});return;}
  const extension=name.split('.').pop().toLowerCase();
@@ -11724,7 +11734,7 @@ async function openBotLibraryItem(item,origin){
 }
 
 if(window.__KINDRED_DESKTOP&&!window.__KINDRED_MOBILE&&!window.__KINDRED_MOBILE_PLATFORM){
- documentReview=createDocumentReview({mount:document.querySelector('.conversation'),icon,
+ documentReview=createDocumentReview({mount:document.querySelector('.conversation'),icon,notice,
   getContext:()=>({key:state.token+':'+currentConversationId(),enabled:!!state.token&&!$('app').hidden&&!document.querySelector('.conversation').inert&&!document.querySelector('.artifact-studio')}),
   prepare:()=>{finishComputerTransition();for(const panel of rightPanes()){panel.hidden=true;panel.inert=true;}layoutPanes();},
   beginLayout:beginChatLayoutChange,motionAllowed,returnFocus:()=>$('prompt').focus({preventScroll:true})
