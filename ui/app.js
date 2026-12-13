@@ -10625,14 +10625,21 @@ function focusRequest(kind,id) {
 }
 async function finishHumanTask(task, outcome='done') {
   if(state.teaching)throw new Error('Finish or discard the lesson before returning control.');
-  if(task.bot_id!==screenBotId())throw new Error('Open this bot’s computer before returning its subtask.');
+  const skipping=outcome==='skipped';
+  if(!skipping&&task.bot_id!==screenBotId())throw new Error('Open this bot’s computer before returning its subtask.');
   state.statusEpoch=(state.statusEpoch||0)+1;
   const result=await api('/user-tasks/'+encodeURIComponent(task.id)+'/complete','POST',{bot_id:task.bot_id,run_id:task.run_id,outcome});
-  setComputerExpanded(false);
-  state.desktopControlRequested=false;
-  disconnectDesktop();
+  // A skip belongs to the request, even when another bot's screen is selected.
+  // Only release a local control session for the bot whose step just ended.
+  const releaseControl=task.bot_id===screenBotId()&&(!skipping||state.desktopControlRequested);
+  if(releaseControl){
+    setComputerExpanded(false);
+    state.desktopControlRequested=false;
+    disconnectDesktop();
+  }
   await refresh(true);
-  if(!$('computer-panel').hidden)await connectDesktop();
+  if(releaseControl&&task.bot_id===screenBotId()&&!$('computer-panel').hidden&&!$('computer-panel').inert&&!state.desktopControlRequested)
+    await connectDesktop({wake:!skipping});
   return result;
 }
 async function openHumanComputer(task, takeOver=false) {
@@ -10703,7 +10710,7 @@ function taskCards(run) {
     const actions=node('div','task-card-actions');
     const codeEntry=!!box.querySelector('.verification-code-form');
     actions.append(button(pending?'Take over':'Open computer',()=>openHumanComputer(t,pending),pending&&!codeEntry?'notice-primary':'outline-button','computer'));
-    if(pending)actions.append(button('Skip this step',async()=>{await openHumanComputer(t);await finishHumanTask(t,'skipped');},'subtle-button'));
+    if(pending)actions.append(button('Skip this step',()=>finishHumanTask(t,'skipped'),'subtle-button'));
     box.append(actions);block.append(decisionReceipt(box,{key:'human:'+t.id,title:t.title||'Computer',outcome:done?(t.outcome==='skipped'?'Skipped':'Completed'):'Expired',terminal:done||t.status==='expired',compact:true}));
   }
   return block;
