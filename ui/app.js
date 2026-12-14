@@ -1481,6 +1481,8 @@ function renderHeader() {
   chatActions.setAttribute('aria-label',chatActions.title);
 
   $("composer-area").hidden = !b&&!state.chat;
+  if($('queued-messages').dataset.chat!==composerChatId())renderQueuedMessages(composerChatId(),[]);
+  syncSendAction();
   const tray=$("request-tray");if(tray&&tray.dataset.chat!==(state.chat?.id||(b?`dm-${b.id}`:''))){tray.hidden=true;delete tray.dataset.signature;}
   $("show-computer").hidden=!!state.chat?.shared&&!chatScreenBots().length;
   $("composer-actions").hidden=false;
@@ -5072,8 +5074,50 @@ $("text-form").onsubmit = (e) => {
     $("text-dialog").close();
   }, e.submitter);
 };
+// Modifier state drives the glyph only. Capture delivery from the actual
+// activation event, before command lookup or any other asynchronous work.
+const queueOnMac=window.__KINDRED_DESKTOP?.platform==='macos'||(!window.__KINDRED_DESKTOP&&/Mac/.test(navigator.platform));
+let queueModifierHeld=false;
+function queueModifier(event){
+  return !event.shiftKey&&!event.altKey&&(queueOnMac?event.metaKey:event.ctrlKey);
+}
+function canQueueMessage(){
+  if(questionComposerMode()||$('composer').classList.contains('is-dictating'))return false;
+  const id=composerChatId(),chat=state.chat||state.chats.find(c=>c.id===id);
+  if(!chat||chat.shared)return false;
+  return state.allRuns.some(r=>(r.chat_id===id||'dm-'+r.bot_id===id)&&(active(r)||r.status==='queued')&&!isMonitorRun(r));
+}
+function syncSendAction(){
+  const send=$('send'),queue=queueModifierHeld&&canQueueMessage();
+  const label=questionComposerMode()?'Send response':queue?'Queue message':'Send message';
+  if(send.classList.contains('is-queue')!==queue){
+    send.classList.toggle('is-queue',queue);
+    send.replaceChildren(icon(queue?'queue':'send'));
+  }
+  if(send.title!==label)send.title=label;
+  if(send.getAttribute('aria-label')!==label)send.setAttribute('aria-label',label);
+}
+function trackQueueModifier(event){
+  const held=!!event&&queueModifier(event);
+  if(queueModifierHeld===held)return;
+  queueModifierHeld=held;
+  syncSendAction();
+}
+window.addEventListener('keydown',trackQueueModifier,true);
+window.addEventListener('keyup',trackQueueModifier,true);
+window.addEventListener('blur',()=>trackQueueModifier());
+document.addEventListener('visibilitychange',()=>{if(document.hidden)trackQueueModifier();});
+$('send').addEventListener('click',event=>{
+  if(!event.defaultPrevented&&queueModifier(event)&&canQueueMessage()){
+    event.preventDefault();
+    submitComposerMessage('queue');
+  }
+});
 $("composer").onsubmit = (e) => {
   e.preventDefault();
+  submitComposerMessage('steer');
+};
+function submitComposerMessage(deliveryMode){
   const answer=questionComposerMode();
   if(answer){
     const text=$('prompt').value.trim();questionDrafts.set(answer.q.id,$('prompt').value);
@@ -5112,11 +5156,11 @@ $("composer").onsubmit = (e) => {
     // Keep the send pinned through layout, unless a gesture or chat switch cancels it.
     settleSend=beginChatLayoutChange('send');
     if (chat) {
-      const payload={prompt,delivery_mode:'steer',mentions:state.chat?[...new Set([...mentions,...(state.draftRecipients.get(selectedChatId)||[])])]:[],files:files.map(f=>f.id),reply_to:submittedReply?.seq??null,...(submittedReply?.excerpt?{reply_excerpt:submittedReply.excerpt}:{})};
+      const payload={prompt,delivery_mode:deliveryMode,mentions:state.chat?[...new Set([...mentions,...(state.draftRecipients.get(selectedChatId)||[])])]:[],files:files.map(f=>f.id),reply_to:submittedReply?.seq??null,...(submittedReply?.excerpt?{reply_excerpt:submittedReply.excerpt}:{})};
       const old=state.pendingSends.get(selectedChatId);
-      // An ambiguous pre-upgrade send must retry its original payload/key, even
-      // if that old request explicitly queued. New drafts always send normally.
-      try{const prior=JSON.parse(old?.signature||'null');if(prior&&['queue','steer'].includes(prior.delivery_mode)&&JSON.stringify({...prior,delivery_mode:'steer'})===JSON.stringify(payload))payload.delivery_mode=prior.delivery_mode;}catch{}
+      // Retrying after a lost response must keep the same key and delivery
+      // even if the user released the modifier or the previous turn ended.
+      try{const prior=JSON.parse(old?.signature||'null');if(prior&&['queue','steer'].includes(prior.delivery_mode)&&JSON.stringify({...prior,delivery_mode:deliveryMode})===JSON.stringify(payload))payload.delivery_mode=prior.delivery_mode;}catch{}
       const signature=JSON.stringify(payload);
       const send=old?.signature===signature?old:{signature,request_id:crypto.randomUUID()};
       state.pendingSends.set(selectedChatId,send);persistConversation();
@@ -5150,7 +5194,7 @@ $("composer").onsubmit = (e) => {
     persistConversation();
     await refresh(true);
   }, $("send")).finally(()=>settleSend?.());
-};
+}
 // WKWebView paints native text feedback separately from the DOM. Keep the
 // Mac writing surface at its final coordinates, including during reply changes.
 // Inline predictions are independent of autocorrect and spelling underlines.
@@ -5412,7 +5456,9 @@ $("prompt").onkeydown = (e) => {
   if(composerLists?.keydown(e))return;
   if (e.key === "Enter" && !e.shiftKey && window.__KINDRED_MOBILE_PLATFORM !== "ios") {
     e.preventDefault();
-    $("composer").requestSubmit();
+    if(e.repeat)return;
+    if(queueModifier(e)&&canQueueMessage())submitComposerMessage('queue');
+    else $("composer").requestSubmit();
   }
 };
 $("new-avatar-button").onclick = () =>
@@ -6701,7 +6747,7 @@ function syncQuestionComposer(){
   const mode=questionComposerMode(),prompt=$('prompt');
   $('composer').classList.toggle('is-answering',!!mode);
   $('composer-actions').hidden=!!mode;
-  $('send').setAttribute('aria-label',mode?'Send response':'Send message');$('send').title=mode?'Send response':'Send message';
+  syncSendAction();
   if(mode){
     prompt.setAttribute('data-placeholder','Your response…');prompt.setAttribute('aria-label','Your response');prompt.setAttribute('aria-describedby','question-composer-title');
     $('mention-options').hidden=true;
@@ -7185,6 +7231,7 @@ function acceptHistoryPage(entry,data){
   }
   entry.latestArrivalCursor=Math.max(previous||0,cursor,Number(state.attention.chats[entry.id]?.cursor)||0);
   entry.pendingWaits=data.pending_waits||[];entry.waitingStates=data.waiting_states;entry.commands=data.commands||[];entry.sharedWorkers=data.workers||[];
+  entry.queuedMessages=data.queued_messages||[];
   entry.messages=data.messages.slice(-CHAT_WINDOW_SIZE);entry.loaded=true;
   entry.hasBefore=!!data.page?.has_before;entry.hasAfter=!!data.page?.has_after;entry.error=null;entry.wantLatest=false;
 }
@@ -7265,6 +7312,7 @@ async function loadHistoryPage(direction,fromScroll=false){
     const index=anchor&&!inWindow?merged.findIndex(m=>members.has(String(m.seq))):-1;
     if(index>=0 && (index<start || index>=start+CHAT_WINDOW_SIZE))start=Math.max(0,Math.min(index-25,merged.length-CHAT_WINDOW_SIZE));
     const previousBefore=entry.hasBefore,previousAfter=entry.hasAfter;
+    entry.queuedMessages=data.queued_messages||[];
     entry.messages=merged.slice(start,start+CHAT_WINDOW_SIZE);entry.historyChanged=true;
     entry.hasBefore=start>0 || (direction==='older'?!!data.page?.has_before:previousBefore);
     entry.hasAfter=start+CHAT_WINDOW_SIZE<merged.length || (direction==='newer'?!!data.page?.has_after:previousAfter);
@@ -7410,6 +7458,43 @@ function renderRequestTray(chat,entry){
 function queuedMessageWaiting(message){
  const deliveries=message.delivery||[];
  return deliveries.length>0&&deliveries.every(d=>d.status==='queued');
+}
+// Normal sends can briefly have queued runs too. Only hold back an explicit
+// queue request, and only until its first recipient picks it up.
+function pendingQueueMessage(message){
+  return message.sender==='user'&&message.kind==='message'&&queuedMessageWaiting(message)&&
+    message.delivery.every(d=>d.mode==='queue'&&!d.steer_requested&&!d.into_run_id);
+}
+function renderQueuedMessages(chatId,messages){
+  const list=$('queued-messages');
+  const key=JSON.stringify(messages.map(m=>[m.seq,m.text,m.files,m.reply_to]));
+  if(list.dataset.chat===chatId&&list.queueKey===key)return;
+  const focused=list.contains(document.activeElement)?document.activeElement.closest('[data-queue-seq]')?.dataset.queueSeq:null;
+  const previousTop=list.scrollTop,atBottom=list.scrollHeight-list.clientHeight-previousTop<2;
+  list.dataset.chat=chatId;
+  list.queueKey=key;
+  list.hidden=!messages.length;
+  list.replaceChildren(...messages.map(m=>{
+    const item=node('div','queued-message');
+    item.dataset.queueSeq=m.seq;
+    const body=node('div','queued-copy'),text=node('span','queued-text',m.text);
+    text.title=m.text;
+    body.append(text);
+    if(m.files?.length){
+      const names=m.files.map(file=>file.name||'Attachment').join(', ');
+      const files=node('span','queued-files',names);
+      files.prepend(icon('paperclip',13));
+      files.title=names;
+      body.append(files);
+    }
+    const edit=iconButton('edit','Edit queued message',()=>editQueuedMessage(m,chatId));
+    item.append(icon('queue',15),body,edit);
+    return item;
+  }));
+  if(!list.hidden){
+    list.scrollTop=atBottom?list.scrollHeight:previousTop;
+    if(focused)list.querySelector('[data-queue-seq="'+focused+'"] button')?.focus({preventScroll:true});
+  }
 }
 function withdrawnQueueMessage(message,chatId){
   return message.kind==='withdrawn'||withdrawnQueueMessages.has(state.token+':'+chatId+':'+message.seq)||
@@ -7644,6 +7729,18 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
   }
   if(mode==='sync')entry.openingAttention=false;
   const runs=wanted.map(runId=>state.allRuns.find(r=>r.id===runId)||state.details.get(runId)?.run).filter(Boolean);
+  // Keep page cursors intact. Queued messages can be older than the visible
+  // page after a long stream, so the server also returns those separately.
+  const queued=new Map();
+  if(!chat.shared){
+    for(const m of entry.queuedMessages||[])if(pendingQueueMessage(m)&&!withdrawnQueueMessage(m,id))queued.set(m.seq,m);
+    for(const m of data.messages){
+      if(pendingQueueMessage(m))queued.set(m.seq,m);
+      else queued.delete(m.seq);
+    }
+    if(queued.size)data.messages=data.messages.filter(m=>!queued.has(m.seq));
+  }
+  renderQueuedMessages(id,[...queued.values()].sort((a,b)=>a.seq-b.seq));
   if(chat.id.startsWith('dm-')&&!chat.shared)data.messages=orderedDirectMessages(data.messages,runs);
   const workers=prepareChatPresentation(entry,runs,data.messages,mode);
   const groupWorkers=chat.shared?sharedConversationWorkers(chat,entry.sharedWorkers||[],state.allRuns):workers.map(r=>({...r,label:state.activities[r.bot_id]?.run_id===r.id?state.activities[r.bot_id].label:undefined,participant:r.bot_id,name:state.bots.find(b=>b.id===r.bot_id)?.name||'Bot'}));
@@ -7672,7 +7769,7 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
   beginChatRender(id);
   unreadObserver.disconnect();
   if(entry.hasBefore)area.append(historyEdge(entry,'older'));
-  if (!data.messages.length && !runs.length && !entry.pendingWaits?.length && !entry.commands?.length && !helperWork(chat.id.startsWith('dm-')?chat.id.slice(3):null) && !pendingHumanRequests().some(t=>humanRequestChat(t)===id||'dm-'+t.bot_id===id||delegationContext(state.allRuns.find(r=>r.id===t.run_id))?.target?.id===id) && !state.approvals.some(a=>(a.status||'pending')==='pending'&&(requestRun(a)?.status==='awaiting_approval'&&'dm-'+requestRun(a).bot_id===id))) {
+  if (!queued.size && !data.messages.length && !runs.length && !entry.pendingWaits?.length && !entry.commands?.length && !helperWork(chat.id.startsWith('dm-')?chat.id.slice(3):null) && !pendingHumanRequests().some(t=>humanRequestChat(t)===id||'dm-'+t.bot_id===id||delegationContext(state.allRuns.find(r=>r.id===t.run_id))?.target?.id===id) && !state.approvals.some(a=>(a.status||'pending')==='pending'&&(requestRun(a)?.status==='awaiting_approval'&&'dm-'+requestRun(a).bot_id===id))) {
     const empty = node("div", "empty"),
       avatars = chat.id.startsWith('dm-')?buddy(state.bot,55):participantStack(chat,'tile');
     empty.append(
@@ -10318,36 +10415,73 @@ function restoreChatPosition(){
   }
   chatScroll.top=area.scrollTop;updateJumpLatest();
 }
-// Hover changes the card in place, without the click that normally drives a
-// chat disclosure. Fit it once, before resize observers restore the reader.
+// Hover has no disclosure click. Move the chat synchronously and retain the
+// email identity so a refreshed draft or a growing composer can be refitted.
+let openChatEmail=null;
 function revealChatEmail(card,content,before){
-  const area=$('content');
-  if(!area.contains(card)||chatOpening)return;
+  if(!$('content').contains(card)||chatOpening)return;
+  finishComposerReadingMotion();
+  openChatEmail={id:card.dataset.connectorArtifact,view:chatScroll.view,before};
+  fitChatEmail(card,content);
+}
+// A refit may resize an observed chat row. Do that outside ResizeObserver's
+// delivery phase and let a simultaneous composer animation finish first.
+function scheduleChatEmailFit(){
+  const email=openChatEmail;
+  if(!email||email.frame)return;
+  email.frame=requestAnimationFrame(()=>{
+    if(openChatEmail!==email)return;
+    email.frame=0;
+    if(composerReadingMotion)return scheduleChatEmailFit();
+    const {id,view}=email;
+    const card=view===chatScroll.view&&$('content').querySelector('.email-review-open[data-connector-artifact="'+CSS.escape(id)+'"]');
+    if(!card||card.classList.contains('connector-editing')||!card.getClientRects().length){openChatEmail=null;return;}
+    fitChatEmail(card,card.querySelector('.connector-artifact-content'));
+  });
+}
+// Leave a pinned email open without pulling the reader back. A replacement
+// node in WebKit may not match :hover until the pointer moves again.
+function leaveChatEmail({currentTarget:card}){
+  if(card.isConnected&&openChatEmail?.id===card.dataset.connectorArtifact)openChatEmail=null;
+}
+function fitChatEmail(card,content){
+  card.addEventListener('mouseleave',leaveChatEmail,{once:true});
+  const area=$('content'),composer=$('composer-area'),before=openChatEmail.before;
   const bounds=area.getBoundingClientRect(),padding=getComputedStyle(area);
   const top=bounds.top+(parseFloat(padding.scrollPaddingTop)||0);
-  const composer=$('composer-area');
   const bottom=composer.hidden?bounds.bottom:Math.min(bounds.bottom,composer.getBoundingClientRect().top);
-  // Preserve every part of the old card above the composer, even when the
-  // pointer is in the usual bottom margin. Scrolling farther loses hover.
-  const edge=Math.min(bottom,Math.max(before.bottom,bounds.bottom-(parseFloat(padding.scrollPaddingBottom)||0)));
+  // Preserve the old hit area, including the usual bottom margin. Leave a
+  // pixel of clearance for rounding when the summary was partially obscured.
+  const edge=Math.min(bottom-1,Math.max(before.bottom,bounds.bottom-(parseFloat(padding.scrollPaddingBottom)||0)));
   let box=card.getBoundingClientRect();
-  if(box.height>edge-top){
-    // Keep the header and actions in view. Only the email contents scroll.
-    // At the end of a scrolling chat, following keeps the old bottom fixed.
-    const fixed=chatScroll.follow&&area.scrollTop>0&&before.top>=top;
-    const available=(fixed?Math.min(edge,before.bottom):edge)-top;
+  const gap=()=>area.scrollHeight-area.clientHeight-area.scrollTop;
+  // A following chat keeps the bottom of this row fixed. Reserve room for
+  // the controls and scroll only the contents of an oversized email.
+  const fixed=chatScroll.follow&&area.scrollTop>0&&before.top>=top;
+  const available=(fixed?Math.min(edge,box.bottom-gap()):edge)-top;
+  if(box.height>available||content.classList.contains('email-review-bounded')){
     const surrounding=box.height-content.getBoundingClientRect().height;
-    content.style.maxHeight=Math.max(80,Math.floor(available-surrounding))+'px';
-    content.classList.add('email-review-bounded');
-    box=card.getBoundingClientRect();
+    const maxHeight=Math.max(80,Math.floor(available-surrounding))+'px';
+    if(content.style.maxHeight!==maxHeight){
+      content.style.maxHeight=maxHeight;content.classList.add('email-review-bounded');
+      box=card.getBoundingClientRect();
+    }
   }
-  const limit=Math.max(0,box.top-top);
-  if(chatScroll.follow&&area.scrollHeight-area.clientHeight-area.scrollTop<=limit+1)return;
-  const delta=Math.min(limit,Math.max(0,box.bottom-edge));
-  if(!delta&&!chatScroll.follow)return;
-  chatScroll.follow=false;chatScroll.disclosure=null;chatScroll.disclosureSummary=null;
-  area.scrollTop+=delta;
-  captureChatAnchor();
+  const limit=box.top-top,remaining=gap();
+  if(chatScroll.follow&&remaining<=limit+1&&box.bottom-remaining<=edge+1){
+    area.scrollTop+=remaining;chatScroll.top=area.scrollTop;
+  }else{
+    chatScroll.follow=false;chatScroll.disclosure=null;chatScroll.disclosureSummary=null;
+    const delta=Math.min(limit,Math.max(0,box.bottom-edge));
+    if(Math.abs(delta)>.5)area.scrollTop+=delta;
+    // Anchor the actual draft. The previous email can still be in its
+    // delayed hover close and will otherwise pull this one off the pointer.
+    const row=card.closest('[data-message]');
+    if(row?.parentElement===area){
+      chatScroll.top=area.scrollTop;
+      chatScroll.anchor={key:row.dataset.message,offset:row.getBoundingClientRect().top-bounds.top};
+    }else captureChatAnchor();
+  }
   updateJumpLatest();
 }
 function settleChatDisclosure(){
@@ -10377,6 +10511,7 @@ const chatResize=new ResizeObserver(()=>{
   // ResizeObserver runs before paint. Deferring this correction exposes a frame
   // at the wrong position whenever images or message disclosures settle.
   restoreChatPosition();
+  scheduleChatEmailFit();
 });
 function beginChatRender(view){
   const focused=document.activeElement;
@@ -10426,6 +10561,7 @@ function endChatRender(){
   if(questionFocus){const card=[...$('content').querySelectorAll('.question-card')].find(c=>c.dataset.questionId===questionFocus.id),control=card&&[...card.querySelectorAll('[data-question-focus]')].find(n=>n.dataset.questionFocus===questionFocus.target);(control||card)?.focus({preventScroll:true});if(control?.tagName==='TEXTAREA'&&questionFocus.start!==null)control.setSelectionRange(questionFocus.start,questionFocus.end);questionFocus=null;}
 }
 function followChatLatest(){
+  openChatEmail=null;
   finishComposerReadingMotion();composerSpace.untrackedGrowth=0;
   cancelQuotedNavigation();
   chatScroll.disclosure=null;chatScroll.disclosureSummary=null;
@@ -10474,6 +10610,7 @@ function readingGesture(e){
   }
   if(e.type==='keydown'&&e.key===' '&&chatScroll.follow&&chatScroll.disclosureSummary&&e.target.closest('summary,button[aria-expanded]')===chatScroll.disclosureSummary)return;
   if(e.type==='keydown'&&(!['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key)||e.target.closest('input,textarea,[contenteditable=true]')))return;
+  if(e.type!=='pointerdown'||!e.target.closest('.email-review-open'))openChatEmail=null;
   finishComposerReadingMotion(false);
   // At a clamped edge a wheel/key gesture may produce no scroll event.
   if(e.type==='wheel'||e.type==='touchmove'||e.type==='keydown')requestAnimationFrame(()=>{

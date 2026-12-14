@@ -6,8 +6,8 @@ or `100. `. The starting number is preserved when sent or restored. Four-digit
 prefixes such as `2024. ` stay plain text.
 **Enter** adds the next bullet or number; Enter on an empty item exits the list.
 **Tab** indents and **Shift+Tab** outdents. Outside a list, Enter sends the
-message and Shift+Enter inserts a line break. Ctrl/Cmd+Enter can send while
-editing a list; the Send button remains available.
+message and Shift+Enter inserts a line break. To send a list, click **Send**.
+When the bot is idle, Ctrl/Cmd+Enter also sends the list.
 
 **Ctrl+Shift+7** (**Cmd+Shift+7** on macOS) toggles numbered lists.
 **Ctrl+Shift+8** (**Cmd+Shift+8** on macOS) toggles bulleted lists. These
@@ -111,17 +111,20 @@ server's chat UI.
 
 ## Working bots and queued messages
 
-Settings → General saves **While a bot is working** for this workspace. The
-initial choice is **Steer**. Send asks to add a message at the bot's next safe
-boundary. If that is unavailable, it queues the message and says so. **Queue**
-keeps new messages for a later task. Changing the setting does not change messages
-already sent. Older clients keep their existing queue behavior.
+While a bot is working, **Send** asks it to use your message during the current
+turn if possible. To save a separate follow-up for its next turn, hold **Command**
+on macOS or **Ctrl** on Windows and Linux. The send arrow changes to **Queue
+message**. Press **Enter** or click the button while holding the key.
 
-Edit is available while every recipient delivery is still queued. With an existing
-draft, choose **Add below**, **Replace draft**, or **Cancel**. The server removes
-all queued deliveries together before restoring the text, attachments and reply.
-A message already consumed by a recipient cannot be withdrawn. After editing,
-Send submits a new message using the current setting.
+Queued messages stay in dashed bubbles above the composer as new replies arrive.
+Each moves into the conversation when its turn starts. Bots pick up queued
+messages in order. In a team conversation each recipient has its own queue,
+and the bubble moves into chat when the first recipient starts. Shared rooms
+and answers to a bot's question use their usual send controls.
+
+Click the pencil to withdraw a waiting message and restore it below any text
+you are drafting. Kindred also restores its files and reply. **Send** submits
+the revised message normally. Hold the shortcut again to queue it.
 
 ## Pending requests and task progress
 

@@ -46,11 +46,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    }
    return r.continue();
   });
-  const message=p.locator('#content [data-message="2"]'),edit=message.getByRole('button',{name:'Edit queued message',exact:true});
-  const editQueued=async()=>{await message.locator('.message-bubble').hover();await edit.click();};
+  const message=p.locator('#queued-messages [data-queue-seq="2"]'),edit=message.getByRole('button',{name:'Edit queued message',exact:true});
+  const editQueued=async()=>{await message.hover();await edit.click();};
   const draft=()=>p.locator('#prompt').evaluate(e=>e.value);
   const noPane=async()=>{assert.equal(await p.locator('#queued-edit-prompt').count(),0);assert.equal(await p.getByRole('dialog',{name:'Edit queued message'}).count(),0);};
-  const noRemnant=async()=>{await p.waitForFunction(()=>!document.querySelector('[data-message="2"]'));assert.equal(await p.locator('#content').getByText('Original queued text',{exact:true}).count(),0);assert.equal(await p.getByText('Removed from the queue',{exact:true}).count(),0);};
+  const noRemnant=async()=>{await p.waitForFunction(()=>!document.querySelector('[data-message="2"],[data-queue-seq="2"]'));assert.equal(await p.locator('#content').getByText('Original queued text',{exact:true}).count(),0);assert.equal(await p.getByText('Removed from the queue',{exact:true}).count(),0);};
   await p.goto(origin);if(!legacy)await edit.waitFor();else await p.locator('#composer').waitFor();
   return {context,p,errors,writes,claims,model,messages,queued,editQueued,draft,noPane,noRemnant,close:async()=>{assert.deepEqual(errors,[]);await context.close();}};
  }

@@ -830,6 +830,42 @@ kbd {
   margin-top: 6px;
   min-height: 14px;
 }
+/* The queue shares the composer's measured clearance, outside the scrolling
+   transcript. Keep its unused left edge transparent to pointer input. */
+#queued-messages {
+  display:flex;
+  flex-direction:column;
+  align-items:flex-end;
+  gap:6px;
+  max-height:min(22dvh,176px);
+  overflow-y:auto;
+  scrollbar-width:thin;
+  margin-bottom:8px;
+  pointer-events:none;
+}
+.composer-area:has(#request-tray:not([hidden])) #queued-messages {max-height:min(12dvh,92px)}
+.queued-message {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex:none;
+  max-width:80%;
+  border:1px dashed color-mix(in srgb,var(--fg) 36%,transparent);
+  border-radius:17px;
+  padding:6px 6px 6px 12px;
+  font-size:calc(14px * var(--text-scale,1));
+  color:var(--soft);
+  background:var(--bg);
+  pointer-events:auto;
+}
+.queued-message>svg {flex:none;color:var(--muted)}
+.queued-copy {min-width:0;text-align:left;line-height:1.4}
+.queued-text {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;white-space:pre-wrap;overflow-wrap:anywhere;overflow:hidden}
+.queued-files {display:block;color:var(--muted);font-size:.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.queued-files svg {vertical-align:-2px;margin-right:4px}
+.queued-message .icon-button {flex:none;width:26px;height:26px;padding:5px;border-radius:50%;color:var(--muted)}
+.queued-message .icon-button:is(:hover,:focus-visible) {background:var(--hover);color:var(--fg)}
+@media (max-width:600px){.queued-message{max-width:94%}}
 .queue-status {
   display: flex;
   align-items: center;

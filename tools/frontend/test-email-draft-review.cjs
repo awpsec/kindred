@@ -8,11 +8,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  page.on('pageerror',e=>console.error('PAGE ERROR',e.message));
  const card={id:'email-review',bot_id:'piper',kind:'email',connection:'Gmail',connector:'gmail',source:'Claude',tool:'send_email',title:'A quick project update',email_send:true,status:'pending',approval_id:'approval-email',revision:1,account:'casey@example.invalid',input:{to:['jordan@example.invalid'],subject:'A quick project update',body:'Hi Jordan,\n\nThe first round of testing is complete. We’re continuing the remaining checks during tonight’s agreed window.\n\nI’ll share the report once we’ve reviewed the results. Let me know if anything has changed on your side.\n\nThanks,\nCasey',attachments:[{filename:'project-summary.pdf'}]},records:[]};
  const fields=()=>{card.email={};for(const key of ['to','subject','body'])card.email[key]={key,text:Array.isArray(card.input[key])?card.input[key].join(', '):card.input[key],editable:true};};fields();card.email.from={text:'<sender.user>',editable:false};
- let historySize=0;
+ let historySize=0,priorEmail=false,queued=false;
  const messages=()=>{
   const draft={seq:historySize?21:1,sender:'piper',kind:'connector_artifact',text:card.title,run_id:'preview',created:1789050000,connector_artifact:card};
   if(!historySize)return [draft];
-  return Array.from({length:historySize},(_,i)=>i===20?draft:{seq:i+1,sender:'piper',kind:'message',text:'Conversation message '+i,created:1789050000+i-20});
+  const rows=Array.from({length:historySize},(_,i)=>i===20?draft:{seq:i+1,sender:'piper',kind:'message',text:'Conversation message '+i,created:1789050000+i-20});
+  if(priorEmail)rows[19]={...draft,seq:20,connector_artifact:{...card,id:'previous-email',approval_id:'previous-approval',status:'completed'}};
+  if(queued)rows.push({seq:historySize+1,sender:'user',kind:'message',text:'After this turn',created:1789050050,delivery:[{bot_id:'piper',run_id:'later',status:'queued',mode:'queue'}]});
+  return rows;
  };
  await page.addInitScript(t=>sessionStorage.setItem('kindred-token',t),token);
  await page.route(origin+'/api/chats/dm-piper*',r=>r.fulfill({json:{chat:{id:'dm-piper',name:'Piper',members:['piper']},messages:messages(),page:{has_before:false,has_after:false}}}));
@@ -112,14 +115,30 @@ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)
  await hoverCard.screenshot({path:path.join(output,'email-draft-collapsed-mobile.png')});
  // Read a draft in older history just above the floating composer. Leave
  // the mouse still through expansion, the fade and the delayed hover close.
- for(const [height,position] of [[900,'near composer'],[600,'near composer'],[900,'fits'],[600,'latest']]){
-  historySize=position==='latest'?21:41;
+ for(const [height,position] of [[900,'near composer'],[600,'near composer'],[900,'fits'],[600,'latest'],[1050,'adjacent']]){
+  historySize=position==='latest'?21:41;priorEmail=position==='adjacent';queued=false;
   await page.mouse.move(5,5);await page.setViewportSize({width:1100,height});
   card.input.body='An email with several lines of text.\n'.repeat(height===900?9:45);fields();
   await page.reload();await view.waitFor();await page.locator('#chat-loading').waitFor({state:'detached'});
   await page.evaluate(()=>document.fonts.ready);
+  if(priorEmail){
+   const prior=page.locator('[data-connector-artifact="previous-email"]');
+   // Place the first card high enough that the second remains visible.
+   // Cross directly between them without scrolling the pointer off either.
+   await prior.evaluate(n=>document.querySelector('#content').scrollTop+=n.getBoundingClientRect().top-100);
+   await prior.hover();await prior.locator('.connector-email-body').waitFor();await page.waitForTimeout(300);
+  }
   const point=await view.evaluate((n,position)=>{
    const chat=document.querySelector('#content'),edge=document.querySelector('#composer-area').getBoundingClientRect().top;
+   if(position==='latest'){
+    // Sample the opening mutation before ResizeObserver or another frame
+    // can cover up an expansion that left the viewport stationary.
+    const opening=new MutationObserver(()=>{
+     if(!n.classList.contains('email-review-open'))return;
+     opening.disconnect();window.firstEmailScroll=chat.scrollTop;
+    });
+    opening.observe(n,{attributes:true,attributeFilter:['class']});
+   }
    if(position==='fits')chat.scrollTop+=n.getBoundingClientRect().top-120;
    if(position==='near composer')chat.scrollTop+=n.getBoundingClientRect().bottom-edge+12;
    const title=n.querySelector('.email-notice-title').getBoundingClientRect();
@@ -127,19 +146,36 @@ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)
   },position);
   await page.waitForTimeout(300);await page.mouse.move(point.x,point.y);
   await view.locator('.connector-email-body').waitFor({timeout:3000});await page.waitForTimeout(500);
-  const result=await view.evaluate((n,{x,y})=>{
+  const geometry=()=>view.evaluate((n,{x,y})=>{
    const chat=document.querySelector('#content'),box=n.getBoundingClientRect();
    return {scroll:chat.scrollTop,gap:chat.scrollHeight-chat.clientHeight-chat.scrollTop,
     top:box.top,header:document.querySelector('.conversation-header').getBoundingClientRect().bottom,
     bottom:box.bottom,composer:document.querySelector('#composer-area').getBoundingClientRect().top,
     hover:n.contains(document.elementFromPoint(x,y))};
   },point);
+  const result=await geometry();
   if(position==='fits')assert.equal(result.scroll,point.scroll,'A draft with enough room leaves the chat still');
-  else assert(result.scroll>point.scroll,'The chat moves to reveal the expanded draft');
-  if(position==='latest')assert(result.gap<2,'A tall draft at the end keeps following the latest message');
+  else if(!priorEmail)assert(result.scroll>point.scroll,'The chat moves to reveal the expanded draft');
+  if(position==='latest'){
+   assert(await page.evaluate(()=>window.firstEmailScroll)>point.scroll,'The chat moves in the same update that opens the latest email');
+   assert(result.gap<2,'A tall draft at the end keeps following the latest message');
+  }
   assert(result.top>=result.header&&result.bottom<=result.composer,'The whole card fits between the chat header and composer');
   assert(result.hover,'The expanded draft stays under the stationary pointer');
   if(height===600)assert(await view.locator('.connector-artifact-content').evaluate(n=>n.scrollHeight>n.clientHeight),'Long mail scrolls within the card');
+  if(height===600&&position==='near composer'){
+   // A newly queued message changes the floating composer's height. A
+   // subsequent revision replaces the card but keeps its open state.
+   queued=true;await page.evaluate(()=>window.dispatchEvent(new Event('kindred-desktop-resume')));
+   await page.locator('#queued-messages .queued-message').waitFor();await page.waitForTimeout(500);
+   const queueFit=await geometry();
+   assert(queueFit.composer<result.composer&&queueFit.hover&&queueFit.top>=queueFit.header&&queueFit.bottom<=queueFit.composer,'An arriving queue row leaves the hovered draft and its controls visible');
+   card.revision++;card.input.body='Updated email body.\n'.repeat(45);fields();
+   await page.evaluate(()=>window.dispatchEvent(new Event('kindred-desktop-resume')));
+   await view.locator('.connector-email-body').filter({hasText:'Updated email body.'}).waitFor();await page.waitForTimeout(500);
+   const revised=await geometry();
+   assert(revised.hover&&revised.top>=revised.header&&revised.bottom<=revised.composer,'A replacement draft stays above the queue and under the pointer');
+  }
   const actionCount=actions.length;
   await page.mouse.click(point.x,point.y);await page.mouse.move(5,5);await page.waitForTimeout(400);
   assert(await view.locator('.connector-email-body').isVisible(),'Clicking the hovered message pins it');
