@@ -6,16 +6,18 @@ Choose **Add login**, select the bot, and enter the exact website that hosts the
 
 ## When a bot needs to sign in
 
-1. Select **Sign in** on the computer request. Kindred checks the website open on that bot’s computer. Check the bot name and website in the dialog before continuing.
-2. Unlock saved logins and choose an account, or enter the login manually. Saving the login for this bot is optional. Saving happens before submission, so a rejected login can still be saved. You can edit it in Settings.
+Kindred checks the focused page when a sign-in card appears in your chat. This check reads no saved logins and submits nothing. If the page is still loading, choose **Check again**. On supported two-step sites, enter both fields together. Kindred sends the username first and waits for a password form in the same tab on the same website. It stops if another website opens or the password step cannot be verified.
+
+1. Select **Sign in** on the card or in the toolbar. Kindred checks the current page again. Verify the bot name and website in the dialog before continuing.
+2. Enter your login in the private form or unlock saved logins and choose an account. To keep a new login for this bot and website, select the save checkbox and unlock or create your vault. Saving happens before submission, so a rejected login can still be saved. You can edit it in Settings.
 3. Select **Sign in** to approve this use. The bot checks what happened and can continue using the account. Some sites need additional verification.
 
-Private sign-in supports a single visible password field in the active top-level HTTPS page, with a standard form that posts to the same website. If Kindred can’t verify the form or the result is uncertain, use **Take over** to check the screen. Return to the website and close any password-manager views before choosing **Done & resume**. **Skip this step** leaves the computer closed.
+Private sign-in supports standard same-site HTTPS password forms and Docmost’s email and password sign-in. Embedded sign-ins, other script-only forms, passkeys, and account or permission prompts may need manual control. If you reach the password step during a sign-in takeover, select **Sign in** in the computer toolbar to check the page again while the bot stays paused. If Kindred can’t verify the form or the result is uncertain, use **Take over** to check the screen. Return to the website and close any password-manager views before choosing **Done & resume**. **Skip this step** leaves the computer closed.
 
 ## What’s private
 
 Your device encrypts the saved list, including account and site names, before syncing it to your Kindred server. The vault passphrase stays on your device. Closing the dialog, hiding the page, changing profiles, or leaving the dialog idle for two minutes locks it. Bots have no tool to list, read, export, or unlock saved logins. One-time verification codes, tokens and ordinary secure entry cards are separate and never populate the vault.
 
-An approved sign-in sends the selected credentials through your Kindred server to the bot’s browser. Kindred adds the password when the browser sends the form. The password field on the page stays empty. The model receives a handoff result without the credentials or a reusable reference. The website can show account details, including your username. Use trusted servers, computers, extensions and websites. Private sign-in does not isolate credentials from software with privileged access to the computer or from the destination website itself.
+An approved sign-in sends the selected credentials through your Kindred server to the bot’s browser. For standard forms, Kindred adds the password when the browser submits the form. For a recognized Docmost login, the browser sends the same email and password request as the Docmost web app to that website. The live password field stays empty in both cases. If Docmost requests additional verification, the bot stays paused while you finish it. The model receives a handoff result without the credentials or a reusable reference. The website can show account details, including your username. Use trusted servers, computers, extensions and websites. Private sign-in does not isolate credentials from software with privileged access to the computer or from the destination website itself.
 
 Removing a saved login or locking the vault won’t end an existing browser session. To end access, sign out on the bot’s computer or revoke the session with the service.

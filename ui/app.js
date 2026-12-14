@@ -695,7 +695,11 @@ async function refresh(force = false) {
         chats.find((c) => c.id === state.chat.id && !c.archived) || null;
     if (statusEpoch===(state.statusEpoch||0) && (!status.screen_bot_id || status.screen_bot_id === screenBotId()))
       state.status = status;
-    else state.status.login_vault=status.login_vault===true; // Server capability, independent of the selected screen.
+    else {
+      // These capabilities are independent of the selected screen.
+      state.status.login_vault=status.login_vault===true;
+      state.status.login_check=status.login_check===true;
+    }
     state.allRuns = runs;
     for(const id of stoppingTasks){const run=runs.find(r=>r.id===id);if(!run||(!active(run)&&run.status!=='queued'))stoppingTasks.delete(id);}
     state.approvals = approvals;
@@ -4786,6 +4790,10 @@ function updateDesktopState() {
   const previewOpen=$('desktop').querySelector('.desktop-preview-open');if(previewOpen)previewOpen.hidden=!state.desktopConnected;
   $('done-subtask').hidden = !human || !takeover;
   $('done-subtask').disabled = state.takingControl;
+  const signin=$('sign-in-subtask');
+  signin.hidden=!(takeover&&human?.authentication?.method==='signin'&&websiteLoginAvailable());
+  signin.disabled=state.takingControl||signin.dataset.pending==='true';
+  if(!signin.hidden)signin.title='Release manual control and check the sign-in page. The bot stays paused.';
   // A control change alone doesn't invalidate the chat transcript.
   for(const card of document.querySelectorAll('.human-task[data-status="pending"]'))card.syncHumanControl?.();
   $('take-control').hidden = !!human && takeover;
@@ -10808,6 +10816,17 @@ async function openHumanComputer(task, takeOver=false) {
   if(state.teaching)throw new Error('Finish or discard the lesson before opening another subtask.');
   const bot=state.bots.find(b=>b.id===task.bot_id);
   if(!bot)throw new Error('This bot is no longer available.');
+  if(takeOver&&task.authentication?.method==='signin'){
+    // The read-only check briefly holds the screen lease. A click during
+    // that check should wait for it instead of racing /takeover.
+    const pending=websiteLogins.checking(task);
+    if(pending){
+      const token=state.token,chat=currentConversationId();
+      await pending;
+      if(token!==state.token||chat!==currentConversationId()||document.hidden||
+          pendingHumanTask(task.bot_id)?.id!==task.id||humanControl(task)!=='idle')return;
+    }
+  }
   const controlling=takeOver&&humanControl(task)==='local';
   if(controlling&&state.desktopConnected&&!$('computer-panel').hidden){setComputerExpanded(true);return;}
   state.screenBotId=task.bot_id;
@@ -10892,23 +10911,33 @@ function taskCards(run) {
       box.syncHumanControl=()=>{
         const control=humanControl(t),local=control==='local';
         const login=control==='idle'&&auth?.method==='signin'&&typeof openWebsiteLogin==='function'&&websiteLoginAvailable();
-        const mode=login?'signin':control;
+        if(!login&&auth?.method==='signin'&&typeof websiteLogins!=='undefined')websiteLogins.clearHint(t,box);
+        const hint=login&&websiteLogins.cardHint(t,box);
+        const mode=login?(hint||'signin'):control;
         if(box.dataset.control===mode)return;
         box.dataset.control=mode;
         status.textContent=local?'You’re in control':control==='paused'?'Manual control':'Waiting for you';
         actions.replaceChildren();
+        box.querySelector('.login-hint')?.remove();
+        if(hint&&hint!=='checking'){
+          const note=node('p','human-task-note login-hint',websiteLogins.hintText(hint));
+          note.setAttribute('role','status');box.append(note);
+        }
         if(codeEntry&&control==='idle'){
           box.append(codeEntry.form);codeEntry.form.append(actions);actions.append(codeEntry.submit);
         }else{
           if(codeEntry){codeEntry.form.remove();resetPrivateCard(codeEntry.form);privateDrafts.delete(codeKey);}
           box.append(actions);
         }
-        if(login)actions.append(button('Sign in',()=>handoff(()=>openWebsiteLogin(t)),'notice-primary','lock'));
+        if(hint==='checking')status.textContent='Checking sign-in…';
+        if(login&&!hint)actions.append(button('Sign in',()=>handoff(()=>openWebsiteLogin(t)),'notice-primary','lock'));
         if(local)actions.append(button('Done & resume',()=>handoff(()=>{
           if(humanControl(t)!=='local')throw new Error('You no longer control this computer.');
           return finishHumanTask(t);
         }),'notice-primary','check'));
         actions.append(button(local?'Open computer':'Take over',()=>handoff(()=>openHumanComputer(t,true)),actions.childElementCount?'outline-button':'notice-primary',local?'computer':'pointer'));
+        if(hint&&hint!=='checking'&&hint!=='attempted')
+          actions.append(button('Check again',()=>handoff(()=>openWebsiteLogin(t)),'outline-button','refresh'));
         actions.append(button('Skip this step',()=>handoff(()=>finishHumanTask(t,'skipped')),'subtle-button'));
         syncPrivateControls(box,codeKey);
       };
@@ -11118,6 +11147,17 @@ function botConnectorPreferences(bot) {
   root.setProvider=(next,saved)=>{if(next!==provider){provider=next;refresh.hidden=!['claude-code','codex'].includes(provider);revision++;content.replaceChildren();if(!saved){content.append(node('p','muted small','Saving provider…'));return;}}if(saved)void load();};
   void load();return root;
 }
+// Release only this manual control session, keeping the request and bot
+// paused while the owner checks the newly visible password step.
+$('sign-in-subtask').onclick=()=>perform(async()=>{
+  const task=pendingHumanTask(),token=state.token;
+  if(task?.authentication?.method!=='signin'||humanControl(task)!=='local'||!websiteLoginAvailable())return;
+  const pause=pausedScreens().find(p=>p.bot_id===task.bot_id);
+  if(!pause?.control_id)throw Error('Wait for the computer to finish connecting.');
+  await returnScreenControl(pause);
+  if(state.token!==token||screenBotId()!==task.bot_id||pendingHumanTask()?.id!==task.id||humanControl(task)!=='idle')return;
+  openWebsiteLogin(task);
+},$('sign-in-subtask'));
 $('done-subtask').onclick=()=>perform(async()=>{const task=pendingHumanTask();if(task)await finishHumanTask(task);},$('done-subtask'));
 
 // Persistent image attachments use authenticated fetches; tokens never enter URLs.

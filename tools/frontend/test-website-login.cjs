@@ -14,7 +14,10 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   const secret='synthetic-password-739',pass='A synthetic long vault phrase',email='person@example.test';
   let record={scope:'5f5c0c9a-7dab-407d-88f9-ac68d9825319',revision:0,envelope:null};
   let site='https://login.example.test',fail=false;
-  const logins=[],errors=[],unexpected=[];
+  const logins=[],errors=[],unexpected=[],controls=[];
+  const stream=require('./fixtures/computer-stream.cjs').attachComputerStream(server);
+  let loginCheck=false,reason='',checks=0,vaultReads=0,manual=false,completions=0,failSubmit=0;
+  let checkGate,step,submitStatus='ready';
   try{
     page.setDefaultTimeout(18000);
     page.on('pageerror',e=>errors.push(e.message));
@@ -24,7 +27,11 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
       const body=request.postData()||'';
       if(body.includes(pass)||(!name.endsWith('/login')&&[secret,email].some(v=>body.includes(v))))unexpected.push(name);
       if(name==='/api/activity')return send({});
-      if(name==='/api/status')return send({screen_bot_id:'piper',login_vault:true,takeover:false,vm_enabled:true});
+      if(name==='/api/status')return send({screen_bot_id:'piper',login_vault:true,login_check:loginCheck,takeover:manual,vm_enabled:true,
+        control_pauses:manual?[{control_id:'owned-control',bot_id:'piper',name:'Piper',reason:'manual'}]:[]});
+      if(name==='/api/takeover'){controls.push(request.postDataJSON());manual=controls.at(-1).enabled;return send({ok:true});}
+      if(name==='/api/computer/session')return send({ticket:stream.ticket('piper')});
+      if(name==='/api/user-tasks/web/complete'){completions++;return send({status:'ready'});}
       if(name==='/api/runs')return send([run]);
       if(name==='/api/runs/login-run')return send({run,events:[],approvals:[]});
       if(name==='/api/user-tasks')return send([task]);
@@ -33,7 +40,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
         {seq:2,sender:'piper',kind:'assistant',run_id:run.id,text:'I need help signing in.',created:now-7}
       ],page:{has_before:false,has_after:false}});
       if(name==='/api/login-vault'){
-        if(request.method()==='GET')return send(record);
+        if(request.method()==='GET'){vaultReads++;return send(record);}
         const {scope,revision,envelope}=request.postDataJSON();
         assert.equal(scope,record.scope);assert.equal(revision,record.revision);
         record={scope,revision:revision+1,envelope};
@@ -41,12 +48,20 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
       }
       if(name==='/api/user-tasks/web/login'){
         const payload=request.postDataJSON();
+        if(payload.action==='check'){
+          checks++;
+          if(checkGate)await checkGate;
+          assert.deepEqual(payload,{bot_id:'piper',run_id:'login-run',action:'check'});
+          return send(reason?{status:'unavailable',reason}:{status:'available'});
+        }
         if(payload.action==='inspect'){
+          if(reason)return send({status:'unavailable',reason});
           if(fail)return route.fulfill({status:400,json:{error:'Unsupported'}});
-          return send({origin:site,stamp:'a'.repeat(64),username:true});
+          return send({origin:site,stamp:'a'.repeat(64),username:true,step});
         }
         logins.push(payload);
-        return send({status:'ready'});
+        if(failSubmit)return route.fulfill({status:failSubmit,json:{error:'server details'}});
+        return send({status:submitStatus});
       }
       return route.continue();
     });
@@ -125,6 +140,108 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
     await settings.click();await fill('New vault passphrase',pass);
     await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
     await dialog.waitFor({state:'detached'});
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'detached'});
+    // A live card checks eligibility once without opening the desktop, unlocking
+    // the vault or displaying guest text. An explicit retry inspects afresh.
+    fail=false;loginCheck=true;reason='identifier';
+    const card=page.locator('[data-message="human-task-web"]');
+    const checksBefore=checks,readsBefore=vaultReads;
+    await page.reload();
+    const retry=card.getByRole('button',{name:'Check again'});
+    await retry.waitFor();
+    assert.equal(await sign.count(),0);
+    assert.equal(await card.getByText(/email field starts a sign-in/).count(),1);
+    assert.equal(await page.locator('#computer-panel').isVisible(),false);
+    assert.equal(await card.locator('.notice-primary').innerText(),'Take over');
+    assert.equal(checks,checksBefore+1);
+    assert.equal(vaultReads,readsBefore);
+    await retry.click();
+    await dialog.getByText('Check the sign-in page',{exact:true}).waitFor();
+    assert.equal(await dialog.locator('input').count(),0);
+    await fit('identifier');
+    for(const [code,title] of [
+      ['verification','Verification step'],['not_focused','Focus the sign-in page'],
+      ['no_password','No password field'],['browser_unavailable','Browser unavailable'],
+      ['unsupported','Manual sign-in needed'],['unknown-private-guest-text','Couldn’t check the page']
+    ]){
+      reason=code;
+      await click('Check again');
+      await dialog.getByText(title,{exact:true}).waitFor();
+      assert.equal(await dialog.locator('input').count(),0);
+      assert(!(await dialog.innerText()).includes('private-guest-text'));
+    }
+    assert.equal(vaultReads,readsBefore);
+    assert.equal(checks,checksBefore+1,'Ordinary refreshes must not repeatedly inspect the bot’s browser');
+    reason='';
+    await click('Check again');await dialog.getByLabel('Password',{exact:true}).waitFor();
+    assert.equal(vaultReads,readsBefore+1);
+    assert.equal(logins.length,3,'Check again must never submit a login');
+    await click('Cancel');await dialog.waitFor({state:'detached'});
+    await sign.waitFor();
+    await page.reload();await sign.waitFor();
+    assert.equal(checks,checksBefore+2,'A new visible card checks eligibility again');
+    reason='identifier';
+    let finish;
+    checkGate=new Promise(resolve=>{finish=resolve;});
+    await page.reload();await card.getByText('Checking sign-in…',{exact:true}).waitFor();
+    for(let i=0;checks<checksBefore+3&&i<50;i++)await page.waitForTimeout(50);
+    assert.equal(checks,checksBefore+3);
+    await card.getByRole('button',{name:'Take over',exact:true}).click();
+    assert.deepEqual(controls,[],'Takeover waits for the read lease');
+    finish();checkGate=null;
+    const toolbar=page.locator('#sign-in-subtask');
+    await toolbar.waitFor();
+    reason='';
+    await toolbar.click();
+    await dialog.getByLabel('Password',{exact:true}).waitFor();
+    assert.deepEqual(controls.map(c=>c.enabled),[true,false]);
+    assert.deepEqual(controls[1],{enabled:false,bot_id:'piper',control_id:'owned-control'});
+    assert.equal(completions,0,'Checking the password page must leave the bot paused');
+    await fill('Username or email',email);await fill('Password',secret);
+    failSubmit=412;await click('Sign in');
+    await dialog.getByText('Page changed',{exact:true}).waitFor();
+    assert.equal(logins.length,4);
+    await click('Check again');
+    await fill('Username or email',email);await fill('Password',secret);
+    assert.equal(logins.length,4,'A fresh check must require new approval');
+    failSubmit=409;await click('Sign in');
+    await dialog.getByText(/couldn’t confirm submission/).waitFor();
+    assert.equal(logins.length,5);
+    assert.equal(await dialog.getByRole('button',{name:'Check again'}).count(),0);
+    assert.equal(await dialog.locator('input').count(),0);
+    await click('Close');await dialog.waitFor({state:'detached'});
+    await card.getByText(/already tried/).waitFor();assert.equal(await sign.count(),0);
+    reason='attempted';await page.reload();
+    await card.getByText(/already tried/).waitFor();assert.equal(await sign.count(),0);
+    assert.equal(await retry.count(),0);assert.equal(logins.length,5);
+    assert.equal(completions,0);
+    // Both verified sign-in flows present a single private form. The
+    // identifier case must never require opening the computer for the email.
+    reason='';failSubmit=0;step='identifier';await page.reload();await sign.click();
+    await dialog.getByText(/checks the site again/).waitFor();
+    await fill('Username or email',email);await fill('Password',secret);await click('Sign in');
+    await dialog.waitFor({state:'detached'});
+    assert.equal(controls.length,2);assert.equal(logins.length,6);
+    assert(!logins.at(-1).vault);assert.equal(record.envelope,null);
+    step='docmost';await sign.click();
+    await dialog.getByText('Sign in to Docmost',{exact:true}).waitFor();
+    await fit('docmost');
+    await fill('Email',email);await fill('Password',secret);
+    await dialog.getByRole('checkbox').check();
+    await fill('New vault passphrase',pass);await fill('Confirm vault passphrase',pass);
+    await click('Save & sign in');await dialog.waitFor({state:'detached'});
+    assert.equal(logins.length,7);assert.equal(logins.at(-1).vault.revision,7);
+    assert(![email,secret,pass].some(v=>JSON.stringify(record).includes(v)));
+    for(const [status,title] of [['verification','Verification required'],['declined','Sign-in declined']]){
+      submitStatus=status;
+      await page.reload();await sign.click();await click('Use saved login');
+      await fill('Vault passphrase',pass);await click('Unlock');await dialog.getByText(email).waitFor();
+      await click('Sign in');await dialog.getByText(title,{exact:true}).waitFor();
+      assert.equal(await dialog.getByRole('button',{name:'Check again'}).count(),0);
+      await click('Close');await dialog.waitFor({state:'detached'});
+    }
+    assert.equal(controls.length,2);assert.equal(completions,0);
     assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
     const saved=await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage,document.body.textContent]));
     for(const value of [pass,email,secret])assert(!saved.includes(value));
@@ -132,5 +249,5 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   }catch(e){
     console.error(errors);
     throw e;
-  }finally{await browser.close();server.close();}
+  }finally{await browser.close();stream.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

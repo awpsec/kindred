@@ -1,14 +1,78 @@
 import {unlockVault, sealVault} from './login-vault.js';
 
+// Only display Kindred-owned explanations. The guest never supplies copy.
+const guidance={
+  not_focused:['Focus the sign-in page','Bring the HTTPS sign-in tab to the front on the bot’s computer, then check again.'],
+  browser_unavailable:['Browser unavailable','Kindred couldn’t reach this bot’s browser. Check that the site is open in the bot’s usual browser.'],
+  no_computer:['Computer unavailable','This bot doesn’t have an active computer for sign-in.'],
+  busy:['Computer in use','Wait for the computer to become available, then check again.'],
+  loading:['Page still loading','Wait for the sign-in form to finish loading, then check again.'],
+  navigation:['Page changed','The browser changed pages during the check. Let the page settle, then check again.'],
+  identifier:['Check the sign-in page','Kindred couldn’t verify that this email field starts a sign-in. Open the login page on the computer, then choose Sign in.'],
+  verification:['Verification step','This page asks for verification. Complete that step on the computer.'],
+  new_password:['Password setup','Create or change the password on the computer. Saved logins are for existing accounts.'],
+  embedded:['Embedded page','Kindred can’t verify a sign-in inside an embedded page. Continue on the computer.'],
+  multiple:['More than one possible sign-in','Kindred can’t tell which fields to use. Continue on the computer.'],
+  filled:['Password already filled','Review the existing sign-in on the computer. Kindred won’t replace the password.'],
+  no_password:['No password field','If the page asks you to choose an account or approve access, take over to complete that step.'],
+  unsupported:['Manual sign-in needed','This page doesn’t support private password entry. Sign in on the computer.'],
+  attempted:['Check the previous sign-in','Kindred already tried this sign-in. Check the computer before continuing.'],
+  unavailable:['Couldn’t check the page','Check your connection and try again, or continue on the computer.']
+};
+const reasonFor=result=>typeof result?.reason==='string'&&Object.hasOwn(guidance,result.reason)?result.reason:'unavailable';
+const taskPath=task=>'/user-tasks/'+encodeURIComponent(task.id)+'/login';
+const ownerOf=task=>({bot_id:task.bot_id,run_id:task.run_id});
+
 // Decrypted entries live in a single owner dialog, never the app state,
 // chat, private drafts, storage or an input on a bot-authored card.
 export function createWebsiteLogins({state,api,node,button,iconButton,icon,select,modal,notice,refresh,takeOver}) {
   let active;
   const available=()=>state.status.login_vault===true && window.isSecureContext && !!window.crypto?.subtle;
-  const lock=()=>active?.lock();
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)lock();});
+  const lock=()=>{active?.lock();checks.clear();};
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)lock();
+    else for(const card of document.querySelectorAll('.human-task[data-status="pending"]'))card.syncHumanControl?.();
+  });
   const name=id=>state.bots.find(b=>b.id===id)?.name||'Unavailable bot';
   const tile=symbol=>{const box=node('span','vault-icon');box.append(icon(symbol,19));return box;};
+  // Check a visible, pending sign-in card once. Only a reason is retained,
+  // never a website, a stamp, a vault record or any account information.
+  const checks=new Map();
+  function updateHint(task,reason){
+    if(!state.status.login_check)return;
+    checks.set(task.id,{reason});
+    for(const card of document.querySelectorAll('.human-task[data-status="pending"]')){
+      if(card.dataset.userTask===task.id)card.syncHumanControl?.();
+    }
+  }
+  function cardHint(task,box){
+    if(!state.status.login_check||!window.IntersectionObserver)return null;
+    const entry=checks.get(task.id);
+    if(entry)return entry.reason;
+    if(!box.loginObserver){
+      const observer=box.loginObserver=new IntersectionObserver(async entries=>{
+        if(!box.isConnected||document.hidden||box.dataset.control!=='checking'){
+          observer.disconnect();delete box.loginObserver;return;
+        }
+        if(!entries.some(e=>e.isIntersecting))return;
+        observer.disconnect();delete box.loginObserver;
+        if(checks.has(task.id))return;
+        const token=state.token,check={reason:'checking'};
+        checks.set(task.id,check);
+        check.pending=api(taskPath(task),'POST',{...ownerOf(task),action:'check'},
+          {redirect:'error',timeoutMs:10000}).catch(()=>null);
+        const result=await check.pending;
+        if(token!==state.token||checks.get(task.id)!==check)return;
+        updateHint(task,result?.status==='available'?null:reasonFor(result));
+      });
+      observer.observe(box);
+    }
+    return 'checking';
+  }
+  function clearHint(task,box){
+    box.loginObserver?.disconnect();delete box.loginObserver;
+    checks.delete(task.id);
+  }
   function settingsRow(){
     const row=button('',()=>open(),'vault-settings');
     const label=node('span','vault-label');
@@ -195,12 +259,13 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
       editor.prepend(...(item?[heading(item.origin,name(item.bot))]:[botLabel,siteInput.field]),user.field,password.field);
       show(item?'Edit login':'Add login',editor);
     }
-    const path=task&&'/user-tasks/'+encodeURIComponent(task.id)+'/login';
-    const owner=task&&{bot_id:task.bot_id,run_id:task.run_id};
-    function fallback(message){
+    const path=task&&taskPath(task);
+    const owner=task&&ownerOf(task);
+    function fallback(title,message,retry=false){
       if(!current())return;
       unlocked=null;site=null;
-      show('Check the computer',copy(message),actions(button('Close',close),button('Take over',async()=>{
+      const options=retry?[button('Check again',()=>run(checkSite),'outline-button','refresh')]:[];
+      show(title,copy(message),actions(...options,button('Take over',async()=>{
         if(!current())return;
         close();await takeOver(task);
       },'notice-primary','pointer')));
@@ -223,7 +288,8 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
       show('Use a saved login',entry);
     }
     function manual(message=''){
-      const user=input('Username or email','text',{maxLength:512});
+      const docmost=site.step==='docmost';
+      const user=input(docmost?'Email':'Username or email',docmost?'email':'text',{maxLength:512});
       const password=input('Password','password',{maxLength:8192});
       const remember=node('label','vault-check'),check=node('input'),extra=node('div');
       check.type='checkbox';
@@ -253,12 +319,13 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
       };
       const fields=site.username?[user.field,password.field]:[password.field];
       if(record)fields.push(remember,extra);
-      fields.push(copy('Kindred sends this login to the browser through your server. Your bot can use the signed-in account.'));
+      if(site.step==='identifier')fields.push(copy('Kindred sends your username first and checks the site again before sending the password.'));
+      fields.push(copy('Your bot can use the signed-in account. Your password stays out of chat.'));
       entry.prepend(...fields);
       const content=[];
       if(message)content.push(copy(message));
       if(record?.envelope&&!unlocked)content.push(button('Use saved login',()=>unlock(),'outline-button vault-use','key'));
-      show('Sign in',...content,entry);
+      show(docmost?'Sign in to Docmost':'Sign in',...content,entry);
     }
     async function deliver(item,saved){
       if(!current()||item.bot!==task.bot_id||item.origin!==site.origin||!!item.username!==site.username)return;
@@ -268,24 +335,53 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
       unlocked=null;
       try{
         const result=await api(path,'POST',payload,{redirect:'error'});
+        if(result.status==='verification'||result.status==='declined'){
+          if(token!==state.token)return;
+          updateHint(task,'attempted');
+          if(result.status==='verification')fallback('Verification required','Finish the verification step on the computer, then choose Done & resume.');
+          else fallback('Sign-in declined','The site didn’t accept this login. Check the account on the computer. You can edit saved logins in Settings.');
+          return;
+        }
         if(result.status!=='ready')throw Error();
-      }catch{
-        fallback('Kindred couldn’t confirm submission. Check the computer before trying again.');
+      }catch(error){
+        if(token!==state.token)return;
+        if(error.status===412){
+          updateHint(task,'navigation');
+          fallback('Page changed','The login wasn’t sent. Check the current page before choosing an account again.',true);
+          return;
+        }
+        updateHint(task,'attempted');
+        fallback('Check the computer','Kindred couldn’t confirm submission. Check the computer before trying again.');
         return;
       }finally{delete payload.password;delete payload.username;}
       if(token!==state.token)return;
       if(current()){close();notice('Login submitted. Your bot will check the result.');}
       await refresh();
     }
-    show(task?'Website sign-in':'Saved logins',copy(task?'Checking the website on '+name(task.bot_id)+'’s computer…':'Opening saved logins…'));
-    void run(async()=>{
+    async function checkSite(){
+      if(!current())return;
+      unlocked=record=site=null;
+      show(task?'Website sign-in':'Saved logins',copy(task?'Checking the website on '+name(task.bot_id)+'’s computer…':'Opening saved logins…'));
       if(task){
-        try{
-          site=await api(path,'POST',{...owner,action:'inspect'},{redirect:'error'});
-          if(!current())return;
-          if(!site.origin.startsWith('https://')||new URL(site.origin).origin!==site.origin||
-             !/^[a-f0-9]{64}$/.test(site.stamp)||typeof site.username!=='boolean')throw Error();
-        }catch{fallback('Kindred couldn’t verify a supported sign-in form. Take over to sign in on the computer.');return;}
+        let result;
+        try{result=await api(path,'POST',{...owner,action:'inspect'},{redirect:'error'});}
+        catch{/* Only fixed local messages are shown on transport failures. */}
+        if(!current())return;
+        if(result?.status==='unavailable'){
+          const reason=reasonFor(result);
+          updateHint(task,reason);
+          fallback(...guidance[reason],reason!=='attempted');
+          return;
+        }
+        let url;
+        try{url=new URL(result?.origin);}catch{}
+        if(!url||url.protocol!=='https:'||url.origin!==result.origin||
+            (result.step!==undefined&&(!['identifier','docmost'].includes(result.step)||result.username!==true))||
+            typeof result.stamp!=='string'||!/^[a-f0-9]{64}$/.test(result.stamp)||typeof result.username!=='boolean'){
+          fallback(...guidance.unavailable,true);return;
+        }
+        updateHint(task,null);
+        site=result;
       }
       try{record=await api('/login-vault');}
       catch{
@@ -294,11 +390,15 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
         show('Saved logins',copy('Couldn’t open saved logins. Close and reopen to try again.'));return;
       }
       if(!current())return;
-      if(task&&!record.envelope)manual();else unlock();
-    });
+      if(task&&(!record.envelope||site.step))manual();else unlock();
+    }
+    void run(checkSite);
   }
   function reconcile(tasks){
-    if(active?.taskId&&!tasks.some(t=>t.id===active.taskId&&t.status==='pending'))lock();
+    const pending=id=>tasks.some(t=>t.id===id&&t.status==='pending');
+    if(active?.taskId&&!pending(active.taskId))lock();
+    for(const id of checks.keys())if(!pending(id))checks.delete(id);
   }
-  return {available,lock,settingsRow,open,reconcile};
+  return {available,lock,settingsRow,open,reconcile,cardHint,clearHint,
+    checking:task=>checks.get(task.id)?.pending,hintText:reason=>guidance[reason]?.[1]};
 }
