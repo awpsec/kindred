@@ -69,7 +69,7 @@ const assert=require('node:assert/strict');
    if(platform==='ios'){
     await mobile.evaluate(()=>window.dispatchEvent(new CustomEvent('kindred-system-text-size',{detail:{scale:2.1}})));
     const name=mobile.locator('#details-panel .bot-center-name');await name.waitFor();
-    assert(Math.abs(await name.evaluate(n=>parseFloat(getComputedStyle(n).fontSize))-33.6)<.01);
+    assert(Math.abs(await name.evaluate(n=>parseFloat(getComputedStyle(n).fontSize))-17*2.1)<.01);
     await mobile.evaluate(()=>window.dispatchEvent(new CustomEvent('kindred-system-text-size',{detail:{scale:1.7}})));
    }
    await mobile.locator('#settings-button').evaluate(n=>n.click());await mobile.locator('.general-settings-form').waitFor();assert.equal(await mobile.getByRole('combobox',{name:'Interface font',exact:true}).count(),0);

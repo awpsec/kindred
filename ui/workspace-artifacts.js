@@ -252,6 +252,13 @@ function libraryType(item){
  if(item.language==='file')return {pdf:'PDF',docx:'Word',xlsx:'Excel'}[item.file?.extension]||'File';
  return isMarkdownArtifact(item)?'Markdown':artifactKinds[artifactKind(item)]||'Artifact';
 }
+// Search keeps only the catalog fields used by the palette. Render the
+// same type glyph as the library without mounting a document or preview.
+export function artifactSearchItem(item,open){
+ const {id,title,folder,file,updated}=item,kind=artifactDisplayKind(item);
+ const subtitle=[libraryType(item),folder,updated&&artifactModified(updated)].filter(Boolean).join(' · ');
+ return {id:'artifact:'+id,title,subtitle,keywords:[file?.name,file?.extension],group:'Artifacts',renderIcon:()=>artifactSymbol(kind),run:()=>open(id)};
+}
 function artifactDisplayKind(v){return isMarkdownArtifact(v)?'markdown':artifactKind(v);}
 function artifactKind(v){return v.kind||(v.language==='markdown'?'document':'app');}
 export function artifactTemplate(kind){
@@ -369,7 +376,7 @@ export function artifactStudio({api,markdown,baseUrl,chats=[],initialChatId,onEx
 
 
  const obscured=[];queueMicrotask(()=>{if(disposed||!root.parentElement)return;for(const sibling of root.parentElement.children){if(sibling!==root){obscured.push([sibling,sibling.inert]);sibling.inert=true;}}});
- root.setAttribute('aria-label','Kindred artifacts');search.type='search';search.placeholder='Search artifacts';search.setAttribute('aria-label','Search artifacts');
+ root.setAttribute('aria-label','Kindred artifacts');search.type='search';search.placeholder='Search';search.setAttribute('aria-label','Search artifacts');
  const searchBar=el('div','artifact-library-searchbar'),onlyPins=btn('',()=>{
   onlyPins.setAttribute('aria-pressed',String(!pinsOnly()));paintList();
  });
@@ -461,7 +468,7 @@ export function artifactStudio({api,markdown,baseUrl,chats=[],initialChatId,onEx
  heading.addEventListener('keydown',e=>{if(!e.altKey||!['ArrowUp','ArrowDown'].includes(e.key)||query)return;e.preventDefault();const names=folderNames(),i=names.indexOf(folder);if(e.key==='ArrowUp'&&i>0)void moveFolder(folder,names[i-1]);if(e.key==='ArrowDown'&&i<names.length-1)void moveFolder(folder,names[i+2]||null);});}
  if(closed)continue;
  const shown=filtered||expandedFolders.has(folder)?entries:entries.slice(0,5);for(const item of shown){const row=btn('',e=>{if(e.ctrlKey||e.metaKey){const link=browserLink(artifactUrl(item,baseUrl));link.hidden=true;root.append(link);link.click();link.remove();}else void open(item.id);});row.className='artifact-studio-library-item';row.dataset.artifactId=item.id;row.classList.toggle('selected',item.id===selected);row.setAttribute('aria-current',item.id===selected?'page':'false');row.title=item.title+' · '+artifactIdentity(item)+(pinnedItems.has(item.id)?' · Pinned':'');row.addEventListener('contextmenu',e=>showContext(e,item));row.onkeydown=e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){const box=row.getBoundingClientRect();showContext({preventDefault:()=>e.preventDefault(),stopPropagation:()=>e.stopPropagation(),clientX:box.left+20,clientY:box.bottom},item);}};const title=el('span','artifact-studio-library-title',item.title),age=el('time');age.dataset.updated=item.updated;const date=new Date(Number(item.updated)*1000);if(!isNaN(date)){age.dateTime=date.toISOString();age.title='Last edited '+date.toLocaleString();}const identity=el('small','artifact-library-identity'),copy=el('span','artifact-library-copy');
-  identity.append(libraryType(item)+' · ',age);copy.append(title,identity);
+  identity.append(el('span','artifact-library-type',libraryType(item)),age);copy.append(title,identity);
   row.setAttribute('aria-label','Open '+item.title+', '+artifactIdentity(item));row.append(artifactSymbol(artifactDisplayKind(item)),copy);
   if(pinnedItems.has(item.id)){const mark=artifactSymbol('pin');mark.classList.add('artifact-item-pin');row.append(mark);}
   const wrap=el('div','artifact-library-row'),more=btn('⋯',event=>{
@@ -576,7 +583,7 @@ export function artifactStudio({api,markdown,baseUrl,chats=[],initialChatId,onEx
   const key=artifactKey();const save=btn('Create',async()=>{save.disabled=true;try{if(!chat.value)throw Error('Create a bot conversation first.');const next=await api('/workspace-artifacts','POST',{...artifactTemplate(type.value),key,title:name.value,chat_id:chat.value,...(type.value==='document'?{source:'# '+name.value+'\n\nStart writing here.\n'}:{})});items.unshift(next);dialog.close();await open(next.id);if(visualArtifactKind(next)||isMarkdownArtifact(next))await switchView('source');paintList();}catch(e){error.textContent=e.message||String(e);}finally{save.disabled=false;}});save.classList.add('primary');footer.append(btn('Cancel',()=>dialog.close()),save);dialog.append(heading,el('label','','Type'),type,el('label','','Title'),name,el('label','','Conversation'),chat,error,footer);dialog.onclose=()=>dialog.remove();root.append(dialog);dialog.showModal();name.focus();name.select();
  }
  search.oninput=()=>{paintList();list.scrollTop=0;};
- search.onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='Enter'){
+ search.onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='ArrowDown'||e.key==='Enter'){
   const first=list.querySelector('[data-artifact-id]');if(!first)return;
   e.preventDefault();if(e.key==='Enter')first.click();else first.focus();
  }};

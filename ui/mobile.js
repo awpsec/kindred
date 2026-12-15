@@ -105,14 +105,24 @@ export function installMobileNavigation({route,back,resized,computerGeometryVali
   };
   function geometry(force=false){
     // Keyboard-only visual viewport changes do not alter the layout size class.
-    const style=getComputedStyle(shell),w=(shell.clientWidth||innerWidth)-(parseFloat(style.paddingLeft)||0)-(parseFloat(style.paddingRight)||0),h=document.documentElement.clientHeight||innerHeight,scale=parseFloat(getComputedStyle(html).getPropertyValue('--text-scale'))||1,pose=mobileRegions(window.__KINDRED_NATIVE_GEOMETRY,document.documentElement.clientWidth||innerWidth,h),duo=pose.inner,inner=pose.inner,computerOpen=visible(document.querySelector('#computer-panel')),minChat=(duo?(computerOpen?20:24):32)*15*scale,computerWidth=duo?(inner?panes.computer:280):Math.max(360,w*.42),size=[w,h,scale,computerOpen,duo,inner,panes.sidebar,panes.computer,panes.hidden].join('|');
+    const keyboardVisible=window.__KINDRED_IOS_LAYOUT?.keyboardVisible===true;
+    const style=getComputedStyle(shell),w=(shell.clientWidth||innerWidth)-(parseFloat(style.paddingLeft)||0)-(parseFloat(style.paddingRight)||0),h=document.documentElement.clientHeight||innerHeight,scale=parseFloat(getComputedStyle(html).getPropertyValue('--text-scale'))||1,pose=mobileRegions(window.__KINDRED_NATIVE_GEOMETRY,document.documentElement.clientWidth||innerWidth,h),duo=pose.inner,inner=pose.inner,computerOpen=visible(document.querySelector('#computer-panel')),minChat=(duo?(computerOpen?20:24):32)*15*scale,computerWidth=duo?(inner?panes.computer:280):Math.max(360,w*.42),size=[w,h,scale,computerOpen,duo,inner,panes.sidebar,panes.computer,panes.hidden,keyboardVisible].join('|');
     if(size===lastSize&&force!==true)return;
     lastSize=size;clear();
-    const native=window.__KINDRED_NATIVE_GEOMETRY,shape=native?native.windowWidth+'x'+native.windowHeight:'',typing=document.activeElement?.matches('input,textarea,[contenteditable=true]');
+    const native=window.__KINDRED_NATIVE_GEOMETRY,shape=native?native.windowWidth+'x'+native.windowHeight:'',typing=document.activeElement?.matches('input,textarea,[contenteditable=true]')||
+      document.querySelector('#composer')?.hasAttribute('data-ios-native-focused')||keyboardVisible;
     // SwiftUI can also shorten the host above the keyboard. Retain the class
     // when the native window is unchanged and an editor still has focus.
     const keyboardHost=typing&&shape&&shape===windowShape&&layoutWidth===w&&layoutHeight>h;
-    if(!keyboardHost){layoutHeight=h;layoutWidth=w;}windowShape=shape;
+    // The viewport can resize before UIKit publishes focus or keyboard
+    // visibility. Recover the size class from the same window in that order
+    // too. Only the breakpoint uses this height, never control placement.
+    if(!keyboardHost){
+      const fullHeight=keyboardVisible&&native?.windowHeight>native?.height&&native.width>0
+        ?native.windowHeight*(document.documentElement.clientWidth||innerWidth)/native.width:h;
+      layoutHeight=Math.max(h,fullHeight);layoutWidth=w;
+    }
+    windowShape=shape;
     const regions=pose.regions;
     html.dataset.iosFold=pose.vertical?'vertical':pose.horizontal?'horizontal':'none';
     html.dataset.iosInner=String(inner);
@@ -261,6 +271,7 @@ export function installMobileNavigation({route,back,resized,computerGeometryVali
   new MutationObserver(()=>{geometry();publish();}).observe(document.querySelector('#computer-panel'),{attributes:true,attributeFilter:['hidden']});
   new MutationObserver(publish).observe(shell,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','open','class']});
   new MutationObserver(publish).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open','hidden']});
+  window.addEventListener('kindred-ios-layout',()=>geometry());
   document.addEventListener('selectionchange',publish);window.addEventListener('resize',geometry);window.visualViewport?.addEventListener('resize',geometry);window.addEventListener('kindred-native-geometry',()=>geometry(true));const observedResize=()=>{shell.dataset.mobileResizing='true';inputAvailabilityChanged?.();cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>geometry(true));};new ResizeObserver(observedResize).observe(shell);new ResizeObserver(observedResize).observe(document.querySelector('#desktop'));
   for(const type of ['pointerdown','pointerup','pointermove','mousedown','mouseup','mousemove','click','touchstart','touchmove','touchend','gesturestart','gesturemove','gestureend','wheel','keydown','keyup'])document.addEventListener(type,e=>{if(shell.dataset.mobileResizing==='true'&&e.target.closest?.('#desktop')){e.preventDefault();e.stopImmediatePropagation();}},{capture:true,passive:false});
   geometry();publish();

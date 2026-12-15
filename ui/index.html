@@ -92,15 +92,20 @@
       </form>
     </section>
     <div id="app" class="shell" hidden>
-      <aside class="sidebar" aria-label="Bots">
+      <aside id="sidebar" class="sidebar" aria-label="Chats">
+        <div class="sidebar-chrome">
+          <button id="sidebar-toggle" class="icon-button" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="bots"></button>
+        </div>
         <div class="sidebar-top">
-          <button id="search-trigger" class="icon-button" aria-label="Search conversations and actions" title="Search (Ctrl K)" aria-haspopup="dialog"></button>
+          <strong class="sidebar-title">Chats</strong>
           <button id="new-bot" class="icon-button" aria-label="New bot or chat" title="New bot or chat"></button>
         </div>
+        <button id="search-trigger" aria-label="Search conversations and actions" title="Search (Ctrl K)" aria-haspopup="dialog"></button>
         <div id="new-menu" class="new-menu" hidden></div>
         <input id="search" type="hidden" value="" />
-        <div id="pinned-bots" class="pinned-bots" hidden></div>
-        <nav id="bots" aria-label="Conversations"></nav>
+        <nav id="bots" aria-label="Conversations">
+          <div id="pinned-bots" class="pinned-bots" hidden></div>
+        </nav>
         <div class="sidebar-bottom">
           <button id="artifacts-button" hidden class="sidebar-settings">Artifacts</button>
           <button id="marketplace-button" hidden class="sidebar-settings">
@@ -124,7 +129,7 @@
           ><button id="bot-details" class="bot-heading" disabled>
             <span id="header-avatar"></span
             ><span
-              ><strong id="heading">Kindred</strong></span>
+              ><strong id="heading">Kindred</strong><span id="heading-status" hidden></span></span>
           </button>
           <div class="header-actions">
             <button

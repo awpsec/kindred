@@ -9,6 +9,7 @@ const bundle=path.resolve(__dirname,'../../mobile/ios/KindredCompanion/Web');
  try {
   const page=await browser.newPage({viewport:{width:466,height:780},hasTouch:true}),errors=[];
   page.setDefaultTimeout(10000);
+  page.setDefaultNavigationTimeout(30000);
   page.on('pageerror',e=>errors.push(e.stack));
   // This test reads geometry directly; the general fixture selection sampler
   // assumes single text nodes and throws while clearing a multiline draft.
@@ -33,7 +34,9 @@ const bundle=path.resolve(__dirname,'../../mobile/ios/KindredCompanion/Web');
   for(const scale of [1,1.5,2]){
    await page.evaluate(scale=>dispatchEvent(new CustomEvent('kindred-system-text-size',{detail:{scale}})),scale);
    const sizes=await choice.evaluate(n=>({field:parseFloat(getComputedStyle(n).fontSize),label:parseFloat(getComputedStyle(n.closest('.setting-row').querySelector('.setting-label')).fontSize)}));
-   assert.equal(sizes.field,13*scale);assert.equal(sizes.field,sizes.label,'setting value and label share Dynamic Type sizing');
+   assert.deepEqual(sizes,{field:15*scale,label:17*scale},'Settings values and labels use the same Dynamic Type multiplier as chat previews and names');
+   const preview=await page.locator('.appearance-preview').evaluate(n=>['strong','.appearance-status','.appearance-reply'].map(selector=>parseFloat(getComputedStyle(n.querySelector(selector)).fontSize)));
+   assert.deepEqual(preview,[17*scale,15*scale,16*scale],'The preview uses the iPhone chat sizes');
    const account=page.locator('.settings-account input');assert.equal(await account.evaluate(n=>parseFloat(getComputedStyle(n).fontSize)),13*scale);
   }
   await page.evaluate(()=>dispatchEvent(new CustomEvent('kindred-system-text-size',{detail:{scale:1}})));
@@ -72,7 +75,7 @@ const bundle=path.resolve(__dirname,'../../mobile/ios/KindredCompanion/Web');
   let exported=0;
   // The shared fixture predates the API's explicit artifact kind field.
   await page.route('**/api/workspace-artifacts/duo-document',async r=>{const response=await r.fetch();return r.fulfill({json:{...await response.json(),kind:'document'}});});
-  await page.route('**/api/workspace-artifacts/duo-document/export',r=>{exported++;return r.fulfill({json:{filename:'Duo document.txt',content_type:'text/plain',data_base64:Buffer.from('Exported fixture document').toString('base64')}});});
+  await page.route('**/api/workspace-artifacts/duo-document/export',r=>{exported++;return r.fulfill({json:{filename:'Duo document.docx',content_type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',data_base64:Buffer.from('Exported fixture document').toString('base64')}});});
   await page.route('**/api/workspace-artifacts/duo-document/preview',r=>r.fulfill({status:404,body:'No PDF preview in fixture'}));
   await page.evaluate(()=>{history.pushState({},'', '/artifacts/duo-document');dispatchEvent(new PopStateEvent('popstate'));});
 
@@ -90,14 +93,25 @@ const bundle=path.resolve(__dirname,'../../mobile/ios/KindredCompanion/Web');
    const box=await page.locator('.ios-artifact-document-actions').boundingBox();
    assert(box&&box.width>=44&&box.height>=44&&box.x>=0&&box.x+box.width<=width+1,'native document actions fit');
   }
-  const savedFile=page.waitForEvent('download');await documentAction('Download');assert.equal((await savedFile).suggestedFilename(),'Duo document.txt');assert.equal(exported,1);
+  for(const [format,filename,exportCount] of [['Markdown (.md)','Duo test document.md',0],['Word document (.docx)','Duo document.docx',1]]){
+   await documentAction('Download');
+   const option=page.getByRole('button',{name:format,exact:true});
+   const [file]=await Promise.all([page.waitForEvent('download'),option.click()]);
+   // WebKit on Linux substitutes underscores for spaces in download names.
+   assert.equal(file.suggestedFilename().replaceAll('_',' '),filename);assert.equal(exported,exportCount);
+   const contents=fs.readFileSync(await file.path(),'utf8');
+   assert(contents.startsWith(exportCount?'Exported fixture document':'# Duo test document'));
+  }
   await documentAction('Edit document');
-  const editor=page.locator('.artifact-editor-mount [contenteditable=true]');try{await editor.waitFor();}catch(error){console.log(await page.locator('.artifact-workbench-body').innerText());throw error;}
+  const editor=page.locator('.artifact-markdown-editor').getByRole('textbox',{name:'Document',exact:true});
   await editor.fill('Edited on iOS in the local fixture');
   const previousEditor=await editor.elementHandle();
-  await page.getByRole('button',{name:'Save changes',exact:true}).click();
-  await page.waitForFunction(n=>!n.isConnected,previousEditor);
-  await page.getByRole('button',{name:'Save changes',exact:true}).waitFor();
+  const [update]=await Promise.all([
+   page.waitForResponse(r=>r.url().endsWith('/api/workspace-artifacts/duo-document')&&r.request().method()==='PATCH'),
+   page.getByRole('button',{name:'Save changes',exact:true}).click()
+  ]);
+  assert(update.ok());await page.locator('.artifact-markdown-editor .artifact-save-status:empty').waitFor({state:'attached'});
+  assert(await previousEditor.evaluate(n=>n.isConnected),'Saving keeps the Markdown editor mounted');
   await page.waitForFunction(()=>!!document.querySelector('.artifact-workbench-actions [aria-label="Finish editing"]'));
   const saved=await(await fetch('http://127.0.0.1:'+server.address().port+'/api/workspace-artifacts/duo-document',{headers:{Authorization:'Bearer '+token}})).json();
   assert(saved.source.includes('Edited on iOS in the local fixture'),'mobile edit persists through shared save handler');

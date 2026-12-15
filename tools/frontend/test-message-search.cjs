@@ -44,7 +44,7 @@ const out=process.env.KINDRED_TEST_ARTIFACTS||path.resolve('test-results/message
   await p.locator('#bots').getByRole('button',{name:'Other',exact:true}).click();await p.getByText('Different conversation',{exact:true}).waitFor();assert(!await p.getByRole('button',{name:'Back to results',exact:true}).isVisible());
   await p.locator('#bots').getByRole('button',{name:'Piper',exact:true}).click();await p.locator('[data-message="2"]').waitFor();assert.equal(await p.locator('#prompt').innerText(),draft);
   await p.getByRole('button',{name:'Latest messages',exact:true}).click();await p.locator('[data-message="300"]').waitFor();assert.equal(await p.locator('#prompt').innerText(),draft);
-  phase='gather';await p.reload();await p.locator('#bots').getByRole('button',{name:'Piper',exact:true}).click();await p.locator('[data-progress-group="matched"]').waitFor();
+  phase='gather';await p.reload();await p.locator('#bots').getByRole('button',{name:'Piper',exact:true}).click();await p.locator('[data-progress-group="matched"]').waitFor({state:'attached'}); // Only the newest activity is visible until navigation.
   assert(!await p.locator('[data-message="3"]').isVisible(),'Gather is collapsed until explicit navigation');
   await p.locator('#search-trigger').click();await input.fill('kickoff');await p.getByRole('option').filter({hasText:'Kickoff inside a gathered update'}).click();
   await p.locator('[data-message="3"].quoted-highlight').waitFor();assert(await p.locator('[data-message="3"]').isVisible());

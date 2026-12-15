@@ -7,13 +7,13 @@ const {server,token}=require('./fixtures/desktop.cjs');
  const settled=()=>p.waitForTimeout(450);
  const rects=()=>p.evaluate(()=>{const rect=n=>{const r=n.getBoundingClientRect();return{x:r.x,right:r.right,width:r.width}};return{chip:rect(document.querySelector('#bot-details')),chat:rect(document.querySelector('.conversation'))}});
  for(const width of [1320,1050,900,780]){
-  await p.setViewportSize({width,height:850});await p.mouse.move(0,0);await chip.evaluate(n=>n.blur());await settled();let r=await rects();assert(Math.abs(r.chip.x+r.chip.width/2-r.chat.x-r.chat.width/2)<2,'Closed nametag centered at '+width);
+  await p.setViewportSize({width,height:850});await p.mouse.move(0,0);await chip.evaluate(n=>n.blur());await settled();let r=await rects();assert(Math.abs(r.chip.x-r.chat.x-16)<2,'Closed nametag anchored at '+width);
   await chip.click();await details.locator('.bot-center-heading').waitFor();await settled();
   for(const tab of ['details','library','computer','details']){
    const current=await computer.isVisible()?computer:details;if(tab!=='details'||current===computer)await current.locator('[data-tab='+tab+']').click();await settled();
    const pane=tab==='computer'?computer:details;r=await rects();const box=await pane.boundingBox();assert(Math.abs(r.chip.x-r.chat.x-16)<2,'Open nametag left aligned at '+width+' '+tab);assert(r.chip.right<=box.x,'Nametag clears pane at '+width+' '+tab);await chip.hover();await settled();const hover=await rects();assert(Math.abs(hover.chip.x-r.chip.x)<1,'Hover expansion keeps left edge fixed');assert(hover.chip.right<=box.x,'Hover stays clear of pane');
   }
-  await p.screenshot({path:path.join(out,engine+'-'+width+'-open.png')});await details.getByRole('button',{name:'Close bot center',exact:true}).click();await settled();await p.mouse.move(0,0);await chip.evaluate(n=>n.blur());await settled();r=await rects();assert(Math.abs(r.chip.x+r.chip.width/2-r.chat.x-r.chat.width/2)<2,'Closing re-centers nametag');checks.push({width,openLeft:true,hoverAnchored:true,tabs:true,closeCentered:true});
+  await p.screenshot({path:path.join(out,engine+'-'+width+'-open.png')});await details.getByRole('button',{name:'Close bot center',exact:true}).click();await settled();await p.mouse.move(0,0);await chip.evaluate(n=>n.blur());await settled();r=await rects();assert(Math.abs(r.chip.x-r.chat.x-16)<2,'Closing keeps the identity in place');checks.push({width,openLeft:true,hoverAnchored:true,tabs:true,closeAnchored:true});
  }
  await p.emulateMedia({reducedMotion:'reduce'});assert(await chip.evaluate(n=>getComputedStyle(n).transitionDuration.split(',').every(v=>parseFloat(v)===0)),'Reduced motion disables slide');await p.emulateMedia({reducedMotion:'no-preference'});await p.evaluate(()=>document.documentElement.dataset.motion='off');assert(await chip.evaluate(n=>getComputedStyle(n).transitionDuration.split(',').every(v=>parseFloat(v)===0)),'App reduced motion disables slide');
  // Native iOS must not pick up desktop pane-position rules, even at tablet width.

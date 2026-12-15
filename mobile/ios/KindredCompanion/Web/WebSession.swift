@@ -33,6 +33,7 @@ final class WebPresentationState {
     var route = "chat-list"
     var chatTitle = ""
     var collaboration: NativeCollaborationStatus?
+    var chatStatus: NativeChatStatus?
     var listVisible = false
     var artifactLibraryVisible = false
     var artifactControls: DuoArtifactControls?
@@ -680,6 +681,7 @@ final class WebSession: NSObject {
                     presentation.reduceMotion = body["reduceMotion"] as? Bool == true
                     presentation.route = route
                     presentation.chatTitle = title
+                    presentation.chatStatus = route == "bot-chat" ? (body["status"] as? [String: Any]).flatMap(NativeChatStatus.init) : nil
                     presentation.collaboration = route == "bot-chat" ? (body["collaboration"] as? [String: Any]).flatMap(NativeCollaborationStatus.init) : nil
                     presentation.listVisible = listVisible
                     presentation.artifactLibraryVisible = body["artifactLibraryVisible"] as? Bool == true && ["artifacts", "artifact"].contains(route)

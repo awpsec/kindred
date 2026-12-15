@@ -28,16 +28,19 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    const metrics=await p.locator('#heading').evaluate(n=>({actual:n.clientWidth,needed:n.scrollWidth}));
    assert(metrics.actual>=metrics.needed-1,`Name clipped: ${name} ${JSON.stringify(metrics)}`);
   }
-  const compact=await shell.boundingBox();assert(compact.width<110,'Short names retain compact identity');
+  const compact=await shell.boundingBox();assert(compact.width<170,'Short names retain compact identity');
+  const anchor=await title.boundingBox(),header=await p.locator('.conversation-header').boundingBox();
   await p.screenshot({path:path.join(artifacts,'nametag-idle.png')});
   waits=[{bot_id:'orion',requester_bot_id:'piper',parent_run_id:'run-screenshot'},{bot_id:'perseus',requester_bot_id:'piper',parent_run_id:'run-screenshot'}];
   await row.getByText('Waiting on Orion, Perseus').waitFor();await p.waitForTimeout(350);
-  const expanded=await shell.boundingBox();assert(expanded.width>compact.width+45);assert(expanded.height>compact.height+20);
+  const expanded=await shell.boundingBox();assert.equal(expanded.x,compact.x);assert.equal((await title.boundingBox()).x,anchor.x);
+  assert.equal((await p.locator('.conversation-header').boundingBox()).height,header.height,'Progress never shifts the transcript');
+  assert(await row.evaluate(n=>n.querySelector('span').scrollWidth<=n.querySelector('span').clientWidth+1),'Both helper names fit');
   assert.equal(await x.evaluate(n=>getComputedStyle(n).opacity),'0');
   await title.hover();await p.waitForTimeout(250);assert.equal(await x.evaluate(n=>getComputedStyle(n).opacity),'0','Title hover must not expose interrupt');
   await p.mouse.move(0,840);await p.waitForTimeout(280);await p.screenshot({path:path.join(artifacts,'nametag-waiting.png')});
   await row.hover();await p.waitForTimeout(280);assert.equal(await x.evaluate(n=>getComputedStyle(n).opacity),'1');
-  assert((await shell.boundingBox()).width>expanded.width+15,'Interrupt expands the sides');
+  assert.equal((await shell.boundingBox()).width,expanded.width,'The interrupt control has reserved space');
   await p.screenshot({path:path.join(artifacts,'nametag-interrupt.png')});
   await title.click();await p.waitForTimeout(400);
   const paneShell=await shell.boundingBox(),paneTitle=await title.boundingBox();

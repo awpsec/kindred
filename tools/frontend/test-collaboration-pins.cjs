@@ -47,7 +47,7 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
   const logo=p.locator('#composer-hint .openai-logo:visible');assert.equal(await logo.count(),1);assert.equal(await logo.evaluate(n=>n.getBoundingClientRect().width),27);
   assert.equal(await p.locator('#composer-hint .mention-hint').count(),0);
   for(const name of ['Izabella',group.name]){const display=name===group.name?'#izabella-piper':name;const row=p.locator('#bots').getByRole('button',{name:display,exact:true});await row.hover();await row.locator('..').getByRole('button',{name:'Pin '+name,exact:true}).click();await p.locator('#pinned-bots').getByRole('button',{name:display,exact:true}).waitFor();}
-  assert.equal(await p.locator('#bots').getByRole('button',{name:'Izabella',exact:true}).count(),0);
+  assert.equal(await p.locator('#bots > .nav-entry').getByRole('button',{name:'Izabella',exact:true}).count(),0);
   const tile=p.locator('#pinned-bots').getByRole('button',{name:'#izabella-piper',exact:true});await tile.hover();
   await p.getByRole('tooltip').waitFor();assert((await p.getByRole('tooltip').textContent()).includes('Izabella: Understood. I saved'));
   await p.screenshot({path:path.join(artifacts,`${engine}-pinned-conversation.png`)});

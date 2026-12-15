@@ -46,7 +46,20 @@ const bundle=path.resolve(__dirname,'../../mobile/ios/KindredCompanion/Web');
    const staleAck=await page.evaluate(()=>{const p=__glassMessages.at(-1);return __kindredGlassControls.setActive(p.document,[],p.sequence-1);});
    assert.equal(staleAck,false,'an older geometry acknowledgement cannot reveal duplicate web chrome');
    const morphStart=await page.evaluate(()=>__glassMessages.length);
-   await page.evaluate(()=>{__KINDRED_IOS_TOOLBAR={x:700,y:10,width:250,height:44,identity:{x:720,y:10,width:38,height:38}};Object.assign(__KINDRED_IOS_LAYOUT,{railSide:'none'});dispatchEvent(new Event('kindred-ios-toolbar'));dispatchEvent(new CustomEvent('kindred-ios-layout',{detail:__KINDRED_IOS_LAYOUT}));});
+   // Hold the real handoff animation long enough for the glass bridge to
+   // sample it even when a busy WebKit process skips a display refresh.
+   await page.evaluate(()=>{
+    const animate=Element.prototype.animate;
+    Element.prototype.animate=function(...args){
+     const motion=animate.apply(this,args);
+     if(this.matches('.ios-identity-handoff')){
+      Element.prototype.animate=animate;
+      motion.pause();motion.currentTime=70;
+      requestAnimationFrame(()=>requestAnimationFrame(()=>motion.finish()));
+     }
+     return motion;
+    };
+    __KINDRED_IOS_TOOLBAR={x:700,y:10,width:250,height:44,identity:{x:720,y:10,width:38,height:38}};Object.assign(__KINDRED_IOS_LAYOUT,{railSide:'none'});dispatchEvent(new Event('kindred-ios-toolbar'));dispatchEvent(new CustomEvent('kindred-ios-layout',{detail:__KINDRED_IOS_LAYOUT}));});
    await page.waitForFunction(()=>document.documentElement.dataset.iosToolbarIdentity==='true'&&!document.documentElement.hasAttribute('data-ios-identity-handoff'));
    const morph=await page.evaluate(start=>__glassMessages.slice(start).flatMap(p=>p.controls).filter(c=>c.id==='identity'&&!c.interactive),morphStart);
    assert(morph.some(c=>c.rect[2]>40&&c.rect[2]<identity.rect[2]-2&&c.opacity>0&&c.opacity<1),'native glass follows intermediate nametag morph frames '+JSON.stringify(morph));

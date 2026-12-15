@@ -176,7 +176,8 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
   const previewText=content.querySelector('.connector-email-body')?.textContent?.replace(/\s+/g,' ').trim()||'';
   const attachmentCount=content.querySelectorAll('.connector-attachment-chip').length;
   const terminal=card.status==='completed',mounted=document.querySelector('[data-connector-artifact="'+CSS.escape(card.id)+'"]'),settling=terminal&&mounted?.dataset.emailStatus&&mounted.dataset.emailStatus!=='completed';root.classList.toggle('email-terminal',terminal);root.dataset.emailStatus=card.status;
-  const glyph=name=>button('',()=>{},'',name).querySelector('svg');
+  const glyph=name=>button('',()=>{},'',name).querySelector('svg')||document.createDocumentFragment();
+  if(card.email_send&&!terminal)stateLabel.prepend(glyph('envelope'));
   const toggle=el('button','icon-button email-review-toggle');toggle.type='button';toggle.onclick=event=>{if(model.open&&!model.pinned){model.pinned=true;return;}model.open=!model.open;model.pinned=model.open;model.hoverOff=!model.open;paint(event.detail!==0);if(model.open&&event.detail===0)content.focus({preventScroll:true});};
   const send=[...footer.children].find(b=>b.classList.contains('primary'));
   // A held draft is one card: read it, edit it, discard it or send it here.
@@ -185,9 +186,9 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
    const byText=text=>[...footer.children].find(b=>b.textContent===text);
    const iconize=(b,name,label)=>{if(!b)return;b.replaceChildren(glyph(name));b.className='icon-button email-icon-action email-action-'+name;b.setAttribute('aria-label',label);b.title=label;quick.append(b);};
    const edit=byText('Edit draft');
-   iconize(edit,'edit','Edit draft');iconize(byText('Decline'),'close','Discard draft');
+   iconize(edit,'edit','Edit draft');edit?.append(el('span','','Edit'));iconize(byText('Decline'),'close','Discard draft');
    if(edit){const openEditor=edit.onclick;edit.onclick=event=>{model.open=true;model.pinned=true;paint(false);return openEditor(event);};}
-   if(send){send.replaceChildren(glyph('send'));send.classList.add('email-send-icon');send.setAttribute('aria-label','Send email');send.title='Send email';quick.append(send);}
+   if(send){send.replaceChildren(glyph('send'),el('span','','Send'));send.classList.add('email-send-icon');send.setAttribute('aria-label','Send email');send.title='Send email';quick.append(send);}
   }
   let hoverTimer=0;
   const options=el('div','email-options-panel');options.popover='auto';options.id='email-options-'+card.id;options.setAttribute('role','group');options.setAttribute('aria-label','Email options');

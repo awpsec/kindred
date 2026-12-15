@@ -15,6 +15,12 @@ const {server,token,profileID}=require('./fixtures/duo.cjs');
       const page=await browser.newPage({viewport:{width:1280,height:720},hasTouch:true}),errors=[];page.setDefaultTimeout(12000);
       page.on('pageerror',error=>errors.push(error.message));
       if(version===1)await page.route(origin+'/mobile.js',route=>route.fulfill({contentType:'text/javascript',body:legacy}));
+      await page.route(origin+'/api/bots',async route=>{
+        const response=await route.fetch(),bots=await response.json();
+        bots.find(bot=>bot.id==='piper').profile.pinned=true;
+        await route.fulfill({response,json:bots});
+      });
+      await page.route(origin+'/api/attention',route=>route.fulfill({json:{bots:{},chats:{'dm-piper':{cursor:72,read_cursor:71,latest_message_seq:72,unread:true}},mutes:{}}}));
       await page.addInitScript(({token,profileID,css,js})=>{
         sessionStorage.setItem('kindred-token',token);window.__KINDRED_MOBILE=true;window.__KINDRED_MOBILE_PLATFORM='ios';window.__KINDRED_MOBILE_PROFILE=profileID;window.__KINDRED_NATIVE_SESSION_BOOTSTRAP=true;
         window.__KINDRED_IOS_LAYOUT={topInset:0,bottomInset:0,leftInset:0,rightInset:0,isDuo:true,isDuoInner:true,usesNativeRail:true,isSlab:false,isPortrait:false,viewportHeight:720};
@@ -56,7 +62,7 @@ const {server,token,profileID}=require('./fixtures/duo.cjs');
         assert.equal(await page.locator('html').evaluate(node=>node.classList.contains('pane-resizing')),false);
         assert.equal(await handle.evaluate(node=>node.hasPointerCapture(window.lastSidebarPointer)),false,'cancelled capture is released');
       };
-      assert.equal(await width(),210,'native default stays narrow even when legacy shared UI requests half a display');
+      assert.equal(await width(),260,'native default stays narrow even when legacy shared UI requests half a display');
       assert.equal(await handle.count(),1,'older servers receive one native separator fallback');
       await assertFill();
       assert(await page.locator('.conversation-header').isVisible()&&await page.locator('#bot-details').isVisible(),'inner display retains the centered avatar-and-name tag');
@@ -67,16 +73,17 @@ const {server,token,profileID}=require('./fixtures/duo.cjs');
       await settled();await page.waitForFunction(()=>Math.abs(document.querySelector('#composer').getBoundingClientRect().x-document.querySelector('.conversation').getBoundingClientRect().x-10)<1);
       await assertFill();
       await relay(true,[{kind:'division',active:true,x:600,y:0,width:24,height:720}]);
-      assert.equal(await width(),210,'book pose cannot widen the native sidebar');
+      assert.equal(await width(),260,'book pose cannot widen the native sidebar');
       // Since d4113d3 the writing surface spans book pose; the identity
       // remains on one leaf. A fold must not shrink the user's draft area.
       await assertFill();
       const foldedIdentity=await page.locator('#bot-details').boundingBox();
       assert(foldedIdentity.x>=624||foldedIdentity.x+foldedIdentity.width<=600,'identity stays clear of the active fold');
       await relay(true);await action('chats');await page.waitForFunction(()=>document.querySelector('.sidebar').getClientRects().length===0);await assertFill();
-      await action('chats');await settled();assert.equal(await width(),210);
+      await action('chats');await settled();assert.equal(await width(),260);
       await begin(-180);await page.mouse.up();await clean();assert.equal(await width(),76);
       assert(await sidebar.locator('.bot-info').first().isHidden(),'avatar rail omits labels');
+      assert(await sidebar.locator('.pinned-bot[data-sidebar-id="piper"] .unread-dot').isVisible(),'pinned unread indicators survive the avatar rail');
       const selected=sidebar.locator('.bot-link[aria-label="Vivienne"]');await selected.click();await settled();
       assert.equal(await prompt.evaluate(node=>node.value),'Native sidebar retained draft');
       await relay(false);assert.equal(await page.locator('html').getAttribute('data-ios-native-sidebar'),'false','outer screen clears native rail layout');
@@ -116,6 +123,9 @@ const {server,token,profileID}=require('./fixtures/duo.cjs');
       assert(Math.abs(measuredExtent.sent-measuredExtent.actual)<.5,'native bottom-row query receives the actual visible action-row extent within subpixel rounding: '+JSON.stringify(measuredExtent));
       await page.evaluate(()=>{__KINDRED_IOS_LAYOUT.composerBottomInset=16;dispatchEvent(new CustomEvent('kindred-ios-layout',{detail:__KINDRED_IOS_LAYOUT}));});
       assert.equal(await page.locator('#composer-area').evaluate(node=>getComputedStyle(node).paddingBottom),'24px','native rail uses the measured bottom-row inset16 instead of viewport inset21');
+      // Allow ResizeObserver to publish the changed inset before measuring
+      // whether an identical geometry notification produces another report.
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       const extentCount=await page.evaluate(()=>accountRequests.filter(value=>value.action==='composer-extent').length);
       await page.evaluate(()=>{dispatchEvent(new Event('kindred-native-geometry'));return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));});
       assert.equal(await page.evaluate(()=>accountRequests.filter(value=>value.action==='composer-extent').length),extentCount,'unchanged visible composer extents are deduplicated');
@@ -178,7 +188,7 @@ const {server,token,profileID}=require('./fixtures/duo.cjs');
       await action('newConversation');const chat=page.locator('dialog[aria-label="New chat"]');await chat.waitFor({state:'visible'});assert.equal(await menuCount(),beforeMenus);await chat.getByRole('button',{name:'Close',exact:true}).click();await chat.waitFor({state:'detached'});
       assert.equal(await page.evaluate(()=>__KINDRED_DUO_FIXTURE.snapshot().loadID),retainedLoad);assert.equal(await prompt.evaluate(node=>node.value),'Native sidebar retained draft');assert.deepEqual(errors,[]);
       await page.screenshot({path:path.join(out,`server-v${version}-native-sidebar.png`)});
-      reports.push({serverVersion:version,narrowDefault:210,collapsedRail:76,computerDestination:true,noIndependentComputerResize:true,separatorFallback:true,railSelectionAndOuterInnerRestoration:true,closedPortraitLandscapeNativeRail:true,localizedRailDoesNotShrinkComposer:true,nativeAvatarDetails:true,innerCenteredIdentity:true,outerNativeAvatar:true,explicitNoRailRestoration:true,computerCenterNavigation:true,composerConversationFill:true,foldAvoidance:true,nativeMenuLeaves:true,cancellationCleanup:cancellations,retainedLoadAndDraft:true,errors});
+      reports.push({serverVersion:version,narrowDefault:260,collapsedRail:76,computerDestination:true,noIndependentComputerResize:true,separatorFallback:true,railSelectionAndOuterInnerRestoration:true,closedPortraitLandscapeNativeRail:true,localizedRailDoesNotShrinkComposer:true,nativeAvatarDetails:true,innerCenteredIdentity:true,outerNativeAvatar:true,explicitNoRailRestoration:true,computerCenterNavigation:true,composerConversationFill:true,foldAvoidance:true,nativeMenuLeaves:true,cancellationCleanup:cancellations,retainedLoadAndDraft:true,errors});
       await page.close();
     }
     fs.writeFileSync(path.join(out,'native-sidebar-report.json'),JSON.stringify(reports,null,2));console.log(JSON.stringify({passed:true,engine:'webkit',reports}));

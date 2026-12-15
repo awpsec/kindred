@@ -212,17 +212,17 @@ const resources = path.resolve(__dirname,'../../mobile/ios/KindredCompanion/Web'
     assert(await library.isHidden());
     assert(await library.evaluate(node=>node.inert));
     assert.equal((await workbench.boundingBox()).width,402,'document uses the entire page without a drawer gutter');
-    assert(await page.locator('.artifact-workbench-actions [aria-label="Download"]').isHidden(),'iOS artifacts do not offer Download');
-    for (const label of ['Refresh document']) {
-      const button=page.getByRole('button',{name:label,exact:true});
-      const style=await button.evaluate(node=>({radius:getComputedStyle(node).borderRadius,blur:getComputedStyle(node).backdropFilter,border:getComputedStyle(node).borderTopWidth}));
-      assert.equal(style.radius,'50%'); assert.equal(style.border,'1px'); assert(style.blur.includes('blur'),'document actions share the glass circle styling');
-      const box=await button.boundingBox(); assert(box.width===44 && box.height===44);
-    }
-    assert(await page.locator('.artifact-workbench-actions [aria-label="Edit document"]').isHidden(),'source editing belongs to desktop');
-    await page.locator('.artifact-workbench-actions [aria-label="Edit document"]').evaluate(button=>button.click());
-    assert.equal(await page.locator('.artifact-source-editor').count(),0,'hidden source editing cannot be invoked programmatically');
-    assert(await page.locator('.workspace-artifact-actions>button:first-child').isHidden(),'inline artifact Edit also belongs to desktop');
+    // Refresh, Edit and Download now share a single native menu.
+    const documentActions=page.getByRole('button',{name:'Document actions',exact:true});
+    const glass=await documentActions.evaluate(node=>({radius:getComputedStyle(node).borderRadius,blur:getComputedStyle(node).backdropFilter,border:getComputedStyle(node).borderTopWidth}));
+    assert.equal(glass.radius,'50%'); assert.equal(glass.border,'1px'); assert(glass.blur.includes('blur'),'document actions share the glass circle styling');
+    const actionBox=await documentActions.boundingBox(); assert(actionBox.width===44 && actionBox.height===44);
+    const documentMenu=await openNativeMenu(documentActions);
+    for(const title of ['Refresh document','Edit document','Download'])assert(documentMenu.items.some(item=>item.title===title&&!item.disabled),title);
+    await chooseNative(documentMenu,'Edit document');
+    await page.locator('.artifact-markdown-editor').waitFor({state:'visible'});
+    await chooseNative(await openNativeMenu(documentActions),'Finish editing');
+    await page.locator('.workspace-artifact-stage').waitFor({state:'visible'});
     const documentPreview=await page.locator('.workspace-artifact-stage').innerText();
     await page.getByRole('button',{name:'Back to artifacts',exact:true}).click();
     await page.waitForURL('**/artifacts');
@@ -231,7 +231,7 @@ const resources = path.resolve(__dirname,'../../mobile/ios/KindredCompanion/Web'
     assert.equal(await page.locator('.workspace-artifact-stage').innerText(),documentPreview,'returning through the list retains the preview');
     await page.getByRole('button',{name:'Back to artifacts',exact:true}).click();
     const createMenu=await openNativeMenu(artifactAdd);
-    assert.deepEqual(createMenu.items.map(item=>item.title),['New doc','New sheet','New slides','New app','New folder']);
+    assert.deepEqual(createMenu.items.map(item=>item.title),['New doc','New Markdown','New sheet','New slides','New app','New folder']);
     await chooseNative(createMenu,'New doc');
     await page.getByRole('textbox',{name:'Artifact title',exact:true}).fill('Created on mobile');
     await page.locator('.artifact-new-dialog').getByRole('button',{name:'Create',exact:true}).click();

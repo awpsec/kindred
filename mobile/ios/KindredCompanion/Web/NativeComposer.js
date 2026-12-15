@@ -17,6 +17,14 @@ window.__kindredCreateNativeComposer=({documentID,schedule,allowed,beforeAction=
     if(current&&current.startContainer===r.startContainer&&current.startOffset===r.startOffset&&current.endContainer===r.endContainer&&current.endOffset===r.endOffset)return;
     s.removeAllRanges();s.addRange(r);
   };
+  // The shared editor checks the presence of data-composing. The string
+  // "false" would suppress shortcuts after a commit, including one where
+  // UIKit only changes the selection and the marked text stays identical.
+  const setComposing=marked=>{
+    if(marked===(editor.dataset.composing==='true'))return;
+    if(marked)editor.dataset.composing='true';else delete editor.dataset.composing;
+    editor.dispatchEvent(new Event(marked?'compositionstart':'compositionend',{bubbles:true}));
+  };
   const write=(text,range,composing=false)=>{
     if(typeof text!=='string'||text.length>256000)return false;
     const changed=value()!==text;
@@ -33,7 +41,8 @@ window.__kindredCreateNativeComposer=({documentID,schedule,allowed,beforeAction=
         }
       }
     }
-    select(range);editor.dataset.composing=String(composing);
+    select(range);
+    setComposing(composing);
     if(changed)editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',isComposing:composing}));
     return true;
   };
@@ -50,7 +59,7 @@ window.__kindredCreateNativeComposer=({documentID,schedule,allowed,beforeAction=
   const snapshot=covered=>{
     if(covered||!allowed()||!visible(form))return null;
     const next=contextKey();if(!next)return null;
-    if(next!==context){context=next;ack=0;}
+    if(next!==context){if(active)setComposing(false);context=next;ack=0;}
     actions.clear();const items=[],commandMenu=document.querySelector('#command-options');
     commandMenu?.toggleAttribute('data-ios-native-popup',active);
     const suggestions=[form.querySelector('#mention-options:not([hidden])'),commandMenu?.hidden?null:commandMenu].find(visible);
@@ -104,7 +113,7 @@ window.__kindredCreateNativeComposer=({documentID,schedule,allowed,beforeAction=
       if(transferFocus)request(true);
     }else{
       if(saved){for(const [attribute,v] of [['contenteditable',saved.editable],['tabindex',saved.tabindex]])v===null?editor.removeAttribute(attribute):editor.setAttribute(attribute,v);saved.aria===null?form.removeAttribute('aria-hidden'):form.setAttribute('aria-hidden',saved.aria);}
-      delete form.dataset.iosNativeComposer;delete form.dataset.iosNativeFocused;window.__KINDRED_NATIVE_COMPOSER_FOCUSED=false;delete editor.dataset.composing;saved=null;
+      delete form.dataset.iosNativeComposer;delete form.dataset.iosNativeFocused;window.__KINDRED_NATIVE_COMPOSER_FOCUSED=false;setComposing(false);saved=null;
     }
   };
   const perform=command=>{
@@ -115,7 +124,10 @@ window.__kindredCreateNativeComposer=({documentID,schedule,allowed,beforeAction=
     // is allowed to replace the authoritative draft.
     if(command.action==='edit'||command.revision>ack){
       if(!write(command.text,command.selection,command.composing))return false;ack=command.revision;
-    }else if(value()===command.text)select(command.selection);
+    }else if(value()===command.text){
+      select(command.selection);
+      if(typeof command.composing==='boolean')setComposing(command.composing);
+    }
     if(command.action==='focus'){
       window.__KINDRED_NATIVE_COMPOSER_FOCUSED=command.focused===true;
       form.toggleAttribute('data-ios-native-focused',command.focused===true);

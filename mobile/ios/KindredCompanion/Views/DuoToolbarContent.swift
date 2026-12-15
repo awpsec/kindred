@@ -232,7 +232,7 @@ private final class RailScrollView: UIScrollView {
             b.accessibilityIdentifier = item.id == "identity" ? "kindred-bot-identity" : "kindred-duo-" + item.id
             if let avatar = b as? MeasuredAvatarButton {
                 avatar.frameChanged = { [weak session] in session?.updateToolbarIdentityFrame(inWindow: $0) }
-                avatar.apply(collaboration: session.presentation.collaboration) { [weak session] in session?.interruptCollaboration(key: $0) }
+                avatar.apply(collaboration: session.presentation.collaboration, status: session.presentation.chatStatus) { [weak session] in session?.interruptCollaboration(key: $0) }
             } else {
                 b.menu = item.menu
                 b.showsMenuAsPrimaryAction = item.menu != nil

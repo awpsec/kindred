@@ -105,17 +105,23 @@ final class MeasuredAvatarButton: UIButton {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
     private var collaborationState: NativeCollaborationStatus?
+    private var chatStatus: NativeChatStatus?
     func setAvatar(_ image: UIImage?) {
         avatarImage = image
         refreshImage()
     }
-    func apply(collaboration: NativeCollaborationStatus?, interrupt: @escaping (String) -> Void) {
-        guard collaborationState != collaboration else { return }
+    func apply(collaboration: NativeCollaborationStatus?, status: NativeChatStatus? = nil, interrupt: @escaping (String) -> Void) {
+        guard collaborationState != collaboration || chatStatus != status else { return }
         collaborationState = collaboration
-        accessibilityValue = collaboration?.label
+        chatStatus = status
+        accessibilityValue = status?.label ?? collaboration?.label
         accessibilityHint = collaboration == nil ? nil : "Touch and hold for collaboration controls"
         menu = collaboration?.menu(interrupt: interrupt)
-        badgeKind = collaboration?.kind
+        switch status?.tone {
+        case .working: badgeKind = "running"
+        case .review: badgeKind = "review"
+        default: badgeKind = collaboration?.kind
+        }
         refreshImage()
     }
     private func refreshImage() {
@@ -135,11 +141,22 @@ final class MeasuredAvatarButton: UIButton {
             // The ring matches the rail so the chip reads as cut out of the avatar.
             (dark ? UIColor(white: 0.08, alpha: 1) : UIColor(white: 0.97, alpha: 1)).setFill()
             UIBezierPath(ovalIn: chip).fill()
-            (dark ? UIColor(white: 0.30, alpha: 1) : UIColor(white: 0.82, alpha: 1)).setFill()
+            let symbol: String, fill: UIColor, ink: UIColor
+            switch kind {
+            case "review":
+                symbol = "exclamationmark"; fill = .systemOrange; ink = .black
+            case "running":
+                symbol = "waveform"; fill = .systemGreen; ink = .black
+            default:
+                symbol = kind == "working" ? "arrow.triangle.branch" : "hourglass"
+                fill = UIColor(white: dark ? 0.30 : 0.82, alpha: 1)
+                ink = dark ? .white : .black
+            }
+            fill.setFill()
             UIBezierPath(ovalIn: chip.insetBy(dx: ring, dy: ring)).fill()
-            let glyph = UIImage(systemName: kind == "working" ? "arrow.triangle.branch" : "hourglass",
+            let glyph = UIImage(systemName: symbol,
                                 withConfiguration: UIImage.SymbolConfiguration(pointSize: 7.5, weight: .bold))?
-                .withTintColor(dark ? .white : .black, renderingMode: .alwaysOriginal)
+                .withTintColor(ink, renderingMode: .alwaysOriginal)
             if let glyph {
                 glyph.draw(in: CGRect(x: chip.midX - glyph.size.width / 2, y: chip.midY - glyph.size.height / 2,
                                       width: glyph.size.width, height: glyph.size.height))

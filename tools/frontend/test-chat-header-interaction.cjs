@@ -12,11 +12,12 @@ const assert=require('node:assert/strict');
    await page.locator('#heading').evaluate((n,name)=>n.textContent=name,name);await page.mouse.move(0,0);await page.waitForTimeout(240);
    const before=await chip.boundingBox();
    const sample=()=>page.evaluate(async()=>{const n=document.querySelector('#bot-details'),frames=[],start=performance.now();while(performance.now()-start<280){const r=n.getBoundingClientRect();frames.push({x:r.x,width:r.width,hover:n.matches(':hover')});await new Promise(requestAnimationFrame);}return frames;});
-   // The left edge and avatar must remain stationary while the right extends.
+   // Reserve the chevron at rest. Hover must keep both edges stationary.
    await page.mouse.move(before.x+3,before.y+before.height/2);
    let frames=await sample();assert(frames.every(r=>r.hover),'Hover must not drop when pointing near the leading edge');
    assert(Math.max(...frames.map(r=>Math.abs(r.x-before.x)))<.75,'Hover entrance must not rubberband: '+JSON.stringify({platform,name,before,frames}));
-   const open=await chip.boundingBox();assert(open.width>before.width+18,'Chevron makes room on the right');
+   const open=await chip.boundingBox();assert(Math.abs(open.width-before.width)<.75,'Chevron has dedicated space');
+   const actions=await page.locator('.header-actions').boundingBox();assert(open.x+open.width<=actions.x-7,'Title and actions stay separate');
    await page.mouse.move(0,0);frames=await sample();assert(Math.max(...frames.map(r=>Math.abs(r.x-before.x)))<.75,'Hover exit must stay anchored: '+JSON.stringify({platform,name,before,frames}));
    for(let i=0;i<4;i++){await page.mouse.move(before.x+3,before.y+before.height/2);await page.waitForTimeout(35);await page.mouse.move(0,0);await page.waitForTimeout(35);}
    await page.waitForTimeout(240);assert(Math.abs((await chip.boundingBox()).x-before.x)<.75,'Rapid reversals settle at the original edge');
@@ -24,8 +25,8 @@ const assert=require('node:assert/strict');
   await page.locator('#heading').evaluate(n=>n.textContent='Piper');await page.waitForTimeout(240);
   const header=await page.locator('.conversation-header').boundingBox(),tag=await chip.boundingBox();
   await page.evaluate(()=>calls.length=0);
-  for(const x of [header.x+12,tag.x-20,tag.x+tag.width+30,header.x+header.width-12])await page.mouse.click(x,header.y+22);
-  assert.deepEqual(await page.evaluate(()=>calls),['drag','drag','drag','drag'],'Both sides of the floating tag drag the '+platform+' window');
+  for(const x of [header.x+12,tag.x+tag.width+30,header.x+header.width/2,header.x+header.width-12])await page.mouse.click(x,header.y+22);
+  assert.deepEqual(await page.evaluate(()=>calls),['drag','drag','drag','drag'],'The unused header area drags the '+platform+' window');
   await page.evaluate(()=>calls.length=0);await chip.click();await page.locator('#details-panel').waitFor();
   assert(!(await page.evaluate(()=>calls)).includes('drag'),'Nametag click opens details without dragging');
   await page.waitForTimeout(250);const moved=await chip.boundingBox(),h=await page.locator('.conversation-header').boundingBox();

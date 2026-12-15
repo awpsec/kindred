@@ -39,7 +39,10 @@ const {server,token,profileID}=require('./fixtures/duo.cjs');
   assert.equal(await call('edit',{revision:0,text:'Stale edit'}),false);
   assert.equal(await page.locator('#prompt').evaluate(n=>n.value),'Native 🦋 draft');
   assert.equal(await call('key',{key:'Enter'}),false,'Return without a completion cannot submit');
-  assert(await call('edit',{revision:2,text:'@',selection:[1,0]}));
+  assert(await call('edit',{revision:2,text:'@',selection:[1,0],composing:true}));
+  assert(await page.locator('#mention-options').isHidden(),'marked text is left to the input method');
+  assert(await call('selection',{revision:2,text:'@',selection:[1,0],composing:false}));
+  assert.equal(await page.locator('#prompt').getAttribute('data-composing'),null,'a same-string IME commit restores shortcuts');
   await page.waitForFunction(()=>{const c=nativeMessages.filter(m=>m.composer).at(-1)?.composer;return c?.popup?.height>0&&c.items.some(i=>i.kind==='suggestion');});
   assert((await model()).composer.popup.height>0,'native suggestions keep their real scroll area');
   assert(await call('key',{key:'Enter',revision:2,text:'@',selection:[1,0]}));
@@ -86,10 +89,12 @@ const {server,token,profileID}=require('./fixtures/duo.cjs');
    await page.evaluate(c=>nativeAccent(c),color);
    await page.waitForFunction(({rgb,ink})=>{const item=nativeMessages.filter(m=>m.composer).at(-1)?.composer.items.find(i=>i.symbol==='arrow.up');return item?.background?.every((v,i)=>Math.abs(v-rgb[i])<.001)&&item?.foreground?.every((v,i)=>Math.abs(v-ink[i])<.001);},{rgb,ink});
   }
+  assert(await call('edit',{revision:8,text:'新',selection:[1,0],composing:true}));
   await page.evaluate(()=>document.querySelector('#settings-button').click());await page.locator('#settings-dialog[open]').waitFor();
   await page.waitForFunction(()=>!document.querySelector('#composer').hasAttribute('data-ios-native-composer'));
   assert.equal(await page.locator('#prompt').getAttribute('contenteditable'),'true');
   assert.equal(await page.evaluate(()=>__KINDRED_NATIVE_COMPOSER_FOCUSED),false);
+  assert.equal(await page.locator('#prompt').getAttribute('data-composing'),null,'revocation clears pending marked text');
   assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,nativeModelBridge:true,botAccentProjection:true,unicodeDraft:true,staleContextRejected:true,staleRevisionRejected:true,retainedResize:true,oneSend:true,nativeSlashLoadingFilteringSelection:true,completionCaretAndSuffix:true,emptyCommandStatus:true,modalRevocation:true,noSyntheticScrollbar:true}));
  }finally{await browser.close();server.closeAllConnections();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close();});

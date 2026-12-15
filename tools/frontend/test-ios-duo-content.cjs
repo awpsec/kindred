@@ -70,10 +70,10 @@ const close=(a,b,why)=>assert(Math.abs(a-b)<1,`${why}: ${a} != ${b}`);
       await action('back');await page.locator('#details-panel').waitFor({state:'hidden'});await settled();close((await sidebar.boundingBox()).width,totalRail,'Back preserves the safe avatar rail');
       assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('kindred-ios-sidebar-v1:'+__KINDRED_MOBILE_PROFILE)).width),76,'Details, gear and Back retain the stored 76px content preference');
       await handle.dispatchEvent('keydown',{key:'End',bubbles:true});await settled();
-      assert((await sidebar.boundingBox()).width<=1280/4+1,'native list width never exceeds one quarter of the viewport');
+      close((await sidebar.boundingBox()).width,Math.floor(1280*.28),'End expands the two-pane list to its 28% cap');
       await page.setViewportSize({width:867,height:720});await page.evaluate(()=>{Object.assign(__KINDRED_NATIVE_GEOMETRY,{width:867,windowWidth:945,reservedRegions:[{kind:'division',active:false,x:433.5,y:0,width:28,height:720}]});dispatchEvent(new Event('kindred-native-geometry'));});await settled();
-      assert(Number(await handle.getAttribute('aria-valuemax'))<=Math.floor(867/4)-leading,'the content separator maximum excludes the leading native reserve');
-      assert((await sidebar.boundingBox()).width<=Math.floor(867/4)+1,'the actual sidebar respects the fractional viewport maximum');
+      assert.equal(Number(await handle.getAttribute('aria-valuemax')),Math.floor(867*.28)-leading,'the content separator maximum excludes the leading native reserve');
+      close((await sidebar.boundingBox()).width,Math.floor(867*.28),'the actual sidebar respects the fractional viewport maximum');
       await relay(true);
       await handle.dispatchEvent('keydown',{key:'Home',bubbles:true});await settled();close((await sidebar.boundingBox()).width,totalRail,'Home restores the safe rail');
       const content=await page.evaluate(()=>{
@@ -161,7 +161,7 @@ const close=(a,b,why)=>assert(Math.abs(a-b)<1,`${why}: ${a} != ${b}`);
       await page.evaluate(()=>{Object.assign(__KINDRED_IOS_LAYOUT,{isDuoInner:true,isSlab:false,isPortrait:false,keyboardVisible:true});dispatchEvent(new CustomEvent('kindred-ios-layout',{detail:__KINDRED_IOS_LAYOUT}));});
       await settled();close((await rect('.conversation>.composer-area')).width,(await rect('.conversation')).width,'an opened keyboard-shortened viewport retains the full composer lane');
       assert.deepEqual(errors,[]);await page.screenshot({path:path.join(out,`v${version}-${side}.png`)});
-      reports.push({serverVersion:version,railSide:side,safeRailTotal:totalRail,railPreference:76,railPersistsThroughDetailsGearBack:true,detailsOverlay:true,quarterWidthMaximum:true,historyClearRailLatestCentered:true,fullComposerLane:true,connectedCanvasClearRail:true,computerSharesBotCenter:true,controlledGutterPointer:true,cancelledTouchGuard:true,fixedListMargins:true,stableWidthDuringReorder:true,stableWidthDuringScroll:true,searchSafeSide:true,reducedMotion:true,nativeDockReduceMotion:true,nativeViewportContour:true,closedLandscapeCompactComposer:true,liveComposerBackdrop:true,nativeScrollIndicator:true,innerKeyboardFullComposer:true});await page.close();
+      reports.push({serverVersion:version,railSide:side,safeRailTotal:totalRail,railPreference:76,railPersistsThroughDetailsGearBack:true,detailsOverlay:true,twoPaneWidthMaximum:0.28,historyClearRailLatestCentered:true,fullComposerLane:true,connectedCanvasClearRail:true,computerSharesBotCenter:true,controlledGutterPointer:true,cancelledTouchGuard:true,fixedListMargins:true,stableWidthDuringReorder:true,stableWidthDuringScroll:true,searchSafeSide:true,reducedMotion:true,nativeDockReduceMotion:true,nativeViewportContour:true,closedLandscapeCompactComposer:true,liveComposerBackdrop:true,nativeScrollIndicator:true,innerKeyboardFullComposer:true});await page.close();
     }
     fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(reports,null,2));console.log(JSON.stringify({passed:true,engine:'webkit',reports}));
   }finally{await browser.close();server.closeAllConnections();server.close();}

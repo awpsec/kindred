@@ -18,9 +18,45 @@ const {server,token}=require('./fixtures/desktop.cjs');
   ]}}));
   console.log('Opening fixture');await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'domcontentloaded'});await page.locator('#bots').getByRole('button',{name:'Piper',exact:true}).waitFor();console.log('Opening settings');await page.locator('#settings-button').evaluate(n=>n.click());
   const accent=page.locator('select[aria-label="Accent color"]');await accent.waitFor();
-  const theme=page.locator('.general-settings-form select').filter({has:page.locator('option[value="dark"]')});
+  const theme=page.getByRole('combobox',{name:'Theme',exact:true});
+  const tiles=page.getByRole('group',{name:'Theme previews'}),sample=page.getByRole('group',{name:'Sample conversation'});
+  const reply=sample.locator('.appearance-reply'),sent=sample.locator('.appearance-sent');
+  const size=page.getByRole('combobox',{name:'Text size'}),style=page.getByRole('combobox',{name:'Bot messages'});
+  const save=async change=>{
+   const [response]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/settings')&&r.request().method()==='PUT'),change()]);
+   assert(response.ok());return response.json();
+  };
+  const background=el=>el.evaluate(n=>getComputedStyle(n).backgroundColor);
+  assert.deepEqual(await tiles.getByRole('button').allTextContents(),['Light','Dark','Auto']);
+  assert.equal(await tiles.getByRole('button',{pressed:true}).innerText(),'Dark');
+  assert.equal(await sample.locator('strong').innerText(),'Piper');
+  assert.equal(await sample.locator('.character').getAttribute('data-bot-id'),'piper');
+  assert.equal(await background(sent),await background(page.locator('.accent-control .accent-swatch')));
+  const auto=tiles.getByRole('button',{name:'Auto'});
+  await auto.focus();assert.equal((await save(()=>auto.press('Space'))).theme,'system');
+  assert.equal(await auto.getAttribute('aria-pressed'),'true');assert.equal(await theme.inputValue(),'system');
+  for(const colorScheme of ['light','dark']){
+   await page.emulateMedia({colorScheme});
+   await page.waitForFunction(mode=>document.documentElement.dataset.theme===mode,colorScheme);
+   assert.equal(await auto.getAttribute('aria-pressed'),'true');
+  }
+  const original=await size.inputValue();
+  for(const scale of ['100','115','125','150']){
+   await size.selectOption(scale);
+   assert.equal(await reply.evaluate(n=>parseFloat(getComputedStyle(n).fontSize)),15*Number(scale)/100);
+  }
+  await size.selectOption(original);await style.selectOption('prose');
+  assert.equal(await background(reply),'rgba(0, 0, 0, 0)');
+  await style.selectOption('bubbles');assert.notEqual(await background(reply),'rgba(0, 0, 0, 0)');
+  const motion=page.getByRole('switch',{name:'Reduce motion',exact:true});
+  await save(()=>motion.check());
+  assert.equal(await sample.evaluate(n=>n.getAnimations({subtree:true}).filter(a=>a.playState==='running').length),0);
+  await save(()=>motion.uncheck());
   for(const mode of ['dark','light']){
-   console.log('Capturing '+mode);await theme.selectOption(mode);await page.waitForTimeout(650);
+   console.log('Capturing '+mode);
+   const card=tiles.locator('button[value="'+mode+'"]');
+   assert.equal((await save(()=>mode==='dark'?card.click():theme.selectOption(mode))).theme,mode);
+   assert.equal(await card.getAttribute('aria-pressed'),'true');assert.equal(await theme.inputValue(),mode);
    assert.equal(await page.locator('html').getAttribute('data-theme'),mode);
    const filter=await page.locator('.settings-header-art').evaluate(n=>getComputedStyle(n).filter);assert.equal(filter,mode==='dark'?'grayscale(1)':'none');
    const artwork=page.locator('.settings-header-art');
@@ -33,10 +69,11 @@ const {server,token}=require('./fixtures/desktop.cjs');
    assert.equal(await artwork.evaluate(n=>getComputedStyle(n).opacity),mode==='dark'?'0.24':'0.65');
    await page.locator('#settings-dialog').screenshot({path:path.join(out,'general-'+mode+'.png')});
    await accent.click();await page.getByRole('listbox',{name:'Accent color'}).waitFor();
-   assert.equal(await page.locator('.themed-select-option .accent-swatch').count(),6);
+   assert.deepEqual(await page.locator('.themed-select-option .accent-swatch + span').allTextContents(),['Bot based','Monochrome','Blue','Green','Orange','Purple','Pink']);
    await page.locator('#settings-dialog').screenshot({path:path.join(out,'accent-menu-'+mode+'.png')});
    await page.getByRole('listbox',{name:'Accent color'}).getByRole('option',{name:'Blue',exact:true}).click();await page.waitForTimeout(650);
    assert.equal(await page.locator('html').getAttribute('data-accent'),'blue');
+   assert.equal(await background(sent),'rgb(23, 107, 209)');
    await page.locator('#settings-close').click();await page.waitForTimeout(250);
    await page.locator('#prompt').fill('That sounds good. Let’s work through the first question.');
    await page.screenshot({path:path.join(out,'chat-blue-'+mode+'.png')});
@@ -49,6 +86,6 @@ const {server,token}=require('./fixtures/desktop.cjs');
    await page.locator('#details-close').click();
    await page.locator('#settings-button').evaluate(n=>n.click());await accent.waitFor();
   }
-  assert.deepEqual(errors,[]);console.log(JSON.stringify({engine,screenshots:8,accessibleLabels:true,focusIndicator:true,initiativePresent:true,themes:['dark','light'],accentOptions:6,blueAccent:true,source:'Real app with local fixture content'}));
+  assert.deepEqual(errors,[]);console.log(JSON.stringify({engine,screenshots:8,accessibleLabels:true,focusIndicator:true,initiativePresent:true,themes:['dark','light','system'],accentOptions:7,liveSample:true,blueAccent:true,source:'Real app with local fixture content'}));
  }finally{await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
 })().catch(e=>{console.error(e);process.exitCode=1});

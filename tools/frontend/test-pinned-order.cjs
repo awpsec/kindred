@@ -12,7 +12,7 @@ const {server,token}=require('./fixtures/desktop.cjs'),{chromium,webkit}=require
  assert.deepEqual(await order(),['chats:team','bots:piper','bots:second']);assert.equal(p.url(),before);
  assert.equal(await p.locator('.file-drag-over').count(),0);
  await p.reload();await p.locator('#pinned-bots .pinned-entry').nth(2).waitFor();assert.deepEqual(await order(),['chats:team','bots:piper','bots:second']);
- await p.locator('[data-pin-key="chats:team"] > .pinned-bot').dragTo(p.locator('[data-pin-key="bots:second"]'),{sourcePosition:{x:10,y:10},targetPosition:{x:75,y:20}});
+ await p.locator('[data-pin-key="chats:team"] > .pinned-bot').dragTo(p.locator('[data-pin-key="bots:second"]'),{sourcePosition:{x:10,y:10},targetPosition:{x:12,y:48}});
  assert.deepEqual(await order(),['bots:piper','bots:second','chats:team']);
  await p.unrouteAll({behavior:'ignoreErrors'});
  console.log('PASS mixed DM/chat drag ordering, before/after placement, reload persistence, no navigation or attachment overlay');

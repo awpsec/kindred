@@ -20,8 +20,8 @@ export function createNavigationSearch({getItems=()=>[],search,renderIcon,onErro
   const list=el('div','navigation-search-results'),status=el('div','navigation-search-status'),footer=el('div','navigation-search-footer');
   const id='navigation-search-'+Math.random().toString(36).slice(2),mac=/Mac|iPhone|iPad/.test(navigator.platform),mod=shortcutLabel||(mac?'⌘':'Ctrl');
   dialog.setAttribute('aria-label','Search Kindred');list.id=id+'-results';list.setAttribute('role','listbox');list.setAttribute('aria-label','Search results');
-  input.type='search';input.maxLength=160;input.placeholder='Search messages, conversations and actions';input.autocomplete='off';input.spellcheck=false;
-  input.setAttribute('aria-label','Search messages, conversations and actions');input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');input.setAttribute('aria-controls',list.id);input.setAttribute('aria-expanded','false');
+  input.type='search';input.maxLength=160;input.placeholder='Search Kindred';input.autocomplete='off';input.spellcheck=false;
+  input.setAttribute('aria-label','Search messages, conversations, artifacts and actions');input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');input.setAttribute('aria-controls',list.id);input.setAttribute('aria-expanded','false');
   const glass=el('span','navigation-search-glass');glass.setAttribute('aria-hidden','true');glass.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10.7" cy="10.7" r="6.7"/><path d="m16 16 4.5 4.5"/></svg>';
   const close=el('button','navigation-search-close','×');close.type='button';close.setAttribute('aria-label','Close search');
   heading.append(glass,input,close);status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.hidden=true;
@@ -41,20 +41,33 @@ export function createNavigationSearch({getItems=()=>[],search,renderIcon,onErro
     const local=matchNavigationItems(getItems()||[],input.value),ids=new Set(local.map(item=>item.id));
     rows=[...local,...remote.filter(item=>item?.id&&typeof item.run==='function'&&!ids.has(item.id)&&ids.add(item.id))].slice(0,80);
     const previous=list.scrollTop,fragment=document.createDocumentFragment();let group=null;
+    const terms=input.value.trim().split(/\s+/).filter(Boolean).sort((a,b)=>b.length-a.length);
+    const pattern=terms.length?new RegExp('('+terms.map(term=>term.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','giu'):null;
+    function matchedText(cls,text){
+      const span=el('span',cls);
+      const parts=pattern?String(text).split(pattern):[text];
+      for(const [i,part] of parts.entries())span.append(i%2?el('mark','',part):document.createTextNode(part));
+      return span;
+    }
     for(const [index,item]of rows.entries()){
       if(item.group&&item.group!==group){group=item.group;const label=el('div','navigation-search-group',group);label.setAttribute('role','presentation');fragment.append(label);}
       const row=el('button','navigation-search-result');row.type='button';row.tabIndex=-1;row.id=id+'-item-'+index;row.dataset.itemId=item.id;row.setAttribute('role','option');
       const picture=el('span','navigation-search-icon'),copy=el('span','navigation-search-copy'),title=el('span','navigation-search-title');
       const art=renderIcon?.(item)||item.icon;if(art instanceof Node)picture.append(art);else picture.textContent='⌕';picture.setAttribute('aria-hidden','true');
-      title.append(el('span','navigation-search-name',item.title||'Untitled'));if(item.label)title.append(el('span','navigation-search-tag',item.label));copy.append(title);
-      if(item.subtitle)copy.append(el('span','navigation-search-description',item.subtitle));
+      if(item.tone)row.dataset.tone=item.tone;
+      title.append(matchedText('navigation-search-name',item.title||'Untitled'));
+      if(item.label)title.append(matchedText('navigation-search-tag',item.label));
+      copy.append(title);
       if(item.excerpt){
-        row.classList.add('is-message');const excerpt=el('span','navigation-search-excerpt');
-        const terms=input.value.trim().split(/\s+/).filter(Boolean).sort((a,b)=>b.length-a.length);
-        const pattern=terms.length?new RegExp('('+terms.map(term=>term.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','giu'):null;
-        for(const part of pattern?String(item.excerpt).split(pattern):[String(item.excerpt)])excerpt.append(pattern&&terms.some(term=>term.toLocaleLowerCase()===part.toLocaleLowerCase())?el('mark','',part):document.createTextNode(part));
-        copy.append(excerpt);
-      }row.append(picture,copy);
+        row.classList.add('is-message');
+        if(item.subtitle)title.append(el('span','navigation-search-byline',item.subtitle));
+        copy.append(matchedText('navigation-search-excerpt',item.excerpt));
+      }else if(item.subtitle){
+        const preview=matchedText('navigation-search-description',item.subtitle);
+        if(item.tone==='working')preview.prepend(el('span','everyday-wave'));
+        copy.append(preview);
+      }
+      row.append(picture,copy);
       if(index<9)row.append(el('kbd','navigation-search-shortcut',mod+String(index+1)));
       row.addEventListener('pointermove',event=>{if(event.pointerType!=='touch'&&selectedId!==item.id)select(item.id);});
       row.addEventListener('click',()=>activate(item));fragment.append(row);
@@ -93,10 +106,11 @@ export function createNavigationSearch({getItems=()=>[],search,renderIcon,onErro
     closing=true;invalidate();input.setAttribute('aria-expanded','false');animation?.cancel();
     const leaving=!reduced()?dialog.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-4px) scale(.99)'}],{duration:100,easing:'ease-in'}):null;
     animation=leaving;if(leaving)try{await leaving.finished;}catch{return false;}
-    if(!closing||destroyed)return false;dialog.close();animation=null;closing=false;remote=[];announce('');
+    if(!closing||destroyed)return false;dialog.close();animation=null;closing=false;remote=[];rows=[];list.replaceChildren();announce('');
     if(origin?.isConnected&&!origin.closest('[hidden]'))origin.focus({preventScroll:true});origin=null;return true;
   }
   function keydown(event){
+    if(event.isComposing||event.keyCode===229)return;
     if(shortcut&&(event.metaKey||event.ctrlKey)&&!event.altKey&&event.key.toLowerCase()==='k'){
       if(document.querySelector('dialog[open]')&&!dialog.open)return;
       event.preventDefault();event.stopPropagation();if(dialog.open)void hide();else open();return;

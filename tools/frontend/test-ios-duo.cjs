@@ -261,7 +261,7 @@ const inner = {width:867,height:645,windowWidth:945,windowHeight:685};
     await action('artifacts');await page.waitForURL('**/artifacts');
     await page.locator('[data-artifact-id="duo-document"]').waitFor({state:'visible'});await settled();
     const artifactAdd=await nativeAdd('.artifact-studio-library','.artifact-add-menu');
-    assert.deepEqual(artifactAdd.items.map(item=>item.title),['New doc','New sheet','New slides','New app','New folder']);
+    assert.deepEqual(artifactAdd.items.map(item=>item.title),['New doc','New Markdown','New sheet','New slides','New app','New folder']);
     await chooseNative(artifactAdd,'New sheet');
     const artifactForm=page.locator('.artifact-new-dialog');
     await artifactForm.waitFor({state:'visible'});
@@ -326,7 +326,7 @@ const inner = {width:867,height:645,windowWidth:945,windowHeight:685};
     const tabletop={kind:'division',x:0,y:300,width:inner.width,height:28};
     await relay(inner,{regions:[division]});
     const bookList=await page.locator('.sidebar').boundingBox(),bookChat=await page.locator('.conversation').boundingBox();
-    assert(Math.abs(bookList.width-210)<2,'book list stays narrow instead of consuming a fold half');
+    assert(Math.abs(bookList.width-Math.floor(inner.width*.28))<2,'book list stays narrow instead of consuming a fold half');
     assert(Math.abs(bookChat.x-(bookList.x+bookList.width))<2,'book conversation retains the space after its narrow list');
     const bookComposer=await page.locator('#composer').boundingBox();
     assert(bookComposer.x<division.x&&bookComposer.x+bookComposer.width>division.x+division.width,'book composer spans both leaves of the chat');
@@ -337,7 +337,7 @@ const inner = {width:867,height:645,windowWidth:945,windowHeight:685};
     await relay(inner,{regions:[division],insets:{top:0,right:21,bottom:0,left:12}});
     const paddedList=await page.locator('.sidebar').boundingBox(),paddedChat=await page.locator('.conversation').boundingBox();
     assert.equal(paddedList.x,0,'native rail content extends below localized system chrome');
-    assert(Math.abs(paddedList.width-210)<2,'asymmetric padding must retain the narrow list');
+    assert(Math.abs(paddedList.width-Math.floor(inner.width*.28))<2,'asymmetric padding must retain the narrow list');
     assert(Math.abs(paddedChat.x-(paddedList.x+paddedList.width))<2,'asymmetric padding must not introduce a second fold gap');
     assert.equal(paddedChat.x+paddedChat.width,inner.width,'global bar insets must not waste the bottom conversation lane');
     await relay(inner,{regions:[tabletop]});
@@ -729,7 +729,7 @@ const inner = {width:867,height:645,windowWidth:945,windowHeight:685};
         const tag=document.querySelector('.bot-heading'),header=document.querySelector('.conversation-header'),conversation=document.querySelector('.conversation');
         return {font:parseFloat(getComputedStyle(tag.querySelector('strong')).fontSize),line:parseFloat(getComputedStyle(tag.querySelector('strong')).lineHeight),tag:tag.getBoundingClientRect().toJSON(),header:header.getBoundingClientRect().toJSON(),clearance:parseFloat(getComputedStyle(conversation).getPropertyValue('--ios-chat-top'))};
       });
-      assert(Math.abs(metrics.font-15*scale)<.1 && Math.abs(metrics.line-20*scale)<.1,'the Duo bot tag must honor Dynamic Type once: '+JSON.stringify({scale,metrics}));
+      assert(Math.abs(metrics.font-17*scale)<.1 && Math.abs(metrics.line-21*scale)<.1,'the Duo bot tag must honor Dynamic Type once: '+JSON.stringify({scale,metrics}));
       assert(metrics.tag.height>=44,'inner identity remains visible at larger text sizes');assert(metrics.header.height>=metrics.tag.height+20-.5,'header clearance grows with the tag');assert.equal(metrics.clearance,metrics.header.height,'history uses the measured inner identity clearance');
       assert.equal((await ui()).loadID,largeTextLoad,'changing Dynamic Type must not reload the conversation');
       assert.equal(await prompt.evaluate(node=>node.value),draft);
@@ -807,6 +807,10 @@ const inner = {width:867,height:645,windowWidth:945,windowHeight:685};
     await page.locator('#take-control').click();
     await page.waitForFunction(()=>document.querySelector('#computer-panel').classList.contains('is-controlling') && document.activeElement.id==='ios-computer-input');
     await settled();
+    // End the mouse scenario before testing touch. WebKit can synthesize a
+    // hover at the last mouse position when the inner canvas moves under it.
+    // Keep the pointer outside the viewport through every fold in this case.
+    await page.mouse.move(-1,-1);
     const touchReleasesBefore=fixtureState().events.filter(event=>event.type==='takeover' && !event.enabled).length;
     const touchInputBefore=await localInputEffects();
     let touchBox=await returnButton.boundingBox(),touchPoint={x:touchBox.x+touchBox.width/2,y:touchBox.y+touchBox.height/2};
@@ -843,6 +847,9 @@ const inner = {width:867,height:645,windowWidth:945,windowHeight:685};
     assert.deepEqual(await localInputEffects(),touchInputBefore,'cancelled toolbar gestures must not reach the computer');
     await page.evaluate(()=>{
       window.duoTouchTrace=[];window.duoTouchClicks=[];window.duoTouchRFB=window.__duoFixtureRFB;
+      document.addEventListener('click',event=>{
+        if(event.isTrusted && event.target.closest?.('#take-control'))window.duoCompatibilityAt=performance.now();
+      },true);
       document.querySelector('#take-control').addEventListener('click',event=>window.duoTouchClicks.push({trusted:event.isTrusted,detail:event.detail}));
       for(const type of ['pointerdown','pointerup'])document.addEventListener(type,event=>{
         // Return replaces its SVG synchronously while pointer-up is bubbling;
@@ -852,22 +859,34 @@ const inner = {width:867,height:645,windowWidth:945,windowHeight:685};
     });
     touchBox=await returnButton.boundingBox();
     await page.touchscreen.tap(touchBox.x+touchBox.width/2,touchBox.y+touchBox.height/2);
-    await page.waitForFunction(()=>!document.querySelector('#computer-panel').classList.contains('is-controlling') && !document.querySelector('#take-control').disabled && window.__duoFixtureRFB?.viewOnly && document.querySelector('#desktop-mode').textContent.includes('Watching'));
-    const touchTrace=await page.evaluate(()=>window.duoTouchTrace);
+    // Capture pre-click state and the new button position in one transaction.
+    // Probe the real compatibility click before spending its 600ms window on
+    // assertion round trips. Record arrival in WebKit, not dispatch time.
+    const afterTouch=await (await page.waitForFunction(()=>{
+      const button=document.querySelector('#take-control');
+      if(document.querySelector('#computer-panel').classList.contains('is-controlling') || button.disabled ||
+          !window.__duoFixtureRFB?.viewOnly || !document.querySelector('#desktop-mode').textContent.includes('Watching'))return false;
+      const box=button.getBoundingClientRect();
+      return {x:box.x+box.width/2,y:box.y+box.height/2,active:document.activeElement.id,
+        trace:duoTouchTrace.slice(),clicks:duoTouchClicks.slice(),
+        effects:{keys:duoTouchRFB.keys.slice(),keyEvents:duoTouchRFB.keyEvents.slice(),pointer:duoTouchRFB.pointer.slice()}};
+    })).jsonValue();
+    const afterTouchState=fixtureState();
+    const touchReleases=afterTouchState.events.filter(event=>event.type==='takeover' && !event.enabled);
+    await page.mouse.click(afterTouch.x,afterTouch.y);
+    const touchTrace=afterTouch.trace;
     assert.deepEqual(touchTrace.map(event=>[event.type,event.pointerType,event.trusted,event.primary]),[['pointerdown','touch',true,true],['pointerup','touch',true,true]],'the real touchscreen must exercise trusted touch pointer events');
     assert(touchTrace[0].prevented && touchTrace[0].active==='ios-computer-input','a trusted touch-down must preserve the native keyboard focus');
-    assert.deepEqual(await page.evaluate(()=>window.duoTouchClicks),[{trusted:false,detail:0}],'touch release must activate exactly once without relying on a compatibility click');
-    assert.equal(fixtureState().controlledBot,null,'a real touchscreen Return must release control');
-    const touchReleases=fixtureState().events.filter(event=>event.type==='takeover' && !event.enabled);
+    assert.deepEqual(afterTouch.clicks,[{trusted:false,detail:0}],'touch release must activate exactly once without relying on a compatibility click');
+    assert.equal(afterTouchState.controlledBot,null,'a real touchscreen Return must release control');
     assert.equal(touchReleases.length,touchReleasesBefore+1,'a real touchscreen Return must release exactly once');
     assert.equal(touchReleases.at(-1).botID,'vivienne');
-    assert.notEqual(await page.evaluate(()=>document.activeElement.id),'ios-computer-input','touch Return must dismiss native computer input');
-    assert.deepEqual(await page.evaluate(()=>({keys:duoTouchRFB.keys.slice(),keyEvents:duoTouchRFB.keyEvents.slice(),pointer:duoTouchRFB.pointer.slice()})),touchInputBefore,'touch Return must not type or click on the computer');
+    assert.notEqual(afterTouch.active,'ios-computer-input','touch Return must dismiss native computer input');
+    assert.deepEqual(afterTouch.effects,touchInputBefore,'touch Return must not type or click on the computer');
     // A trusted mouse click models a delayed compatibility click. It must be
     // swallowed before the button handler can turn Return into Take control.
-    assert(await page.evaluate(()=>performance.now()-duoTouchTrace.at(-1).at<600),'the compatibility-click probe must occur within the touch suppression window');
-    const compatibleBox=await returnButton.boundingBox();
-    await page.mouse.click(compatibleBox.x+compatibleBox.width/2,compatibleBox.y+compatibleBox.height/2);
+    const compatibilityDelay=(await page.evaluate(()=>window.duoCompatibilityAt))-touchTrace.at(-1).at;
+    assert(compatibilityDelay>=0 && compatibilityDelay<600,'compatibility click reached WebKit after '+compatibilityDelay+'ms');
     await page.waitForTimeout(80);
     assert.deepEqual(await page.evaluate(()=>window.duoTouchClicks),[{trusted:false,detail:0}],'a trusted compatibility click must not reach the button handler twice');
     assert.equal(fixtureState().controlledBot,null,'a compatibility click must not retake control');

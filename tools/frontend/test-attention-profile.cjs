@@ -25,16 +25,31 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
   await context.addInitScript(t=>{sessionStorage.setItem('kindred-token',t);window.fixtureFocused=false;document.hasFocus=()=>window.fixtureFocused;},token);
   await p.goto(origin);await p.locator('#bots [aria-label="Piper"] .unread-dot').waitFor();
   const refresh=()=>p.evaluate(async()=>{const m=await import('./app.js');await m.refresh(true);});
-  assert.equal(await p.locator('#pinned-bots [aria-label="Team"] .unread-dot').count(),1);
-  const dotSize=await p.locator('#pinned-bots .unread-dot').boundingBox();assert.equal(dotSize.width,7);assert.equal(dotSize.height,7);
-  await p.waitForFunction(()=>document.querySelector('#bots [aria-label="Izabella"] .character').dataset.action==='rest');
+  assert.equal(await p.locator('#pinned-bots [data-sidebar-id="team"] .unread-dot').count(),1);
+  const dotSize=await p.locator('#pinned-bots .unread-dot').boundingBox();assert.equal(dotSize.width,8);assert.equal(dotSize.height,8);
+  await p.waitForFunction(()=>document.querySelector('#bots [aria-label="Izabella"] .character').dataset.action==='sleeping');
   attention.bots.piper.last_active_at=now;await refresh();assert(await p.locator('#bots [aria-label="Piper"] .character').evaluate(n=>n.classList.contains('is-online')));
   const poses=await p.evaluate(async()=>{
    const m=await import('./characters.js'),out=[];
-   for(const shape of m.shapes){const c=m.character({shape},60);document.body.append(c);m.setActivity(c,'rest',{immediate:true});m.renderCharacterMotion(c,10000);const one=c.querySelector('.character-gaze').getAttribute('transform');const eyes=c.querySelector('.character-eyes').innerHTML;m.renderCharacterMotion(c,99000);out.push({one,two:c.querySelector('.character-gaze').getAttribute('transform'),sameEyes:eyes===c.querySelector('.character-eyes').innerHTML,animation:getComputedStyle(c.querySelector('.character-eyes')).animationName});c.remove();}
+   // The current renderer uses authored SVG masks. Compare the entire
+   // settled artwork and its frame state instead of obsolete eye elements.
+   const strip=document.createElement('div');
+   strip.style.cssText='position:fixed;top:0;left:0;display:flex;pointer-events:none';
+   document.body.append(strip);
+   const avatars=m.shapes.map(body=>{
+    const avatar=m.character(m.selectAppearance({}, {body}),60);
+    strip.append(avatar);m.setActivity(avatar,'sleeping',{immediate:true});m.renderCharacterMotion(avatar);
+    return avatar;
+   });
+   await new Promise(r=>setTimeout(r,4200));
+   const frames=avatars.map(n=>n.innerHTML);
+   await new Promise(r=>setTimeout(r,300));
+   for(const [i,n] of avatars.entries())out.push(n.dataset.avatarBody===m.shapes[i] && n.dataset.action==='sleeping' &&
+      !!n.querySelector('svg') && !n._avatarHost.active() && n.innerHTML===frames[i]);
+   strip.remove();
    return {out,boundary:[1799,1800].map(age=>m.activityState(null,10000,10000-age)),working:m.activityState({status:'running',shape:'think'},10000)};
   });
-  assert(poses.out.every(x=>x.one===x.two&&x.sameEyes&&x.animation==='none'));assert.deepEqual(poses.boundary.map(x=>[x.action,x.online]),[['idle',true],['rest',false]]);assert(poses.working.online);
+  assert(poses.out.length && poses.out.every(Boolean),JSON.stringify(poses));assert.deepEqual(poses.boundary.map(x=>[x.action,x.online]),[['idle',true],['sleeping',false]]);assert(poses.working.online);
   await p.waitForTimeout(450);assert.equal(reads.length,0,'Unfocused conversation stays unread');
   await p.evaluate(()=>window.fixtureFocused=true);await p.evaluate(async()=>{const m=await import('./app.js');await m.markVisibleConversationRead();});
   assert.deepEqual(reads,[{id:'dm-piper',cursor:2}]);assert.equal(await p.locator('#bots [aria-label="Piper"] .unread-dot').count(),1,'A new reply during acknowledgment stays unread');
@@ -43,16 +58,16 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
   await p.evaluate(async()=>{const m=await import('./app.js');await m.markVisibleConversationRead();});assert.deepEqual(reads,[{id:'dm-piper',cursor:2},{id:'dm-piper',cursor:3}]);
   await p.locator('#bots').getByRole('button',{name:'Izabella',exact:true}).click();
   const divider=p.locator('.unread-divider');await divider.waitFor();assert.equal(await divider.textContent(),'New');assert.equal(await divider.evaluate(n=>n.nextElementSibling.dataset.message),'2');
-  await p.waitForFunction(()=>document.querySelector('.unread-divider')?.classList.contains('is-seen'));await p.waitForTimeout(8000);assert(Number(await divider.evaluate(n=>getComputedStyle(n).opacity))<.05);
+  await p.waitForFunction(()=>document.querySelector('.unread-divider')?.classList.contains('is-seen'));await divider.waitFor({state:'detached'});
   await p.locator('#bots').getByRole('button',{name:'Piper',exact:true}).click();
   assert.equal(await p.locator('#bots [aria-label="Piper"] .unread-dot').count(),0);
-  await p.locator('#bot-details').click();const form=p.locator('.bot-identity-form');await form.waitFor();assert.equal(await p.locator('#computer-preview-image').count(),0);
+  await p.locator('#bot-details').click();await p.locator('#details-panel .bot-center-preferences summary').click();const form=p.locator('.bot-identity-form');await form.waitFor();assert.equal(await p.locator('#computer-preview-image').count(),0);
   holdIdentity=true;await form.getByLabel('Name',{exact:true}).fill('Piper edited');await p.waitForFunction(()=>document.querySelector('.bot-identity-form .preference-status').textContent==='Saving…');
   await form.getByLabel('Description',{exact:true}).fill('New description while saving');await refresh();assert.equal(await form.getByLabel('Name',{exact:true}).inputValue(),'Piper edited');assert.equal(await form.getByLabel('Description',{exact:true}).inputValue(),'New description while saving');
-  await p.locator('.avatar-customize').click();await p.locator('.quick-shapes').getByRole('button',{name:'cloud',exact:true}).click();
+  await p.locator('#details-panel .avatar-customize').click();await p.locator('#details-panel .quick-shapes').getByRole('button',{name:'cloud',exact:true}).click();
   assert(releaseIdentity);releaseIdentity();await p.waitForFunction(()=>document.querySelector('.bot-identity-form .preference-status').textContent==='Saved');
-  await form.getByLabel('Label (optional)',{exact:true}).fill('Inbox');await p.waitForFunction(()=>document.querySelector('#bots .bot-label')?.textContent==='Inbox');assert.equal(bots[0].profile.description,'New description while saving');assert.equal(bots[0].memory,'Keep memory');assert.equal(bots[0].instructions,'Keep instructions');
-  assert.equal(bots[0].profile.shape,'cloud');assert.equal(bots[0].name,'Piper edited');
+  await form.getByLabel('Label (optional)',{exact:true}).fill('Inbox');await p.waitForFunction(()=>document.querySelector('#bots [data-sidebar-id="piper"] .bot-label')?.textContent==='Inbox');assert.equal(bots[0].profile.description,'New description while saving');assert.equal(bots[0].memory,'Keep memory');assert.equal(bots[0].instructions,'Keep instructions');
+  assert.equal(bots[0].profile.avatar.body,'cloud');assert.equal(bots[0].name,'Piper edited');
   for(const name of ['Connections','Skills'])assert.equal(await p.locator('#details-content').getByRole('button',{name,exact:true}).count(),1);
   await p.screenshot({path:path.join(artifacts,engine+'-attention-profile.png')});
   await p.setViewportSize({width:390,height:844});await p.waitForTimeout(250);const bounds=await form.boundingBox();assert(bounds.x>=0&&bounds.x+bounds.width<=390);await p.screenshot({path:path.join(artifacts,engine+'-attention-profile-mobile.png')});await p.setViewportSize({width:1320,height:900});

@@ -19,6 +19,54 @@ final class NativeGlassControlsTests: XCTestCase {
         }
     }
 
+    func testChatStatusIsReadOnlyAndClearsWithTheConversation() throws {
+        let review = ["tone": "review", "label": "Needs review"]
+        XCTAssertNil(NativeChatStatus(["tone": "invalid", "label": "Needs review"]))
+        XCTAssertNil(NativeChatStatus(["tone": "working", "label": String(repeating: "x", count: 201)]))
+        var row = control("new")
+        row["status"] = review
+        XCTAssertNil(NativeGlassControl(row))
+        let avatar = MeasuredAvatarButton(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
+        avatar.apply(collaboration: nil, status: try XCTUnwrap(NativeChatStatus(review))) { _ in XCTFail() }
+        XCTAssertEqual(avatar.badgeKind, "review")
+        XCTAssertEqual(avatar.accessibilityValue, "Needs review")
+        XCTAssertNil(avatar.menu)
+        avatar.apply(collaboration: nil) { _ in XCTFail() }
+        XCTAssertNil(avatar.badgeKind)
+        XCTAssertNil(avatar.accessibilityValue)
+    }
+
+    func testIdentityFitsTwoScaledLinesAndKeepsTheSameButton() throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Liquid Glass requires iOS 26") }
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 951, height: 669))
+        let glass = NativeGlassControls(frame: web.bounds), document = UUID().uuidString
+        var row = control()
+        row["fontSize"] = 17.0
+        row["titleRect"] = [46.0, 3, 100, 21]
+        row["status"] = ["tone": "review", "label": "Needs review"]
+        XCTAssertEqual(glass.update(["document": document, "controls": [row]], in: web), ["identity"])
+        let button = try XCTUnwrap(glass.subviews.first as? UIButton)
+        let labels = button.subviews.compactMap { $0 as? UILabel }
+        let caption = try XCTUnwrap(labels.first { $0.text == "Needs review" })
+        let name = try XCTUnwrap(labels.first { $0.text == "Piper" })
+        XCTAssertEqual(button.accessibilityValue, "Needs review")
+        XCTAssertEqual(name.font.pointSize, 17)
+        XCTAssertEqual(caption.font.pointSize, 13)
+        XCTAssertGreaterThanOrEqual(caption.frame.minY, name.frame.maxY)
+        XCTAssertTrue(button.bounds.contains(caption.frame))
+        row["fontSize"] = 53.0
+        row["rect"] = [100.0, 10, 500, 123]
+        row["titleRect"] = [46.0, 3, 440, 66]
+        XCTAssertEqual(glass.update(["document": document, "controls": [row]], in: web), ["identity"])
+        XCTAssertTrue(button === glass.subviews.first)
+        XCTAssertEqual(caption.font.pointSize, 53 * 13 / 17, accuracy: 0.01)
+        XCTAssertTrue(button.bounds.contains(caption.frame))
+        row["status"] = nil
+        _ = glass.update(["document": document, "controls": [row]], in: web)
+        XCTAssertTrue(caption.isHidden)
+        XCTAssertNil(button.accessibilityValue)
+    }
+
     func testLatestBadgeStaysSeparateFromTheIconAndClears() throws {
         guard #available(iOS 26.0, *) else { throw XCTSkip("Liquid Glass requires iOS 26") }
         var row=control("latest");row["rect"]=[100.0,200,44,44];row["title"]="";row["shape"]=nil;row["symbol"]="arrow.down";row["badge"]="3"

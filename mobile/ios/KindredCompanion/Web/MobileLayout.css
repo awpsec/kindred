@@ -76,21 +76,21 @@ html[data-kindred-ios] #ios-library-menu svg { flex:none; }
   html[data-kindred-ios] .sidebar>.search { display:none; height:44px; margin:4px 16px 12px; border-radius:22px; }
   html[data-kindred-ios] .sidebar.ios-searching>.search { display:flex; }
   html[data-kindred-ios] .search kbd { display:none; }
-  html[data-kindred-ios] .pinned-bots { flex:none; flex-wrap:nowrap; justify-content:flex-start; overflow-x:auto; gap:18px; padding:16px 24px 24px; }
+  /* Legacy servers put a horizontal strip outside the scrolling Chats list. */
+  html[data-kindred-ios] .sidebar>.pinned-bots { flex:none; flex-wrap:nowrap; justify-content:flex-start; overflow-x:auto; gap:18px; padding:16px 24px 24px; }
   html[data-kindred-ios] .pinned-entry { flex:none; }
-  html[data-kindred-ios] .pinned-bot { width:108px; gap:10px; font-size:14px; border-radius:20px; padding:10px 8px; }
-  html[data-kindred-ios] .pinned-bot .character { width:72px !important; height:72px !important; }
+  html[data-kindred-ios] .sidebar>.pinned-bots .pinned-bot { width:108px; gap:10px; font-size:14px; border-radius:20px; padding:10px 8px; }
+  html[data-kindred-ios] .sidebar>.pinned-bots .pinned-bot .character { width:72px !important; height:72px !important; }
   html[data-kindred-ios] #bots { padding-inline:8px; }
-  html[data-kindred-ios] .nav-entry .bot-link { padding-block:14px; }
+  html[data-kindred-ios] .sidebar:not(:has(.sidebar-title)) .nav-entry .bot-link { padding-block:14px; }
   html[data-kindred-ios] .sidebar-bottom { background:var(--bg); }
   html[data-kindred-ios] #identity-row { display:none; }
-  html[data-kindred-ios] .conversation-header { height:calc(64px + var(--ios-safe-top)); position:absolute; inset:0 0 auto; z-index:4; background:transparent; pointer-events:none; padding:calc(10px + var(--ios-safe-top)) 16px 10px; gap:4px; border:0; -webkit-app-region:no-drag; align-items:flex-start; }
+  html[data-kindred-ios] .conversation-header { height:calc(20px + var(--ios-identity-height) + var(--ios-safe-top)); position:absolute; inset:0 0 auto; z-index:4; background:transparent; pointer-events:none; padding:calc(10px + var(--ios-safe-top)) 16px 10px; gap:4px; border:0; -webkit-app-region:no-drag; align-items:flex-start; }
   html[data-kindred-ios] .mobile-only { display:inline-flex; }
   html[data-kindred-ios] .bot-heading { position:absolute; left:50%; top:calc(10px + var(--ios-safe-top)); transform:translateX(-50%); display:flex; flex-direction:row; align-items:center; gap:8px; height:44px; padding:5px 12px 5px 8px; margin:0; max-width:calc(100% - 144px); border-radius:24px; }
   html[data-kindred-ios] #header-avatar { flex-shrink:0; }
   html[data-kindred-ios] #header-avatar .character { width:32px !important; height:32px !important; }
   html[data-kindred-ios] .bot-heading>span:last-child { margin:0; border:0; background:transparent; padding:0; min-width:0; max-width:100%; z-index:1; }
-  html[data-kindred-ios] .bot-heading strong { font-size:15px; line-height:20px; }
   html[data-kindred-ios] .header-actions { margin-left:auto; flex-shrink:0; }
   html[data-kindred-ios] #chat-actions { display:none; }
   html[data-kindred-ios] .messages { padding:8px 12px 12px; }
@@ -111,7 +111,6 @@ html[data-kindred-ios] #ios-library-menu svg { flex:none; }
   html[data-kindred-ios][data-ios-slab=true] .desktop-preview-open { display:none; }
 }
 @media (min-width:600px) and (max-height:500px) {
-  html[data-kindred-ios] .conversation-header { height:calc(64px + var(--ios-safe-top)); }
   html[data-kindred-ios][data-ios-slab=true] .computer-panel:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr) 220px; grid-template-rows:calc(64px + var(--ios-safe-top)) minmax(0,1fr); height:100%; overflow:hidden; }
   html[data-kindred-ios][data-ios-slab=true] .computer-panel>.panel-header { grid-column:1/-1; grid-row:1; }
   html[data-kindred-ios][data-ios-slab=true] .computer-panel>.desktop { grid-column:1; grid-row:2; min-height:0; aspect-ratio:auto; max-height:none; height:100%; }
@@ -156,12 +155,19 @@ html[data-kindred-ios][data-motion=off] #settings-dialog[open] { animation:none;
 
 /* Conversation actions are UIKit press menus, including pinned conversations. */
 html[data-kindred-ios] .sidebar :is(.nav-pin,.nav-more) { display:none !important; }
-html[data-kindred-ios] .sidebar .nav-entry .bot-link { padding-right:14px; }
+html[data-kindred-ios] .sidebar :is(.nav-entry,.pinned-entry) .bot-link { padding-right:10px; }
+html[data-kindred-ios] .sidebar #bots .bot-link :is(.bot-title-row,.bot-preview) { padding-right:0; }
+html[data-kindred-ios] .sidebar #bots .bot-link.has-unread .bot-title-row { padding-right:14px; }
+html[data-kindred-ios] .sidebar #bots .bot-link.has-unread>.unread-dot { right:10px; visibility:visible; }
 /* Apply the WebKit rule to the text descendants as well as their cards:
    native selection otherwise competes with the UIKit press menu on iOS. */
 html[data-kindred-ios] .sidebar :is(.nav-entry,.pinned-entry),
 html[data-kindred-ios] .sidebar :is(.nav-entry,.pinned-entry) * { -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
-html[data-kindred-ios] .sidebar .pinned-bot { touch-action:pan-x !important; }
+html[data-kindred-ios] .sidebar>.pinned-bots .pinned-bot { touch-action:pan-x !important; }
+html[data-kindred-ios] .sidebar #bots .pinned-bot { touch-action:pan-y !important; }
+/* WebKit can synthesize mouseenter before a tap. A hover preview over the
+   full-width chat row would intercept that same tap on older servers. */
+html[data-kindred-ios] #pin-preview { display:none !important; }
 html[data-kindred-ios] body>.chat-context-menu { display:none !important; }
 
 /* Glass styling for web controls. UIKit sheets and press menus use system
@@ -271,7 +277,6 @@ html[data-kindred-ios][data-ios-duo=true] :is(#mobile-menu,#show-computer,#ios-c
 html[data-kindred-ios][data-ios-duo=true] .conversation-header { position:absolute; inset:0 0 auto; height:64px; min-height:64px; padding:10px 12px; border:0; background:transparent; pointer-events:none; z-index:4; }
 html[data-kindred-ios][data-ios-duo=true] .bot-heading { position:absolute; left:50%; top:10px; transform:translateX(-50%); display:flex; flex-direction:row; align-items:center; gap:8px; min-height:44px; height:auto; padding:5px 12px 5px 8px; max-width:calc(100% - 24px); border-radius:24px; pointer-events:auto; }
 html[data-kindred-ios][data-ios-duo=true] #header-avatar .character { width:32px!important; height:32px!important; }
-html[data-kindred-ios][data-ios-duo=true] .bot-heading strong { font-size:calc(15px * var(--text-scale,1)); line-height:calc(20px * var(--text-scale,1)); }
 html[data-kindred-ios][data-ios-duo=true] #chat-actions { display:none; }
 html[data-kindred-ios][data-ios-duo=true][data-ios-layout=regular] .shell>.sidebar { display:flex; position:relative; inset:auto; flex:0 0 var(--ios-sidebar-width,210px); width:var(--ios-sidebar-width,210px); margin:0 var(--ios-division-gap,0px) 0 0; z-index:auto; border:0; background:var(--bg); }
 html[data-kindred-ios][data-ios-duo=true][data-ios-layout=regular] .shell>.conversation { visibility:visible; }
@@ -284,13 +289,12 @@ html[data-kindred-ios][data-ios-duo=true] .sidebar>.search #search { flex:1; wid
 html[data-kindred-ios][data-ios-duo=true] .sidebar>.search #search-icon { flex:none; display:flex; align-items:center; }
 html[data-kindred-ios][data-ios-duo=true] .sidebar>.search kbd { display:none; }
 html[data-kindred-ios][data-ios-duo=true] #identity-row { display:none; }
-html[data-kindred-ios][data-ios-duo=true] .pinned-bots { overflow-x:auto; flex-wrap:nowrap; justify-content:flex-start; }
+html[data-kindred-ios][data-ios-duo=true] .sidebar>.pinned-bots { overflow-x:auto; flex-wrap:nowrap; justify-content:flex-start; }
 html[data-kindred-ios][data-ios-duo=true] .pinned-entry { flex:none; }
 html[data-kindred-ios][data-ios-duo=true] .computer-panel.ios-keyboard-active #desktop { flex:1; min-height:0; }
 html[data-kindred-ios][data-ios-duo=true] .computer-panel.ios-keyboard-active .ios-computer-controls { flex:none; }
 html[data-kindred-ios][data-ios-duo=true] :is(.composer-area,.desktop-toolbar) { padding-inline:10px; }
 html[data-kindred-ios][data-ios-duo=true] :is(.ios-artifact-navigation,.artifact-workbench-header [aria-label="Back to artifacts"]) { visibility:hidden; pointer-events:none; }
-html[data-kindred-ios][data-ios-duo=true] .conversation-header { height:calc(max(64px,20px * var(--text-scale,1) + 32px) + var(--ios-header-obstruction,0px)); }
 html[data-kindred-ios][data-ios-duo=true] .bot-heading { top:calc(10px + var(--ios-header-obstruction,0px)); }
 html[data-kindred-ios][data-ios-duo=true] .conversation>.composer-area { bottom:var(--ios-composer-obstruction,0px); }
 html[data-kindred-ios][data-ios-duo=true] .conversation>.composer-area { max-width:none; }
@@ -372,7 +376,15 @@ html[data-kindred-ios]:is([data-ios-reserved=true],[data-ios-native-reserved=tru
 html[data-kindred-ios]:is([data-ios-reserved=true],[data-ios-native-reserved=true]) .bot-heading { left:calc(50% + (var(--ios-camera-left,0px) - var(--ios-camera-right,0px)) / 2); max-width:calc(100% - 24px - var(--ios-camera-left,0px) - var(--ios-camera-right,0px)); }
 html[data-kindred-ios][data-ios-fold=horizontal] .conversation>.conversation-history { grid-row:1 / 3; min-height:0; }
 html[data-kindred-ios][data-ios-fold=horizontal] .conversation>.composer-area { position:relative; inset:auto; grid-row:3; }
-html[data-kindred-ios][data-ios-fold=horizontal] .conversation .messages { padding-bottom:12px; scroll-padding-bottom:12px; }
+html[data-kindred-ios][data-ios-fold=horizontal]:not([data-ios-upper-composer]) .conversation .messages { padding-bottom:12px; scroll-padding-bottom:12px; }
+/* When the keyboard leaves just a sliver below the fold, use the upper
+   segment for the whole chat until both the input and its actions fit. */
+html[data-kindred-ios][data-ios-fold=horizontal][data-ios-upper-composer] .conversation {
+  display:flex; height:var(--ios-fold-top); flex-direction:column;
+}
+html[data-kindred-ios][data-ios-fold=horizontal][data-ios-upper-composer] .conversation>.composer-area {
+  position:absolute; inset:auto 0 0; max-height:none; overflow:visible;
+}
 /* Native computer controls use the lower half; the shared browser overlay
    otherwise places the entire panel in the upper half. */
 html[data-kindred-ios][data-ios-duo=true][data-ios-fold=horizontal] #app>.computer-panel:not([hidden]):not(.pane-layout-frame) { inset:0!important; width:100%!important; height:100%!important; }
@@ -384,15 +396,57 @@ html[data-kindred-ios][data-ios-reserved=true] :is(.document-dialog,.workspace-a
 html[data-kindred-ios][data-ios-native-sidebar=true] .shell>.sidebar { display:flex!important; flex:0 0 var(--ios-native-sidebar-width)!important; width:var(--ios-native-sidebar-width)!important; margin-right:0!important; box-sizing:border-box; padding-left:var(--ios-native-sidebar-leading,0px); }
 html[data-kindred-ios][data-ios-native-sidebar=true][data-ios-native-sidebar-hidden=true] .shell>.sidebar { display:none!important; }
 html[data-kindred-ios][data-ios-native-sidebar=true] .sidebar>.ios-duo-resizer { display:block; position:absolute; inset:0 -12px 0 auto; width:24px; z-index:35; touch-action:none; user-select:none; -webkit-user-select:none; }
-html[data-kindred-ios][data-ios-native-sidebar=true][data-ios-native-sidebar-rail=true] .sidebar :is(.bot-info,.pinned-bot>span:last-child,.sidebar-bottom,.bot-chat-section>summary) { display:none; }
+html[data-kindred-ios][data-ios-native-sidebar=true][data-ios-native-sidebar-rail=true] .sidebar :is(.bot-info,.pinned-bot>span:last-child,.sidebar-bottom,.bot-chat-section>summary,.pinned-heading,.recent-heading) { display:none; }
 html[data-kindred-ios][data-ios-native-sidebar=true][data-ios-native-sidebar-rail=true] .sidebar>.search { display:none; }
 html[data-kindred-ios][data-ios-native-sidebar=true][data-ios-native-sidebar-rail=true] .sidebar #bots { padding:0 8px; }
 html[data-kindred-ios][data-ios-native-sidebar=true][data-ios-native-sidebar-rail=true] .sidebar .nav-entry { width:60px; margin:0 auto; }
 html[data-kindred-ios][data-ios-native-sidebar=true][data-ios-native-sidebar-rail=true] .sidebar .bot-link { justify-content:center; width:60px; height:60px; min-height:60px; padding:8px; gap:0; }
-html[data-kindred-ios][data-ios-native-sidebar=true][data-ios-native-sidebar-rail=true] .sidebar .pinned-bots { flex-direction:column; align-items:center; max-height:40%; overflow:auto; gap:4px; padding:8px; }
+html[data-kindred-ios][data-ios-native-sidebar=true][data-ios-native-sidebar-rail=true] .sidebar>.pinned-bots { flex-direction:column; align-items:center; max-height:40%; overflow:auto; gap:4px; padding:8px; }
 html[data-kindred-ios][data-ios-native-sidebar=true][data-ios-native-sidebar-rail=true] .sidebar .pinned-bot { justify-content:center; width:60px; height:60px; min-height:60px; padding:8px; gap:0; }
 html[data-kindred-ios][data-ios-native-sidebar=true][data-ios-native-sidebar-rail=true] .sidebar :is(.bot-link,.pinned-bot)>.character { flex:none; width:44px!important; height:44px!important; }
 html[data-kindred-ios][data-ios-native-sidebar=true][data-ios-native-sidebar-rail=true] .sidebar .participant-stack { flex:none; width:44px; height:44px; }
+
+/* Leave the composer anchored above the keyboard. In a short window the
+   tray itself scrolls, including its heading, so every action stays reachable.
+   A full tabletop already reserves its entire lower segment in the grid. */
+html[data-kindred-ios]:is(:not([data-ios-fold=horizontal]),[data-ios-upper-composer]) .conversation>#composer-area:has(>:is(#request-tray,#queued-messages,#queue-status):not([hidden])) {
+  /* Keep room for the latest message and a full row of review actions. */
+  max-height:max(180px,min(49%,calc(100% - max(var(--ios-chat-top,0px),var(--ios-top-controls,0px)) - 98px)));
+  justify-content:flex-end;
+}
+html[data-kindred-ios] #composer-area>#composer { flex:none; }
+@media (max-height:480px) {
+  html[data-kindred-ios] #composer-area:has(>:is(#request-tray,#queued-messages):not([hidden])) #composer #prompt {
+    max-height:1lh;
+  }
+  html[data-kindred-ios][data-ios-duo=true][data-large-text] .conversation-header:has(~ #composer-area>:is(#request-tray,#queued-messages):not([hidden])) { display:none; }
+}
+/* A keyboard can leave only the upper leaf of a tabletop. In landscape,
+   place the scrollable queue and question beside each other above the input. */
+@media (min-width:640px) and (max-height:480px) {
+  html[data-kindred-ios][data-ios-duo-inner=true] .conversation>#composer-area:has(>#request-tray:not([hidden])):has(>#queued-messages:not([hidden])):has(>#queue-status[hidden]) {
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); column-gap:8px;
+    grid-template-rows:minmax(56px,1fr) auto; max-height:max(130px,min(49%,calc(100% - var(--ios-chat-top,64px) - 98px)));
+    align-items:end;
+  }
+  html[data-kindred-ios][data-ios-duo-inner=true] #composer-area>#composer { grid-column:1/-1; }
+  html[data-kindred-ios][data-ios-duo-inner=true] #composer-area>#request-tray:not([hidden]) {
+    padding-block:1px; align-self:stretch;
+  }
+  html[data-kindred-ios][data-ios-duo-inner=true] #request-tray .request-tray-header { margin-bottom:4px; gap:4px; }
+}
+html[data-kindred-ios] #composer-area>#request-tray:not([hidden]) {
+  display:block; min-height:48px; overflow-y:auto; overscroll-behavior:contain;
+}
+html[data-kindred-ios] #request-tray .request-tray-bar .icon-button,
+html[data-kindred-ios] #queued-messages .queued-message .icon-button {
+  flex:none; width:44px; height:44px; padding:12px; border-radius:50%;
+}
+html[data-kindred-ios] #queued-messages { min-height:max(46px,calc(21px * var(--text-scale,1) + 2px)); }
+html[data-kindred-ios] .queued-message { max-width:96%; padding:0 0 0 12px; border-radius:20px; }
+html[data-kindred-ios][data-large-text] .queued-text,
+html[data-kindred-ios] #composer-area:has(>#request-tray:not([hidden])) .queued-text { -webkit-line-clamp:1; }
+html[data-kindred-ios] #queue-status .queue-actions button { min-width:44px; min-height:44px; }
 
 /* A flat inner display gets a compact computer pane even when an older server
    publishes its desktop width. Real division poses retain SDK placement. */
@@ -416,7 +470,7 @@ html[data-kindred-ios][data-ios-duo=true] #ios-status-blur { display:none; }
 html[data-kindred-ios][data-ios-duo=true] .conversation-header { display:none; }
 /* The inner display has room for the original centered identity tag. The
    closed display uses its native vertical avatar item instead. */
-html[data-kindred-ios][data-ios-duo=true][data-ios-duo-inner=true] .conversation-header { display:block; height:calc(20px + max(44px,20px * var(--text-scale,1) + 12px)); }
+html[data-kindred-ios][data-ios-duo=true][data-ios-duo-inner=true] .conversation-header { display:block; height:calc(20px + var(--ios-identity-height) + var(--ios-header-obstruction,0px)); }
 html[data-kindred-ios][data-ios-duo=true][data-ios-duo-inner=true] .conversation-header::before { display:none; }
 html[data-kindred-ios][data-ios-duo=true][data-ios-duo-inner=true] .conversation-header>:not(.bot-heading) { display:none; }
 /* A horizontal native bar owns the identity on the open portrait display. */
@@ -484,8 +538,9 @@ html[data-kindred-ios][data-ios-duo=true] .details-panel>.panel-content { paddin
 html[data-kindred-ios][data-ios-native-sidebar=true][data-ios-native-sidebar-draggable=false] .sidebar>.ios-duo-resizer { pointer-events:none; visibility:hidden; }
 html[data-kindred-ios][data-ios-duo=true] .computer-panel { box-sizing:border-box; padding-left:var(--ios-content-left,0px); padding-right:var(--ios-content-right,0px); }
 html[data-kindred-ios][data-ios-duo=true] .sidebar>.search { width:auto; margin-left:calc(12px + var(--ios-list-left,0px)); margin-right:calc(12px + var(--ios-list-right,0px)); }
-html[data-kindred-ios][data-ios-duo=true] .sidebar #bots .nav-entry { box-sizing:border-box; width:calc(100% - var(--ios-list-left,0px) - var(--ios-list-right,0px)); margin-left:var(--ios-list-left,0px); }
-html[data-kindred-ios][data-ios-native-sidebar-rail=true] .sidebar #bots .nav-entry { width:60px; margin-inline:auto; }
+html[data-kindred-ios][data-ios-duo=true] .sidebar #bots :is(.nav-entry,.pinned-entry,.pinned-heading,.recent-heading,.bot-chat-section>summary) { box-sizing:border-box; width:calc(100% - var(--ios-list-left,0px) - var(--ios-list-right,0px)); margin-left:var(--ios-list-left,0px); }
+html[data-kindred-ios][data-ios-duo=true] .sidebar #bots :is(.pinned-heading,.recent-heading) { padding-left:9px; margin-right:0; }
+html[data-kindred-ios][data-ios-native-sidebar-rail=true] .sidebar #bots :is(.nav-entry,.pinned-entry) { width:60px; margin-inline:auto; }
 /* One native continuous contour follows the actual display's independent
    corners through folding/rotation. Cards retain their ordinary corner radius;
    selected/unread fills share the same viewport contour while scrolling. */
@@ -737,10 +792,45 @@ html[data-kindred-ios] #composer-area>.jump-latest{
 html[data-kindred-ios][data-motion=off] #composer-area>.jump-latest{transition:none;}
 @media(prefers-reduced-motion:reduce){html[data-kindred-ios] #composer-area>.jump-latest{transition:none;}}
 
-/* A compact native identity subtitle shares the existing 44pt glass surface. */
-html[data-kindred-ios] .bot-heading[data-ios-collaboration]>span:last-child { display:flex; flex-direction:column; align-items:flex-start; min-width:0; }
-html[data-kindred-ios] .bot-heading[data-ios-collaboration] strong { font-size:calc(14px * var(--text-scale,1)); line-height:calc(18px * var(--text-scale,1)); }
-html[data-kindred-ios] .ios-collaboration-caption { display:block; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:calc(11px * var(--text-scale,1)); line-height:calc(14px * var(--text-scale,1)); color:var(--muted); }
+/* WebKit measures the same two lines UIKit draws. Keep an empty subtitle
+   out of the layout on older servers, and keep just one line for live state. */
+html[data-kindred-ios] .conversation-header {
+  --ios-identity-height:max(44px,calc(21px * var(--text-scale,1) + 12px));
+}
+html[data-kindred-ios] .conversation-header:has([data-ios-collaboration],#heading-status:not([hidden])) {
+  --ios-identity-height:max(44px,calc(37px * var(--text-scale,1) + 7px));
+}
+html[data-kindred-ios] .conversation-header #bot-details {
+  height:var(--ios-identity-height); min-height:44px; width:max-content;
+  padding:2.5px 12px 2.5px 8px; gap:8px; border-radius:999px; overflow:hidden;
+}
+html[data-kindred-ios] #bot-details::after { content:none; }
+html[data-kindred-ios] :is(#bot-details:not([data-ios-native-glass]),#composer:not([data-ios-native-composer])) { background:color-mix(in srgb,var(--surface) 94%,transparent); }
+@media (prefers-reduced-transparency:reduce) {
+  html[data-kindred-ios] :is(#bot-details:not([data-ios-native-glass]),#composer:not([data-ios-native-composer])) { background:var(--surface); }
+}
+html[data-kindred-ios]:not([data-ios-duo=true]) .conversation-header #bot-details {
+  max-width:calc(100% - 136px);
+}
+html[data-kindred-ios][data-ios-duo=true] .conversation-header #bot-details {
+  max-width:min(520px,calc(100% - 24px - var(--ios-native-control-left,0px) - var(--ios-native-control-right,0px)));
+}
+html[data-kindred-ios] #bot-details #header-avatar { width:30px; height:30px; flex:none; }
+html[data-kindred-ios] #bot-details #header-avatar>.character { width:30px!important; height:30px!important; transform:none; }
+html[data-kindred-ios] .bot-heading>span:last-child {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; min-width:0; align-items:center;
+}
+html[data-kindred-ios] .bot-heading :is(#heading,strong) {
+  font-size:calc(17px * var(--text-scale,1)); line-height:calc(21px * var(--text-scale,1));
+  font-weight:600; letter-spacing:normal; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+html[data-kindred-ios] .bot-heading :is(#heading-status,.ios-collaboration-caption) {
+  grid-column:1/-1; grid-row:2; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font-size:calc(13px * var(--text-scale,1)); line-height:calc(16px * var(--text-scale,1));
+}
+html[data-kindred-ios] .ios-collaboration-caption { color:var(--muted); }
+html[data-kindred-ios] .bot-heading[data-ios-collaboration] #heading-status:not([data-tone=review]),
+html[data-kindred-ios] .bot-heading:has(#heading-status[data-tone=review]:not([hidden])) .ios-collaboration-caption { display:none; }
 
 /* Compact ink and surfaces; the touch targets remain 44pt. Match UIKit. */
 html[data-kindred-ios] #composer :is(#composer-actions,#send,.dictation-button,.voice-start)>svg{width:16px;height:16px;}

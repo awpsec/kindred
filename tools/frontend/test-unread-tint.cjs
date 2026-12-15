@@ -22,13 +22,16 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   for(const b of bots){const row=p.locator('.sidebar button[aria-label="'+b.name+'"]');assert.equal(await row.evaluate(n=>n.style.getPropertyValue('--unread-color')),b.profile.color==='#ffffff'?'var(--fg)':b.profile.color);assert.equal(await row.locator('.unread-dot').count(),1);}
   for(const theme of ['dark','light']){
    await p.evaluate(v=>__unreadQA.theme(v),theme);await p.waitForTimeout(250);
-   const white=p.locator('.sidebar button[aria-label="Atlas"]');assert.notEqual(await white.evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
+   // A white avatar uses the same high-contrast dot as every other unread row.
+   const white=p.locator('.sidebar button[aria-label="Atlas"]');
+   assert.equal(await white.locator('.unread-dot').evaluate(n=>getComputedStyle(n).backgroundColor),theme==='dark'?'rgb(115, 178, 255)':'rgb(18, 98, 197)');
+   assert.equal(await p.locator('.sidebar .has-unread>.unread-dot:visible').count(),5);
    await p.locator('.sidebar').screenshot({path:path.join(artifacts,engine+'-unread-'+theme+'.png')});
   }
   await p.evaluate(()=>{__unreadQA.theme('dark');const shell=document.querySelector('.shell');shell.classList.add('sidebar-rail');shell.style.setProperty('--sidebar-width','76px');});await p.waitForTimeout(250);
-  assert.equal(await p.locator('.sidebar .has-unread').count(),5);await p.locator('.sidebar').screenshot({path:path.join(artifacts,engine+'-unread-rail.png')});
+  assert.equal(await p.locator('.sidebar .has-unread>.unread-dot:visible').count(),5);await p.locator('.sidebar').screenshot({path:path.join(artifacts,engine+'-unread-rail.png')});
   attention.chats['dm-piper'].read_cursor=2;attention.chats['dm-piper'].unread=false;await p.evaluate(()=>__unreadQA.refresh());
   assert.equal(await p.locator('.sidebar [aria-label="Piper"].has-unread').count(),0);assert.equal(await p.locator('.sidebar [aria-label="Piper"] .unread-dot').count(),0);assert.equal(await p.locator('.sidebar [aria-label="Mira"].has-unread').count(),1);
-  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,engine,coloredRows:true,pinnedBot:true,pinnedGroup:true,adaptiveMonochrome:true,compactRail:true,readClearsTint:true}));
+  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,engine,visibleUnreadDots:true,pinnedBot:true,pinnedGroup:true,adaptiveMonochrome:true,compactRail:true,readClearsDot:true}));
  }finally{await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});

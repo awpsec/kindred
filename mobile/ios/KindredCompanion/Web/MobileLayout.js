@@ -1080,7 +1080,9 @@
   // Each account already has an isolated WebKit store; profile IDs scope its
   // preference further when that account switches profiles.
   const nativeSidebarKey = 'kindred-ios-sidebar-v1:' + (window.__KINDRED_MOBILE_PROFILE === 'default' ? '' : window.__KINDRED_MOBILE_PROFILE || '');
-  let nativeSidebarWidth = 210, nativeComputerWidth = 240, nativeSidebarHidden = false, nativeSidebarDrag = null, nativeSidebarStamp = '';
+  const everydayList = !!sidebar?.querySelector("#bots #pinned-bots");
+  const defaultSidebarWidth = everydayList ? 260 : 210;
+  let nativeSidebarWidth = defaultSidebarWidth, nativeComputerWidth = 240, nativeSidebarHidden = false, nativeSidebarDrag = null, nativeSidebarStamp = '';
   try {
     const saved = JSON.parse(localStorage.getItem(nativeSidebarKey) || 'null');
     if (saved && Number.isFinite(saved.width) && saved.width >= 76 && saved.width <= 600 && typeof saved.hidden === 'boolean') {
@@ -1111,7 +1113,8 @@
     const other = !botCenter() && !computer?.hidden && html.dataset.iosComputer === 'side' ? computer.getBoundingClientRect().width : 0;
     const scale = parseFloat(getComputedStyle(html).getPropertyValue('--text-scale')) || 1;
     const leading = nativeSidebarLeading();
-    let maximum = Math.max(76,Math.min(width/4-leading,width - other - leading - (!computer?.hidden ? 300 : 360) * scale));
+    const sidebarFraction = everydayList && computer?.hidden ? 0.28 : 0.25;
+    let maximum = Math.max(76,Math.min(width*sidebarFraction-leading,width - other - leading - (!computer?.hidden ? 300 : 360) * scale));
     for (const region of window.__KINDRED_NATIVE_GEOMETRY?.reservedRegions || []) {
       if (region.active !== false && region.kind === 'division' && region.height > region.width && region.x > contentLeft) maximum = Math.min(maximum,Math.max(76,region.x-contentLeft-leading));
     }
@@ -1197,7 +1200,7 @@
   },{capture:true,passive:false});
   document.addEventListener('click',event => {
     if (event.target.closest?.('#ios-search') && nativeSidebarActive() && (nativeSidebarHidden || nativeSidebarWidth < 128)) {
-      nativeSidebarHidden = false; nativeSidebarWidth = Math.max(210,nativeSidebarWidth); saveNativeSidebar(); syncNativeSidebar(true);
+      nativeSidebarHidden = false; nativeSidebarWidth = Math.max(defaultSidebarWidth,nativeSidebarWidth); saveNativeSidebar(); syncNativeSidebar(true);
     }
   },true);
   observeUI(() => syncNativeSidebar()).observe(html,{attributes:true,attributeFilter:['style','data-ios-layout','data-ios-duo-inner']});
@@ -1630,7 +1633,7 @@
     const contentLeft = base.left+(parseFloat(sidebarStyle.paddingLeft)||0), contentRight = base.right-(parseFloat(sidebarStyle.paddingRight)||0);
     const inset = insetFor({left:contentLeft,right:contentRight,width:contentRight-contentLeft});
     const scroll = document.querySelector('#bots'), viewport = scroll ? readingRect(scroll,sidebar) : base;
-    const rows = [...sidebar.querySelectorAll('#bots .nav-entry')];
+    const rows = sidebar.querySelectorAll('#bots .nav-entry,#bots .pinned-entry,#bots .pinned-heading,#bots .recent-heading,.bot-chat-section>summary');
     const contour = nativeDuo && viewport.width > 0 && viewport.height > 0 ? displayContour(viewport) : null;
     if (contour && scroll.style.getPropertyValue('--ios-display-contour') !== contour) scroll.style.setProperty('--ios-display-contour',contour);
     if (!contour) scroll?.style.removeProperty('--ios-display-contour');
@@ -1672,6 +1675,7 @@
     // If the keyboard covers the lower half, controls stay above it instead
     // of reserving a hinge gap outside the remaining web viewport.
     const below = horizontal && (nativeHeight || innerHeight) > horizontal.y + horizontal.height + 128;
+    html.toggleAttribute('data-ios-upper-composer',!!horizontal && !below);
     html.style.setProperty('--ios-tabletop-gap',`${below ? horizontal.height : 0}px`);
     const occlusions = regions.filter(r => r.kind === 'occlusion');
     const sharedRegions = html.hasAttribute('data-ios-fold');
@@ -2115,6 +2119,14 @@
       button.click();publishDuoNavigation();return true;
     },
   };
+  // Mirror the server's visible status, including unsent decisions. Keep the
+  // collaboration action independent so a review never takes away Interrupt.
+  const chatStatus = collaboration => {
+    const caption = header.querySelector('#heading-status:not([hidden])');
+    const tone = caption?.dataset.tone, label = caption?.textContent.trim().slice(0,200);
+    if (!label || !['working','review','idle'].includes(tone) || (collaboration && tone !== 'review')) return null;
+    return {label,tone};
+  };
   let lastDuoNavigation = '';
   const publishDuoNavigation = () => {
     if (!nativeDuo) return;
@@ -2123,7 +2135,9 @@
     const artifactRoot=document.querySelector('.artifact-studio'),artifacts=['artifacts','artifact'].includes(route);
     const listAvailable = artifacts ? route==='artifact'&&artifactRoot?.dataset.iosArtifactToggleAvailable==='true' : (route === 'bot-chat' || (!botCenter() && route === 'computer')) && nativeSidebarActive();
     const avatar = document.querySelector('#header-avatar .character'), shape = avatar?.dataset.avatarBody || avatar?.dataset.shape || 'round', color = avatar?.dataset.avatarColor || (avatar ? getComputedStyle(avatar).getPropertyValue('--bot-fill').trim() : '');
-    const state = {action:'duo-navigation', collaboration:route==='bot-chat' ? window.__kindredCollaboration?.read() : null, botCenterAvailable:botCenter(), route, title:(document.querySelector('.bot-heading strong')?.textContent || '').slice(0,160),
+    const collaboration = route === 'bot-chat' ? window.__kindredCollaboration?.read() : null;
+    const status = route === 'bot-chat' && html.dataset.iosToolbarIdentity === 'true' ? chatStatus(collaboration) : null;
+    const state = {action:'duo-navigation', collaboration, status, botCenterAvailable:botCenter(), route, title:(document.querySelector('.bot-heading strong')?.textContent || '').slice(0,160),
       reduceMotion:html.dataset.motion === 'off' || matchMedia('(prefers-reduced-motion:reduce)').matches,
       botAvatarShape:/^[a-z0-9-]{1,32}$/.test(shape) ? shape : 'round',
       botAvatarColor:/^#[0-9a-f]{6}$/i.test(color) ? color : '#2475ff',
@@ -2207,9 +2221,10 @@
     }
     publishDuoNavigation();
   }};
+  observeUI(publishDuoNavigation).observe(header,{subtree:true,characterData:true,attributes:true,attributeFilter:['data-tone']});
   observeUI(publishDuoNavigation).observe(shell,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','inert','class','data-ios-artifact-view','data-ios-artifact-layout','data-ios-artifact-toggle-available','data-ios-artifact-library-hidden','data-shape','data-avatar-body','data-avatar-color']});
   observeUI(publishDuoNavigation).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open','disabled','aria-disabled','aria-label','aria-pressed','hidden','inert']});
-  observeUI(publishDuoNavigation).observe(html,{attributes:true,attributeFilter:['data-ios-layout','data-ios-duo','data-ios-duo-inner','data-ios-sidebar-hidden','data-ios-native-sidebar','data-ios-native-sidebar-hidden','data-motion']});
+  observeUI(publishDuoNavigation).observe(html,{attributes:true,attributeFilter:['data-ios-layout','data-ios-duo','data-ios-duo-inner','data-ios-toolbar-identity','data-ios-sidebar-hidden','data-ios-native-sidebar','data-ios-native-sidebar-hidden','data-motion']});
   matchMedia('(prefers-reduced-motion:reduce)').addEventListener('change',publishDuoNavigation);
   publishDuoNavigation();
   // Floating navigation gets the system's interactive glass on iOS 26+.
@@ -2324,6 +2339,7 @@
         const rect = node.getBoundingClientRect(), style = getComputedStyle(node), identity = id === 'identity';
         const title = identity ? (source.querySelector('strong')?.textContent || '').trim().slice(0,160) : id === 'artifact-zoom' ? node.textContent.trim().slice(0,160) : '';
         const collaboration = identity ? window.__kindredCollaboration?.read() : null;
+        const status = identity ? chatStatus(collaboration) : null;
         const badgeNode = id === 'latest' ? node.querySelector('.jump-latest-count:not([hidden])') : null;
         const badge = badgeNode?.textContent.trim() || '';
         const label = identity ? title+' details' : (node.getAttribute('aria-label') || node.title || node.textContent.trim() || id).slice(0,200);
@@ -2343,7 +2359,7 @@
           }
         }
         current.set(id,{source,node,interactive:!ghost});
-        controls.push({id,title,label,symbol,shape,color,badge,...(collaboration?{collaboration}:{}),rect:[rect.x,rect.y,rect.width,rect.height].map(round),...identityGeometry,
+        controls.push({id,title,label,symbol,shape,color,badge,...(collaboration?{collaboration}:{}),...(status?{status}:{}),rect:[rect.x,rect.y,rect.width,rect.height].map(round),...identityGeometry,
           fontSize:parseFloat(identity ? getComputedStyle(source.querySelector('strong') || source).fontSize : style.fontSize),
           imageInset:parseFloat(style.paddingLeft)||0,imageGap:parseFloat(style.columnGap)||0,
           opacity:alpha,titleOpacity:ghost ? Number(getComputedStyle(ghost.lastElementChild).opacity) : 1,interactive:!ghost});
@@ -2381,6 +2397,7 @@
         button.click();schedule();return true;
       },
     };
+    observeUI(schedule).observe(header,{subtree:true,characterData:true,attributes:true,attributeFilter:['data-tone']});
     observeUI(schedule).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style','hidden','inert','disabled','open','aria-label','aria-disabled','data-ios-artifact-view','data-ios-artifact-layout','data-shape','data-avatar-body','data-avatar-color']});
     observeUI(schedule).observe(html,{attributes:true,attributeFilter:['style','class','data-theme','data-motion']});
     const resize = new ResizeObserver(schedule);

@@ -24,12 +24,20 @@ restriction while typing on a remote computer remain in place.
   unusable. Touch separators resize the list and computer while preserving a
   usable chat width. Dragging the list fully left hides it; the native sidebar
   action restores it, including in open portrait. Widths are saved per account.
-  Active book/tabletop divisions use system geometry instead of manual resizing.
-  A book division separates chat from computer, or list from chat.
+  The Everyday chat list starts at 260 points, capped at 28% of the available
+  width or 25% with the computer visible. The existing 76-point avatar rail and
+  saved widths still work. Older horizontal pin lists keep their 210-point default.
+  In book pose the identity stays on one leaf. The input spans the conversation
+  and clears hardware occlusions.
+- The name and status use scaled 17- and 13-point text. A pending review takes
+  priority in the header. On the cover, the avatar carries a review badge and
+  VoiceOver reads the status. Collaboration controls stay on the long press.
 - Tabletop places the computer display above the division and its controls
   below it. If the keyboard covers the lower half, Paste and Return control
   remain within the shortened viewport. Active occlusions move the bot tag or
   composer out of the obstructed area and reserve matching scroll clearance.
+  When the lower leaf is too short for the keyboard and composer, the queue and
+  question can scroll side by side above the input on the upper leaf.
 - All four web-view safe-area edges are independent. UIKit's keyboard layout
   guide owns keyboard avoidance once. Keyboard shrink alone preserves the
   navigation layout; Duo typing does not force portrait orientation.
@@ -116,6 +124,8 @@ From the repository root, using an installed Playwright with WebKit:
 
 ```sh
 node tools/frontend/test-ios-duo.cjs
+node tools/frontend/test-ios-duo-everyday.cjs
+node tools/frontend/test-ios-native-composer.cjs
 node tools/frontend/test-ios-duo-artifacts.cjs
 node tools/frontend/test-ios-layout.cjs
 node tools/frontend/test-ios-edge-compat.cjs
@@ -124,7 +134,10 @@ WEBKIT=1 node tools/frontend/test-mobile-navigation.cjs
 
 Set `KINDRED_PLAYWRIGHT_MODULE` to the Playwright module path if it is outside
 normal Node resolution. `KINDRED_TEST_ARTIFACTS` selects the Duo screenshot
-folder. `test-ios-duo.cjs` starts and stops its own isolated server.
+folder. These fixtures start and stop their own isolated servers. The Everyday
+fixture simulates a long conversation name, unsent email, queued follow-up,
+question and retained draft across folds, text sizes and keyboard changes.
+Confirm VoiceOver, actual toolbar positioning and marked-text input on iOS.
 
 For native tests, select the 27.1 developer directory explicitly, generate the
 project with XcodeGen and use a genuine Duo destination:

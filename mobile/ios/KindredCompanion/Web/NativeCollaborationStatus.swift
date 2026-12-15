@@ -1,5 +1,20 @@
 import UIKit
 
+/// Read-only context for the conversation button. Only collaboration metadata
+/// can supply menu actions.
+struct NativeChatStatus: Equatable {
+    enum Tone: String { case working, review, idle }
+    let label: String
+    let tone: Tone
+
+    init?(_ body: [String: Any]) {
+        guard let label = body["label"] as? String, !label.isEmpty, label.count <= 200,
+              let value = body["tone"] as? String, let tone = Tone(rawValue: value) else { return nil }
+        self.label = label
+        self.tone = tone
+    }
+}
+
 /// Bounded presentation only. The opaque key is checked again by the retained
 /// page before it invokes its existing, correctly owned cancellation handler.
 struct NativeCollaborationStatus: Equatable {

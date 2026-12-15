@@ -123,6 +123,8 @@ const iconPaths = {
   copy: "M9 9h12v12H9zM5 15H3V3h12v2",
   check: "m5 12 4 4L19 6",
   edit: "m15 4 5 5M3 21l5-1L21 7l-5-5L3 15v6",
+  panel: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM10 4v16",
+  envelope: "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM3 7l9 6 9-6",
   pin: "M9 3h6M10 3v6l-4 5v2h12v-2l-4-5V3M12 16v6",
   more: "M5 12h.01M12 12h.01M19 12h.01",
   book: "M3 4h7l2 2 2-2h7v16h-7l-2 2-2-2H3V4ZM12 6v16",

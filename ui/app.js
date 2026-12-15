@@ -13,7 +13,7 @@ import {mobileSession,mobileConversationKey,mobileRequestedChat,mobileRequestedE
 import {createWebsiteLogins} from './website-login.js';
 import {createServerUpdater} from './server-update.js';
 import {settingsHeaderArt} from './settings-header-art.js';
-import {workspaceArtifactCard,artifactStudio,artifactUpdateRow} from './workspace-artifacts.js';
+import {workspaceArtifactCard,artifactStudio,artifactUpdateRow,artifactSearchItem} from './workspace-artifacts.js';
 import {groupActivity,transitionGroupActivity,visibleGroupWorkers,sharedConversationWorkers} from './group-activity.js';
 import { decisionReceipt, decisionText, readableDecision } from './decision-receipts.js';
 import {installThemedSelects} from "./select-menu.js";
@@ -323,6 +323,22 @@ const listTime = (t) => {
   if(days<7)return then.toLocaleDateString([],{timeZone:zone,weekday:'short'});
   return then.toLocaleDateString([],{timeZone:zone,month:'short',day:'numeric',...(day(then).slice(0,4)!==day(now).slice(0,4)?{year:'numeric'}:{})});
 };
+// Relative times save the trailing space for an unread dot. Keep the full
+// local time accessible, and update visible labels without rebuilding rows.
+function updateChatTime(stamp,now){
+  const seconds=now-Number(stamp.dataset.chatTime);
+  const text=seconds<60?'Now':seconds<3600?Math.floor(seconds/60)+'m':seconds<86400?Math.floor(seconds/3600)+'h':listTime(Number(stamp.dataset.chatTime));
+  if(stamp.textContent!==text)stamp.textContent=text;
+}
+function chatTime(created){
+  const stamp=node('time','bot-time');
+  if(!Number.isFinite(created)||!Number.isFinite(new Date(created*1000).getTime()))return stamp;
+  stamp.dataset.chatTime=String(created);
+  stamp.dateTime=new Date(created*1000).toISOString();
+  stamp.title=new Date(created*1000).toLocaleString([],{timeZone:botTimezone()});
+  updateChatTime(stamp,Date.now()/1000);
+  return stamp;
+}
 const providerName = (b) =>
   (state.providerAccounts || []).find(p=>p.id===b?.provider)?.name || ({codex:"Codex",openrouter:"OpenRouter","claude-code":"Claude Code","kimi-code":"Kimi Code"}[b?.provider]) || "Custom provider";
 // Historical configuration changes are ordinary chat events, not a toast or a card.
@@ -1064,8 +1080,15 @@ function revealProgressNote(group,at){
   effect.currentTime=elapsed;
   group._progressArrival=trackMotion(effect,PROGRESS_ARRIVAL_MS-elapsed,()=>{group._progressArrival=null;});
 }
+let lastSidebarMinute=0;
 function updateReactions() {
-  for(const preview of document.querySelectorAll("[data-sidebar-activity]"))updateSidebarActivity(preview);
+  const minute=Math.floor(Date.now()/60000);
+  if(lastSidebarMinute!==minute){
+    lastSidebarMinute=minute;
+    for(const stamp of document.querySelectorAll('#bots .bot-time[data-chat-time]'))updateChatTime(stamp,Date.now()/1000);
+  }
+  updateHeadingStatus();
+  for(const preview of document.querySelectorAll("[data-sidebar-activity],[data-sidebar-chat]"))updateSidebarActivity(preview);
   for (const avatar of document.querySelectorAll(".character[data-bot-id]")) {
     const r = reaction(avatar.dataset.botId);
     if(avatar.classList.contains('has-presence')){avatar.classList.toggle('is-online',r.online);avatar.title=r.online?'Recently active':'Resting';}
@@ -1102,13 +1125,15 @@ function hidePinPreview() {
   pinPreview = null;
 }
 function attachPinPreview(tile, name, latest, fallback) {
+  // iOS supplies a long-press menu. A synthetic mouseenter before the tap
+  // would otherwise place the tooltip over the row being activated.
+  if(window.__KINDRED_MOBILE_PLATFORM==='ios'||!matchMedia('(hover:hover) and (pointer:fine)').matches)return;
   const show = () => {
     if(pinDrag)return;
     hidePinPreview();
     const preview = node("div", "pin-preview");
     preview.id = "pin-preview";
     preview.setAttribute("role", "tooltip");
-    tile.setAttribute("aria-describedby", preview.id);
     const head = node("div", "pin-preview-heading");
     head.append(node("strong", "", name));
     if (latest?.created) head.append(node("span", "muted", listTime(latest.created)));
@@ -1146,10 +1171,10 @@ function reorderPin(source,target,after){
   const places=sidebarPlaces();sortPinnedEntries();glideSidebar(places);
 }
 function enablePinReordering(wrap,control,key){
-  wrap.dataset.pinKey=key;control.style.touchAction='none';let suppressClick=false;
+  wrap.dataset.pinKey=key;let suppressClick=false;
   control.addEventListener('click',e=>{if(suppressClick){e.preventDefault();e.stopImmediatePropagation();}},true);
   control.addEventListener('pointerdown',e=>{
-    if(e.button!==0||wrap.parentElement!==$('pinned-bots'))return;
+    if(e.pointerType==='touch'||e.button!==0||wrap.parentElement!==$('pinned-bots'))return;
     const x=e.clientX,y=e.clientY;let moved=false,target=null,after=false;
     pinDrag=key;control.setPointerCapture(e.pointerId);
     const move=event=>{
@@ -1159,7 +1184,7 @@ function enablePinReordering(wrap,control,key){
       document.querySelectorAll('.pin-drop-before,.pin-drop-after').forEach(n=>n.classList.remove('pin-drop-before','pin-drop-after'));
       target=document.elementFromPoint(event.clientX,event.clientY)?.closest('.pinned-entry');
       if(target===wrap||target?.parentElement!==$('pinned-bots')){target=null;return;}
-      const box=target.getBoundingClientRect();after=$('app').classList.contains('sidebar-rail')&&!$('app').classList.contains('sidebar-peek')?event.clientY>box.top+box.height/2:event.clientX>box.left+box.width/2;
+      const box=target.getBoundingClientRect();after=event.clientY>box.top+box.height/2;
       target.classList.add(after?'pin-drop-after':'pin-drop-before');
     };
     const finish=event=>{
@@ -1175,6 +1200,11 @@ function enablePinReordering(wrap,control,key){
 }
 function sidebarEntry(control, item, kind, pinned) {
   const wrap = node("div", pinned ? "pinned-entry" : "nav-entry");
+  const preview=control.querySelector('.bot-preview');
+  if(preview){
+    preview.id='sidebar-preview-'+kind+'-'+encodeURIComponent(item.id);
+    control.setAttribute('aria-describedby',preview.id);
+  }
   const showMenu = kind === 'bots' ? showBotMenu : showChatMenu;
   const more = iconButton('more', `Actions for ${item.name}`, () => {
     const bounds = more.getBoundingClientRect();
@@ -1208,8 +1238,22 @@ function sidebarEntry(control, item, kind, pinned) {
   if(pinned)enablePinReordering(wrap,control,kind+':'+item.id);
   return wrap;
 }
-function updateSidebarActivity(preview){
-  const id=preview.dataset.sidebarActivity,runs=state.allRuns.filter(r=>r.bot_id===id&&visibleActivityRun(r)),run=runs.find(r=>r.status==='running')||runs.find(active)||runs.find(r=>delegationContext(r)?.waiting)||runs.find(r=>r.status==='queued');
+// The chat list deliberately omits connector receipts. Use the pending
+// approvals feed for unopened chats, and the active page for newer outcomes.
+function pendingEmail(chatId){
+  const page=chatId===currentConversationId()?chatHistory.get(chatId):null;
+  const messages=page&&!page.hasAfter?page.messages:[];
+  const pending=card=>card?.email_send&&card.status==='pending';
+  if(messages.some(m=>pending(m.connector_artifact)))return true;
+  return state.approvals.some(a=>{
+    const card=a.connector_artifact;
+    if((a.status||'pending')!=='pending'||!pending(card))return false;
+    if((card.chat_id||requestRun(a)?.chat_id)!==chatId)return false;
+    return !messages.some(m=>m.connector_artifact?.id===card.id&&m.connector_artifact.revision>=card.revision);
+  });
+}
+function botProgress(id,chatId){
+  const runs=state.allRuns.filter(r=>r.bot_id===id&&(!chatId||!r.chat_id||r.chat_id===chatId)&&visibleActivityRun(r)),run=runs.find(r=>r.status==='running')||runs.find(active)||runs.find(r=>delegationContext(r)?.waiting)||runs.find(r=>r.status==='queued');
   const activity=botActivity(id)||{},stale=state.activityReadAt&&Date.now()-state.activityReadAt>15000;
   const labels={queued:'queued',awaiting_user:pendingHumanTask(id)?'Needs you':'waiting for you',awaiting_approval:'awaiting approval',cancelling:'stopping'};
   const steps={investigate:'searching',search:'searching',read:'reading',terminal:'running a command',hammer:'building',saw:'building',drill:'building',write:'writing'};
@@ -1219,16 +1263,53 @@ function updateSidebarActivity(preview){
   // Dots indicate fresh reasoning, not every kind of unfinished work. A
   // waiting approval, helper handoff, tool call or stale snapshot stays still.
   const thinking=!!(run?.status==='running'&&activity.run_id===run.id&&activity.shape==='think'&&!['awaiting_approval','awaiting_user'].includes(activity.status)&&activity.model_progress_state!=='writing'&&!stale&&!activityConnectionLost()&&!activity.offline&&!activity.reconnecting&&!activity.awaiting&&activity.local?.phase!=='awaiting_approval'&&activity.provider_retry?.phase!=='retrying'&&!delegation);
-  const key=JSON.stringify([label||preview.dataset.idlePreview,thinking,!!pendingHumanTask(id)&&!stale]);
+  const offline=stale||activityConnectionLost()||activity.offline||activity.reconnecting;
+  const needsYou=!!run&&!offline&&(run.status==='awaiting_user'||phase==='waiting for you');
+  const review=needsYou||!!run&&!offline&&(run.status==='awaiting_approval'||phase==='awaiting approval');
+  const live=!offline&&!review&&run?.status==='running'&&!delegation?.waiting&&phase!=='reconnecting';
+  return {label,run,thinking,needsYou,tone:review?'review':live?'working':'idle',
+    started:live&&current?(activity.run_created_at||activity.started_at):null};
+}
+function updateHeadingStatus(){
+  const status=$('heading-status'),id=currentConversationId(),dm=id==='dm-'+state.bot?.id&&!!state.bot;
+  let label='',tone='idle';
+  if(pendingEmail(id)){
+    label='Needs review';tone='review';
+  }else if(dm){
+    const progress=botProgress(state.bot.id,id);
+    tone=progress.tone;
+    if(tone==='working'){
+      const minutes=progress.started?Math.floor((Date.now()/1000-progress.started)/60):0;
+      label='Working'+(minutes>0?' · '+minutes+' min':'');
+    }else if(tone==='review')label=progress.needsYou?'Needs you':'Needs review';
+    else if(progress.run)label=progress.label[0].toUpperCase()+progress.label.slice(1);
+    else label=profile(state.bot).label||'';
+  }else if(state.chat){
+    const count=(state.chat.shared?state.chat.participants:state.chat.members)?.length;
+    if(count)label=count+(count===1?' member':' members');
+  }
+  if(status.textContent===label&&status.dataset.tone===tone)return;
+  status.dataset.tone=tone;status.hidden=!label;status.textContent=label;
+  if(tone==='working')status.prepend(node('span','everyday-wave'));
+}
+function updateSidebarActivity(preview){
+  const id=preview.dataset.sidebarActivity,chatId=preview.dataset.sidebarChat;
+  const progress=id?botProgress(id):null;
+  const draft=pendingEmail(chatId||'dm-'+id);
+  const label=draft?'Review email draft':progress?.label;
+  const tone=draft?'review':progress?.tone||'idle',thinking=!draft&&progress?.thinking;
+  const key=JSON.stringify([label||preview.dataset.idlePreview,!!label,thinking,tone]);
   if(preview.dataset.activityText===key)return;
-  preview.dataset.activityText=key;preview.classList.toggle('is-working',!!label);preview.classList.toggle('needs-you',!!pendingHumanTask(id)&&!stale);
+  preview.dataset.activityText=key;preview.dataset.tone=tone;
+  preview.classList.toggle('is-working',!!label);preview.classList.toggle('needs-you',tone==='review');
   if(!label){preview.textContent=preview.dataset.idlePreview;return;}
   const text=node('span','sidebar-activity-label',label);
   if(thinking){
     const dots=node('span','sidebar-activity-dots is-moving');dots.setAttribute('aria-hidden','true');
     for(let i=0;i<3;i++)dots.append(node('span','','.'));
     preview.replaceChildren(dots,text);
-  }else preview.replaceChildren(text);
+  }else if(tone==='working')preview.replaceChildren(node('span','everyday-wave'),text);
+  else preview.replaceChildren(text);
   continueLoops(preview);
 }
 const archivingBots=new Set();
@@ -1296,7 +1377,8 @@ function renderSidebar() {
   if(archivingBots.size||pinDrag)return;
   const key = JSON.stringify([
     state.bots,
-    state.general.name,state.general.separate_bot_chats,primaryBotId(),
+    state.general.name,state.general.separate_bot_chats,state.general.timezone,primaryBotId(),
+    state.approvals.map(a=>[a.id,a.status,a.connector_artifact?.status]),
     Object.entries(state.attention.mutes||{}).map(([key,until])=>[key,until===-1||until>Date.now()/1000]),
     state.chats,
     Object.entries(state.attention.chats).map(([id,value])=>[id,value.unread]),
@@ -1326,16 +1408,24 @@ function renderSidebar() {
             .toLowerCase()
             .includes(q),
       );
-  visible.sort(
-    (a, b) =>
-      (state.chats.find(c=>c.id===`dm-${b.id}`&&!hiddenCompletionMessage(c.last_message))?.last_message?.created || state.allRuns.find(r=>r.bot_id===b.id&&visibleRunPreview(r))?.created || 0) -
-      (state.chats.find(c=>c.id===`dm-${a.id}`&&!hiddenCompletionMessage(c.last_message))?.last_message?.created || state.allRuns.find(r=>r.bot_id===a.id&&visibleRunPreview(r))?.created || 0),
-  );
+  const recents=[];
   const coordinationOpen=$("bots").querySelector(".bot-chat-section")?.open??false;
-  const places=q===sidebarQuery?sidebarPlaces():new Map(),focus=sidebarFocus();sidebarQuery=q;
-  $("bots").replaceChildren();
-  const coordination=node("details","bot-chat-section"),coordinationBody=node("div","bot-chat-list");coordination.open=coordinationOpen;coordination.append(node("summary","","Bot conversations"),coordinationBody);
-  $("pinned-bots").replaceChildren();
+  const places=q===sidebarQuery?sidebarPlaces():new Map(),focus=sidebarFocus();
+  const list=$("bots"),pins=$("pinned-bots"),scroll=q===sidebarQuery?list.scrollTop:0;
+  sidebarQuery=q;
+  pins.replaceChildren();list.replaceChildren(pins);
+  const coordination=node("details","bot-chat-section"),coordinationBody=node("div","bot-chat-list");
+  const summary=node("summary");summary.append(icon('bot',16),node("span","","Bot conversations"));
+  coordination.open=coordinationOpen;coordination.append(summary,coordinationBody);
+  function placeRow(row,item,kind,pinned,lastMessage,latest,preview){
+    const entry=sidebarEntry(row,item,kind,pinned);
+    if(row.classList.contains('active'))row.setAttribute('aria-current','page');
+    if(pinned){
+      row.classList.add('pinned-bot');
+      attachPinPreview(row,item.name,lastMessage,preview);
+      pins.append(entry);
+    }else recents.push({entry,when:lastMessage?.created||latest?.created||0});
+  }
   for (const b of visible) {
     const latest = state.allRuns.find((r) => r.chat_id === `dm-${b.id}` && visibleRunPreview(r)),
       busy = state.allRuns.some((r) => r.bot_id === b.id && active(r) && visibleActivityRun(r));
@@ -1352,21 +1442,16 @@ function renderSidebar() {
     const info = node("div", "bot-info"),
       title = node("div", "bot-title-row");
     title.append(node("strong", "", b.name));
-    if (profile(b).label)
-      title.append(node("span", "bot-label", profile(b).label));
-    if (lastMessage || latest) title.append(node("span", "bot-time", listTime(lastMessage?.created || latest.created)));
+    if (profile(b).label){
+      const role=node('span','bot-role');
+      role.append(node('span','bot-label',profile(b).label));title.append(role);
+    }
+    if (lastMessage?.created||latest?.created) title.append(chatTime(lastMessage?.created||latest.created));
     const previewLine=node('div','bot-preview');previewLine.dataset.sidebarActivity=b.id;previewLine.dataset.idlePreview=preview;
     updateSidebarActivity(previewLine);info.append(title,previewLine);
     row.append(info);
     addUnreadDot(row,`dm-${b.id}`,b);
-    if (profile(b).pinned) {
-      const p = button("", () => chooseBot(b), "pinned-bot" + (!state.chat && b.id === state.bot?.id ? " active" : ""));
-      p.setAttribute("aria-label", b.name);
-      p.append(buddy(b, 58, busy, `pin-${b.id}`), node("span", "", b.name));
-      addUnreadDot(p,`dm-${b.id}`,b);
-      attachPinPreview(p, b.name, lastMessage, preview);
-      $("pinned-bots").append(sidebarEntry(p, b, "bots", true));
-    } else $("bots").append(sidebarEntry(row, b, "bots", false));
+    placeRow(row,b,'bots',!!profile(b).pinned,lastMessage,latest,preview);
   }
   for (const c of state.chats.filter(
     (c) =>
@@ -1385,30 +1470,43 @@ function renderSidebar() {
     const latest = state.allRuns.find(r=>r.chat_id===c.id&&visibleRunPreview(r));
     const lastMessage=hiddenCompletionMessage(c.last_message)?null:c.last_message;
     const preview = plain((lastMessage?.kind==='connection_card'?connectorBrand(lastMessage.text).name+' · Connection':lastMessage?.text) || latest?.error || latest?.output || latest?.prompt) || (c.shared?c.participants.map(p=>p.name):c.members.map(id => state.bots.find(b => b.id === id)?.name || "Bot")).join(", ");
-    info.append(
-      node("strong", "", channelTitle(c)),
-      node(
-        "div",
-        "bot-preview",
-        preview,
-      ),
-    );
+    const title=node('div','bot-title-row');
+    title.append(node('strong','',channelTitle(c)));
+    if(lastMessage?.created||latest?.created)title.append(chatTime(lastMessage?.created||latest.created));
+    const previewLine=node('div','bot-preview');previewLine.dataset.sidebarChat=c.id;previewLine.dataset.idlePreview=preview;
+    updateSidebarActivity(previewLine);info.append(title,previewLine);
     row.append(avatars, info);
     addUnreadDot(row,c.id);
     if(c.bot_only&&state.general.separate_bot_chats!==false){const entry=sidebarEntry(row,c,"chats",!!c.pinned);entry.className="nav-entry";coordinationBody.append(entry);continue;}
-    if (c.pinned) {
-      const tile = button("", () => chooseChat(c), "pinned-bot" + (state.chat?.id === c.id ? " active" : ""));
-      tile.setAttribute("aria-label", channelTitle(c));
-      tile.append(participantStack(c,'tile','stack-tile'), node("span", "", channelTitle(c)));
-      addUnreadDot(tile,c.id);
-      attachPinPreview(tile, c.name, lastMessage, preview);
-      $("pinned-bots").append(sidebarEntry(tile, c, "chats", true));
-    } else $("bots").append(sidebarEntry(row, c, "chats", false));
+    placeRow(row,c,'chats',!!c.pinned,lastMessage,latest,preview);
   }
-  if(coordinationBody.children.length){if(q)coordination.open=true;$("bots").append(coordination);}
   sortPinnedEntries();
-  $("pinned-bots").hidden = !$("pinned-bots").children.length;
-  if (!$("bots").children.length&&!$("pinned-bots").children.length)
+  pins.hidden=!pins.childElementCount;
+  if(!pins.hidden){
+    const heading=node('h2','pinned-heading','Pinned');
+    heading.prepend(icon('pin',15));pins.before(heading);
+  }
+  if(recents.length){
+    recents.sort((a,b)=>b.when-a.when);
+    list.append(node('h2','recent-heading','Recent'),...recents.map(r=>r.entry));
+  }
+  if(coordinationBody.childElementCount){
+    if(q)coordination.open=true;
+    summary.append(node('span','bot-chat-count',String(coordinationBody.childElementCount)));
+    list.append(coordination);
+    // An expanded team list joins normal flow. Keep the summary and first
+    // conversation together when opening it below a long list of recent chats.
+    let wasOpen=coordination.open;
+    coordination.addEventListener('toggle',()=>{
+      if(coordination.open&&!wasOpen&&coordination.isConnected){
+        const bottom=coordinationBody.firstElementChild.getBoundingClientRect().bottom;
+        list.scrollTop+=Math.max(0,bottom-list.getBoundingClientRect().bottom);
+      }
+      wasOpen=coordination.open;
+    });
+  }
+  list.scrollTop=scroll;
+  if (!recents.length&&pins.hidden&&!coordinationBody.childElementCount)
     $("bots").append(
       node(
         "p",
@@ -1448,6 +1546,7 @@ function renderNametagStatus(){
       }
     }
   }
+  updateHeadingStatus();
   nametagStatus.update(work,id);
 }
 function renderHeader() {
@@ -2773,6 +2872,37 @@ function botProgressControl(bot){
   const label=node('label','','Progress updates'),input=select([['inherit','Account default ('+(progressModes.find(([key])=>key===state.general.progress_updates)?.[1]||'Summaries')+')'],...progressModes.map(([key,name])=>[key,name])],profile(bot).progress_updates||'inherit');
   input.setAttribute('aria-label','Progress updates');label.append(input);return {label,input};
 }
+function themePreviews(theme){
+  const grid=node('div','theme-previews');
+  grid.setAttribute('role','group');grid.setAttribute('aria-label','Theme previews');
+  for(const [value,label] of [['light','Light'],['dark','Dark'],['system','Auto']]){
+    const tile=node('button','theme-preview',label),image=node('span','theme-thumbnail');
+    tile.type='button';tile.value=value;
+    if(value==='system')tile.title='Follow System';
+    image.setAttribute('aria-hidden','true');image.append(icon('check',14));tile.prepend(image);
+    tile.onclick=()=>{
+      if(theme.disabled||theme.value===value)return;
+      // Keep the native appearance bridge and account autosave on the same change path.
+      theme.value=value;theme.dispatchEvent(new Event('change',{bubbles:true}));
+    };
+    grid.append(tile);
+  }
+  const sync=()=>{for(const tile of grid.children)tile.setAttribute('aria-pressed',String(tile.value===theme.value));};
+  sync();theme.addEventListener('change',sync);
+  return {grid,sync};
+}
+function appearancePreview(){
+  // Use a familiar face and sample copy. Never pull private messages into Settings.
+  const bot=state.bot||state.bots.find(b=>!profile(b).archived);
+  const sample=node('div','appearance-preview'),row=node('div','appearance-identity'),copy=node('div');
+  sample.setAttribute('role','group');sample.setAttribute('aria-label','Sample conversation');
+  const wave=node('span','everyday-wave'),status=node('span','appearance-status','Updating the client report');
+  wave.setAttribute('aria-hidden','true');status.prepend(wave);
+  copy.append(node('strong','',bot?.name||'Kindred'),status);
+  row.append(character({...portrait(bot),animated:false},window.__KINDRED_MOBILE?41:34),copy);
+  sample.append(row,node('p','appearance-sent','When is feedback due?'),node('p','appearance-reply','Your feedback is due Thursday.'));
+  return sample;
+}
 async function settingsGeneral(revision) {
   if(state.settings!=='general'||!$('settings-dialog').open)return;
   revision??=++settingsRevision;
@@ -2788,7 +2918,9 @@ async function settingsGeneral(revision) {
   const account=node('div','settings-account');account.append(node('span','user-avatar',personInitials(state.general.name)),name.label);identity.body.append(account);
   const about=node('details','settings-about'),prefs=field('What should your bots know about you?',state.general.identity,'textarea',{rows:3,maxLength:16000,placeholder:'How you work, what you care about, how you like replies…'});about.append(node('summary','','About you'),prefs.label);identity.body.append(about);
   if(profilesUI.enabled())identity.body.append(settingRow('Mobile app',button('Connect mobile app',()=>profilesUI.connectMobile(),'outline-button')));
-  const appearance=settingsPane('Appearance'),theme=select([['system','Follow System'],['dark','Dark'],['light','Light']],state.general.theme||'system');
+  const theme=select([['system','Follow System'],['dark','Dark'],['light','Light']],state.general.theme||'system');
+  const appearance=settingsGroup('Appearance',[settingRow('Theme',theme)]),previews=themePreviews(theme);
+  appearance.root.classList.add('appearance-settings');
   const motion=settingSwitch('Reduce motion',state.general.reduced_motion),activity=settingSwitch('Show activity in chats',state.general.show_activity===true);
   const separateBots=settingSwitch('Separate bot conversations',state.general.separate_bot_chats!==false);
   const accent=select(accentColors.map(([id,label])=>[id,label]),state.general.accent_color||'bot');
@@ -2796,11 +2928,11 @@ async function settingsGeneral(revision) {
   for(const option of accent.options)option.dataset.swatch=accentColors.find(([id])=>id===option.value)[2];
   const accentSwatch=node('span','accent-swatch');accentSwatch.setAttribute('aria-hidden','true');
   const accentControl=node('span','accent-control');accentControl.append(accentSwatch,accent);
-  const paintAccent=()=>accentSwatch.style.backgroundColor=accentColors.find(([id])=>id===accent.value)?.[2]||'#777777';paintAccent();accent.addEventListener('change',paintAccent);
-  appearance.body.append(settingRow('Theme',theme),settingRow('Accent color',accentControl),motion.label);
+  const paintAccent=()=>accentSwatch.style.backgroundColor=accent.value==='bot'?'var(--user-bubble)':accent.selectedOptions[0]?.dataset.swatch||'#777777';paintAccent();accent.addEventListener('change',paintAccent);
+  appearance.body.append(previews.grid,node('h4','','Display'),settingRow('Accent color',accentControl));
   const messageStyle=select([['bubbles','Chat bubbles'],['prose','Open text']],window.KindredBotMessageStyle.get());
   messageStyle.setAttribute('aria-label','Bot messages');messageStyle.onchange=()=>window.KindredBotMessageStyle.set(messageStyle.value);
-  const messageStyleRow=settingRow('Bot messages',messageStyle);messageStyleRow.dataset.devicePreference='true';appearance.body.append(messageStyleRow);
+  const messageStyleRow=settingRow('Bot messages',messageStyle);messageStyleRow.dataset.devicePreference='true';
   const interfaceFont=window.KindredInterfaceFont;
   if(interfaceFont&&!interfaceFont.systemManaged){
     const font=select([['geist','Geist'],['inter','Inter'],['dm-sans','DM Sans'],['manrope','Manrope']],interfaceFont.get());
@@ -2814,7 +2946,8 @@ async function settingsGeneral(revision) {
     ? node('p','muted','Text size follows your iPhone setting (Settings › Display & Brightness › Text Size).')
     : select([['100','100%'],['115','115%'],['125','125%'],['150','150%']],String(window.KindredReadingSize.get()));
   if(!window.KindredReadingSize.systemManaged){textSize.setAttribute('aria-label','Text size');textSize.onchange=()=>window.KindredReadingSize.set(textSize.value);}
-  const textRow=settingRow('Text size',textSize);textRow.classList.toggle('system-text-size',window.KindredReadingSize.systemManaged);textRow.dataset.devicePreference='true';appearance.body.append(textRow);
+  const textRow=settingRow('Text size',textSize);textRow.classList.toggle('system-text-size',window.KindredReadingSize.systemManaged);textRow.dataset.devicePreference='true';
+  appearance.body.append(textRow,messageStyleRow,motion.label,node('h4','','Preview'),appearancePreview());
   const versions=settingsPane('Versions');versions.root.dataset.devicePreference='true';
   const clientVersion=node('span'),serverVersion=node('span'),updateStatus=node('p','muted small'),installationStatus=node('p','muted small');
   installationStatus.dataset.installationStatus='';installationStatus.setAttribute('role','status');
@@ -2860,8 +2993,8 @@ async function settingsGeneral(revision) {
   const dictation=dictationUI.settingsSection();dictation.dataset.devicePreference='true';
   const speechPane=dictation.querySelector('.settings-pane');speechPane.insertBefore(dictationUI.microphoneControl(),speechPane.querySelector('.dictation-model-row'));
   system.root.hidden=!system.body.children.length;
-  form.append(identity.root,appearance.root,conversations.root,dictation,voiceUI.settingsSection(),system.root,bots.root,versions.root);
-  const serverControls=[...progress.inputs,name.input,prefs.input,theme,accent,motion.input,activity.input,separateBots.input,timezone,approval.input,notifications];
+  form.append(appearance.root,conversations.root,identity.root,dictation,voiceUI.settingsSection(),system.root,bots.root,versions.root);
+  const serverControls=[...progress.inputs,name.input,prefs.input,theme,...previews.grid.children,accent,motion.input,activity.input,separateBots.input,timezone,approval.input,notifications];
   serverControls.forEach(control=>control.disabled=true);
   root.append(form);renderVersions();
   for(const input of [theme,accent,motion.input])input.addEventListener('change',()=>{state.general={...state.general,theme:theme.value,accent_color:accent.value,reduced_motion:motion.input.checked};applyGeneral();});
@@ -2871,7 +3004,8 @@ async function settingsGeneral(revision) {
     loading.append(button('Retry settings',()=>openSettings('general'),'outline-button','refresh'));
   }else{
     state.general=loaded.value;account.querySelector('.user-avatar').textContent=personInitials(state.general.name);
-    name.input.value=state.general.name||'';prefs.input.value=state.general.identity||'';theme.value=state.general.theme||'system';accent.value=state.general.accent_color||'bot';paintAccent();
+    name.input.value=state.general.name||'';prefs.input.value=state.general.identity||'';theme.value=state.general.theme||'system';accent.value=state.general.accent_color||'bot';
+    previews.sync();paintAccent();applyGeneral();
     motion.input.checked=state.general.reduced_motion===true;activity.input.checked=state.general.show_activity===true;separateBots.input.checked=state.general.separate_bot_chats!==false;
     const selected=state.general.timezone_mode==='fixed'?state.general.timezone:'auto';
     if(selected&&!Array.from(timezone.options).some(o=>o.value===selected))timezone.add(new Option(selected,selected));
@@ -4916,6 +5050,7 @@ async function openApp(app) {
 for (const [id, symbol] of Object.entries({
   "new-bot": "plus",
   "search-trigger": "search",
+  "sidebar-toggle": "panel",
   "show-computer": "computer",
   "composer-actions": "plus",
   send: "send",
@@ -7137,7 +7272,10 @@ function addUnreadDot(control,id,bot){
   const color=bot?profile(bot).color:null;
   control.classList.add('has-unread');
   control.style.setProperty('--unread-color',color==='#ffffff'?'var(--fg)':/^#[0-9a-f]{6}$/i.test(color||'')?color:'var(--muted)');
-  const dot=node('span','unread-dot');dot.setAttribute('role','img');dot.setAttribute('aria-label','Unread activity');dot.title='Unread activity';if(control.classList.contains('pinned-bot'))control.prepend(dot);else control.append(dot);
+  const dot=node('span','unread-dot');dot.setAttribute('role','img');dot.setAttribute('aria-label','Unread activity');dot.title='Unread activity';
+  // Installed iOS rails hide a pin's final span as its legacy label.
+  // Pin placement happens after this function, so keep the marker first.
+  control.prepend(dot);
 }
 function scheduleReadReceipt(){clearTimeout(readReceiptTimer);readReceiptTimer=setTimeout(markVisibleConversationRead,300);}
 async function markVisibleConversationRead(){
@@ -9791,6 +9929,7 @@ function naturalPaneWidth(panel){
 function inFlowWidth(panel){return panel&&getComputedStyle(panel).position!=='absolute'?panel.getBoundingClientRect().width:0;}
 function setSidebarWidth(width,{rail=false,detail=1}={}){
   const shell=$('app');
+  sidebarToggleState(!rail||shell.classList.contains('sidebar-peek'));
   shell.classList.toggle('sidebar-rail',rail);shell.classList.toggle('sidebar-fading',!rail&&detail<1);
   if(width==null){shell.classList.remove('sidebar-sized');shell.style.removeProperty('--sidebar-width');}
   else{shell.classList.add('sidebar-sized');shell.style.setProperty('--sidebar-width',width+'px');}
@@ -9962,18 +10101,30 @@ function showRailTooltip(control,delay){
     railTip.style.left=edge+8+'px';railTip.style.top=Math.max(8+railTip.offsetHeight/2,Math.min(innerHeight-8-railTip.offsetHeight/2,bounds.top+bounds.height/2))+'px';
   },delay);
 }
+function sidebarToggleState(expanded){
+  const toggle=$('sidebar-toggle');
+  toggle.setAttribute('aria-expanded',String(expanded));
+  toggle.setAttribute('aria-label',expanded?'Collapse sidebar':'Expand sidebar');
+}
 function startSidebarPeek(){
   const shell=$('app');if(!shell.classList.contains('sidebar-rail')||shell.classList.contains('sidebar-peek'))return;
-  hideRailTooltip();shell.style.setProperty('--sidebar-peek-width',Math.max(paneLimits.sidebar,Math.min(paneSizes.sidebar||280,paneLimits.sidebarMax))+'px');shell.classList.add('sidebar-peek');
+  hideRailTooltip();shell.style.setProperty('--sidebar-peek-width',Math.max(paneLimits.sidebar,Math.min(paneSizes.sidebar||280,paneLimits.sidebarMax))+'px');shell.classList.add('sidebar-peek');sidebarToggleState(true);
 }
 function endSidebarPeek(){
   const shell=$('app');if(!shell.classList.contains('sidebar-peek'))return;
-  shell.classList.remove('sidebar-peek');
+  shell.classList.remove('sidebar-peek');sidebarToggleState(!shell.classList.contains('sidebar-rail'));
   // The rail has no visible query, so a filtered list would be unexplained there.
   if($('search').value){$('search').value='';renderSidebar();}
 }
 function initPaneResizing(){
-  const shell=$('app'),sidebar=shell.querySelector('.sidebar');sidebar.id||='sidebar';
+  const shell=$('app'),sidebar=shell.querySelector('.sidebar');
+  $('sidebar-toggle').onclick=()=>{
+    if(shell.classList.contains('sidebar-rail')&&!paneSizes.rail){
+      if(shell.classList.contains('sidebar-peek'))endSidebarPeek();else startSidebarPeek();
+      return;
+    }
+    commitPane(paneSpecs.sidebar,()=>paneSpecs.sidebar.toggle());
+  };
   sidebar.append(paneSeparator('sidebar'));$('details-panel').append(paneSeparator('details'));
   const computer=$('computer-panel'),computerHandle=paneSeparator('computer');computer.append(computerHandle);
   // The compact computer pane scrolls; keep its edge handle in view.
@@ -9995,7 +10146,7 @@ function initPaneResizing(){
   sidebar.addEventListener('focusout',e=>{hideRailTooltip();if(!sidebar.contains(e.relatedTarget))endSidebarPeek();});
   sidebar.addEventListener('pointerdown',hideRailTooltip);
   sidebar.addEventListener('click',e=>{if(e.target.closest('.bot-link,.pinned-bot'))endSidebarPeek();});
-  $('bots').addEventListener('scroll',hideRailTooltip,{passive:true});
+  $('bots').addEventListener('scroll',()=>{hideRailTooltip();hidePinPreview();},{passive:true});
   // Search needs room: from the rail it opens the full sidebar over the chat.
   $('search').addEventListener('focus',startSidebarPeek);
   $('search').addEventListener('keydown',e=>{if(e.key==='Escape'&&shell.classList.contains('sidebar-peek')){e.preventDefault();endSidebarPeek();$('search').blur();}});
@@ -11394,6 +11545,7 @@ document.addEventListener('click',event=>{
 });
 function initDesktopChrome() {
   const isMac=window.__KINDRED_DESKTOP?.platform==='macos'||(!window.__KINDRED_DESKTOP&&/Mac/.test(navigator.platform));
+  $('search-trigger').append(node('span','','Search chats'),node('kbd','',isMac?'⌘ K':'Ctrl K'));
   $('search-trigger').title='Search ('+(isMac?'⌘ K':'Ctrl K')+')';
   $('search-trigger').setAttribute('aria-keyshortcuts',isMac?'Meta+K':'Control+K');
   if(!window.__KINDRED_DESKTOP)return;
@@ -11428,7 +11580,7 @@ function initDesktopChrome() {
   const computerDrag=node('div','computer-window-drag');computerDrag.setAttribute('aria-hidden','true');
   $('computer-panel').querySelector('.panel-header').firstElementChild.after(computerDrag);
   // Delegate so headers mounted after startup (such as Artifacts) also work.
-  const dragSelector=mac||linux?'.desktop-titlebar,.sidebar-top,.conversation-header,.artifact-workbench-header,.artifact-library-brand-row':'.desktop-titlebar,.conversation-header,.artifact-workbench-header,.artifact-library-brand-row';
+  const dragSelector=mac||linux?'.desktop-titlebar,.sidebar-chrome,.sidebar-top,.conversation-header,.artifact-workbench-header,.artifact-library-brand-row':'.desktop-titlebar,.conversation-header,.artifact-workbench-header,.artifact-library-brand-row';
   const computerDragSelector='#computer-panel.expanded > .panel-header';
   const draggable=event=>{
     if(event.target.closest?.('button,a,input,textarea,select,label,[contenteditable],[role="button"],[role="link"]'))return false;
@@ -12071,25 +12223,73 @@ async function searchConversationMessages(query,{signal}){
     const bot=state.bots.find(b=>'dm-'+b.id===match.chat_id),chat=state.chats.find(c=>c.id===match.chat_id);
     if(bot?profile(bot).archived:!chat||chat.archived)return [];
     const title=bot?.name||channelTitle(chat),sender=match.sender==='user'||match.sender===chat?.me?'You':state.bots.find(b=>b.id===match.sender)?.name||chat?.participants?.find(p=>p.id===match.sender)?.name||title;
-    return [{id:'message:'+match.chat_id+':'+match.seq,title,subtitle:sender+' · '+new Date(match.created*1000).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),excerpt:match.excerpt,group:'Recent messages',bot,chat,run:()=>openMessageSearchResult(match,token)}];
+    return [{id:'message:'+match.chat_id+':'+match.seq,title,subtitle:(sender===title?'':sender+' · ')+new Date(match.created*1000).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),excerpt:match.excerpt,group:'Recent messages',bot,chat,run:()=>openMessageSearchResult(match,token)}];
   });
   return {items,status:failures.length?'Some messages could not be searched. Showing the available results.':(combined.length>32||sources.some(source=>source.limited))?'Showing recent matches. Add a more specific phrase to narrow the results.':items.length?'': 'No matching recent messages.'};
 }
 
-// Shared navigation palette uses current local conversations and real actions.
-navigationSearch=createNavigationSearch({shortcut:false,search:searchConversationMessages,
+// The same preview carries the current task and pending decision into
+// search and Details, even when the sidebar is collapsed to its rail.
+function conversationSummary(kind,id){
+  const row=document.querySelector('.sidebar [data-sidebar-kind="'+kind+'"][data-sidebar-id="'+CSS.escape(id)+'"] .bot-preview');
+  if(!row)return {};
+  return {text:(row.querySelector('.sidebar-activity-label')||row).textContent.trim(),tone:row.dataset.tone};
+}
+function searchConversations(){
+  const conversations=[];
+  for(const bot of state.bots){
+    const {archived,label,description}=profile(bot);if(archived)continue;
+    const {text,tone}=conversationSummary('bots',bot.id);
+    conversations.push({id:'bot:'+bot.id,title:bot.name,label,subtitle:text||description||'Open conversation',tone,keywords:description,group:'Conversations',bot,run:()=>chooseBot(bot)});
+  }
+  for(const chat of state.chats){
+    if(chat.archived||chat.id.startsWith('dm-'))continue;
+    const members=chat.shared?(chat.participants||[]).map(p=>p.name):(chat.members||[]).map(id=>state.bots.find(b=>b.id===id)?.name||'Bot');
+    const {text,tone}=conversationSummary('chats',chat.id);
+    conversations.push({id:'chat:'+chat.id,title:channelTitle(chat),subtitle:text||members.join(', '),tone,keywords:members,group:'Conversations',chat,run:()=>chooseChat(chat)});
+  }
+  return conversations;
+}
+// Fetch the index once on the first debounced query. A slow catalog must
+// never hold up message matches or reappear in another account's search.
+let searchCatalog=null;
+function clearSearchCatalog(){searchCatalog?.request.abort();searchCatalog=null;}
+function loadSearchCatalog(){
+  const token=state.token;
+  if(!token||searchCatalog?.token===token)return;
+  clearSearchCatalog();
+  const catalog=searchCatalog={token,request:new AbortController(),items:[]};
+  void api('/workspace-artifacts','GET',undefined,{signal:catalog.request.signal}).then(items=>{
+    if(catalog!==searchCatalog||token!==state.token||!Array.isArray(items))return;
+    const open=id=>{if(token===state.token)visitArtifact(id,false);};
+    catalog.items=items.filter(item=>item?.id&&!item.archived).map(item=>artifactSearchItem(item,open));
+    navigationSearch.refresh();
+  }).catch(()=>{/* Conversations, actions and messages remain available offline. */});
+}
+navigationSearch=createNavigationSearch({shortcut:false,search:(query,options)=>{
+  loadSearchCatalog();return searchConversationMessages(query,options);
+ },
  getItems:()=>[
-  ...state.bots.filter(b=>!profile(b).archived).map(b=>({id:'bot:'+b.id,title:b.name,label:profile(b).label,subtitle:profile(b).description||'Open conversation',group:'Conversations',bot:b,run:()=>chooseBot(b)})),
-  ...state.chats.filter(c=>!c.archived&&!c.id.startsWith('dm-')).map(c=>({id:'chat:'+c.id,title:channelTitle(c),subtitle:c.shared?(c.participants||[]).map(p=>p.name).join(', '):(c.members||[]).map(id=>state.bots.find(b=>b.id===id)?.name||'Bot').join(', '),group:'Conversations',chat:c,run:()=>chooseChat(c)})),
+  ...searchConversations(),
+  ...(searchCatalog&&searchCatalog.token===state.token?searchCatalog.items:[]),
   {id:'new-bot',title:'New bot',group:'Actions',iconName:'plus',run:()=>newBot()},
   {id:'new-chat',title:'New chat',group:'Actions',iconName:'chat',run:()=>editChat()},
   ...[['general','General'],['connections','Connections'],['bot-computer','Bot Computer'],['routines','Routines'],['skills','Skills']].map(([id,title])=>({id:'settings:'+id,title:'Settings: '+title,group:'Actions',iconName:'settings',run:()=>openSettings(id)})),
   {id:'marketplace',title:'Marketplace',group:'Actions',iconName:'marketplace',run:()=>openMarketplace()},
   {id:'artifacts',title:'Artifacts',group:'Actions',iconName:'folder',run:()=>openArtifactWorkspace()},
  ],
- renderIcon:item=>item.bot?character({...profile(item.bot),animated:false},28):item.chat?participantStack(item.chat,'row','search-stack'):icon(item.iconName||'search',19),
- onOpen:()=>{closeIdentityMenu();$('new-menu').hidden=true;},onError:error=>notice(error.message),
+ // One fresh stack per hit. Moving cached nodes would strip the avatars
+ // from earlier results in the same conversation.
+ renderIcon:item=>{
+   if(item.bot){
+     const avatar=character({...portrait(item.bot),animated:false},34);
+     avatar.dataset.avatarPreview='true';return avatar;
+   }
+   return item.chat?participantStack(item.chat):item.renderIcon?.()||icon(item.iconName||'search',19);
+ },
+ onOpen:()=>{clearSearchCatalog();closeIdentityMenu();$('new-menu').hidden=true;},onError:error=>notice(error.message),
 });
+navigationSearch.element.addEventListener('close',()=>{if(!navigationSearch.isOpen)clearSearchCatalog();});
 $('search-trigger').onclick=()=>navigationSearch.open();
 // Installed iOS adapters keep their native toolbar and invoke #ios-search.
 // Capture before their old handler attempts to focus the hidden filter input.
@@ -12160,7 +12360,7 @@ if(window.__KINDRED_DESKTOP&&!window.__KINDRED_MOBILE&&!window.__KINDRED_MOBILE_
 }
 botCenter=createBotCenter({
  detailsPanel:$('details-panel'),computerPanel:$('computer-panel'),detailsContent:$('details-content'),
- getContext:()=>({bot:state.chat&&!state.chat.id.startsWith('dm-')?null:state.bot,chatId:currentConversationId(),scope:state.token,tab:!$('computer-panel').hidden&&!$('computer-panel').inert?'computer':state.view==='library'?'library':'details',enabled:!!state.bot&&!['settings','artifacts'].includes(state.view)}),
+ getContext:()=>({bot:state.chat&&!state.chat.id.startsWith('dm-')?null:state.bot,summary:state.bot?conversationSummary('bots',state.bot.id):null,chatId:currentConversationId(),scope:state.token,tab:!$('computer-panel').hidden&&!$('computer-panel').inert?'computer':state.view==='library'?'library':'details',enabled:!!state.bot&&!['settings','artifacts'].includes(state.view)}),
  createAvatar:bot=>avatarMenu(bot),icon,
  onNavigate:tab=>tab==='computer'?perform(()=>{state.screenBotId=state.bot.id;return openComputer();}):openDetails(tab),
  onSettings:()=>openDetails('settings'),onClose:panel=>$(panel.id==='computer-panel'?'computer-close':'details-close').click(),
