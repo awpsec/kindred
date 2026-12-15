@@ -657,18 +657,61 @@ def configure_simulator_reduce_motion(device):
 
 
 
+DUO_SUITES = (
+    'DuoRailGeometryTests', 'DuoArtifactControlsTests', 'DisplayCornerContourTests',
+    'NativeGlassControlsTests', 'ToolbarAvatarTests', 'SystemTextSizeTests',
+    'WebHostLifecycleTests', 'ComposerListEditingTests',
+)
+
+
+def duo_methods():
+    # Check the selected source against the result tree, including skipped and
+    # missing tests. These suites use ordinary zero-argument XCTest methods.
+    methods = set()
+    for suite in DUO_SUITES:
+        source = (ROOT / 'mobile/ios/KindredCompanionTests' / (suite + '.swift')).read_text()
+        names = re.findall(r'^\s*func (test\w+)\(\)', source, re.MULTILINE)
+        assert names, 'No test methods found in ' + suite
+        methods.update(suite + '/' + name + '()' for name in names)
+    return methods
+
+
+def ios_version(runtime):
+    return tuple(int(x) for x in runtime.rsplit('iOS-', 1)[-1].split('-'))
+
+
+def duo_destination(devices, types):
+    # A Simulator's display name is editable. Match the actual device type.
+    models = {item['identifier'] for item in types if item['name'] == 'iPhone Duo'}
+    candidates = [(runtime, device) for runtime, rows in devices.items()
+                  if '.iOS-' in runtime and ios_version(runtime) >= (27, 1)
+                  for device in rows if device.get('isAvailable') and device.get('deviceTypeIdentifier') in models]
+    if not candidates:
+        raise RuntimeError('No available iPhone Duo on iOS 27.1+; refusing a substitute destination')
+    return max(candidates, key=lambda row: ios_version(row[0]))
+
+
 def main(scope):
     OUT.mkdir(exist_ok=True)
     source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     assert source == os.environ['EXPECTED_SOURCE'], 'Source checkout changed'
     devices = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', 'devices', 'available', '--json'], text=True))
     record('simulator-inventory.json', devices)
-    candidates = [(runtime, d) for runtime, rows in devices['devices'].items() if '.iOS-' in runtime for d in rows if d.get('isAvailable') and d['name'].startswith('iPhone')]
-    assert candidates, 'No available iPhone simulator; no runtime download'
-    runtime, device = max(candidates, key=lambda row: tuple(int(x) for x in row[0].rsplit('iOS-', 1)[-1].split('-')))
+    if scope == 'duo':
+        types = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', 'devicetypes', '--json'], text=True, timeout=30))['devicetypes']
+        record('simulator-types.json', types)
+        runtime, device = duo_destination(devices['devices'], types)
+        print('Selected iPhone Duo:', runtime, device['deviceTypeIdentifier'], flush=True)
+    else:
+        candidates = [(runtime, d) for runtime, rows in devices['devices'].items() if '.iOS-' in runtime for d in rows if d.get('isAvailable') and d['name'].startswith('iPhone')]
+        assert candidates, 'No available iPhone simulator; no runtime download'
+        runtime, device = max(candidates, key=lambda row: ios_version(row[0]))
     destination = 'platform=iOS Simulator,id=' + device['udid']
     bundle = OUT / 'KindredCompanion.xcresult'
     command = ['xcodebuild', 'test', '-project', 'KindredCompanion.xcodeproj', '-scheme', 'KindredCompanion', '-destination', destination, '-destination-timeout', '90', '-parallel-testing-enabled', 'NO', '-maximum-concurrent-test-simulator-destinations', '1', '-resultBundlePath', str(bundle), 'CODE_SIGNING_ALLOWED=NO']
+    if scope == 'duo':
+        methods = duo_methods()
+        command += ['-only-testing:KindredCompanionTests/' + suite for suite in DUO_SUITES]
     if scope in ('composer', 'release-ui'):
         assert (ROOT / 'mobile/ios/KindredCompanionTests/ComposerUIKitTests.swift').is_file(), 'Reviewed composer tests missing'
         command += [
@@ -695,6 +738,8 @@ def main(scope):
     if scope == 'identity-ui':
         receipt.update(required_methods=sorted(IDENTITY_UI_METHODS), microphone_tested=False, paid_provider_calls=False,
                        home_screen_appearances_tested=False, physical_duo_tested=False)
+    if scope == 'duo':
+        receipt.update(required_methods=sorted(methods), physical_duo_tested=False)
     record('test-receipt.json', receipt)
     fixture = None
     old_keyboard = None
@@ -752,6 +797,10 @@ def main(scope):
                 exports = export_results(bundle)
                 if scope == 'voice-ui':
                     receipt['native_test_count'] = validate_voice_ui_evidence(exports, json.loads((OUT / 'xcresult-summary.log').read_text()), (OUT / 'xcresult-tests.log').read_text())
+                if scope == 'duo':
+                    summary = json.loads((OUT / 'xcresult-summary.log').read_text())
+                    receipt['native_test_count'] = validate_native_methods_evidence(
+                        exports, summary, (OUT / 'xcresult-tests.log').read_text(), methods)
                 if scope == 'identity-ui':
                     receipt['native_test_count'] = validate_native_methods_evidence(exports, json.loads((OUT / 'xcresult-summary.log').read_text()), (OUT / 'xcresult-tests.log').read_text(), IDENTITY_UI_METHODS)
                 if scope in ('composer', 'release-ui', 'keyboard-ownership'):
@@ -759,8 +808,8 @@ def main(scope):
                     tree = (OUT / 'xcresult-tests.log').read_text()
                     validator = validate_keyboard_ownership_evidence if scope == 'keyboard-ownership' else (validate_release_ui_evidence if scope == 'release-ui' else validate_composer_evidence)
                     receipt['native_test_count'] = validator(exports, summary, tree, OUT / 'attachments')
-            elif scope in ('composer', 'release-ui', 'keyboard-ownership', 'voice-ui', 'identity-ui'):
-                raise RuntimeError('Composer result bundle missing')
+            elif scope in ('duo', 'composer', 'release-ui', 'keyboard-ownership', 'voice-ui', 'identity-ui'):
+                raise RuntimeError('Simulator result bundle missing')
     except Exception as error:
         receipt['passed'] = False
         receipt['error'] = type(error).__name__ + ': ' + str(error)
@@ -784,10 +833,17 @@ def main(scope):
             receipt['passed'] = False
         receipt['elapsed_seconds'] = round(time.monotonic() - started, 2)
         record('test-receipt.json', receipt)
+    if scope == 'duo':
+        print('Duo validation:', receipt.get('error') or receipt.get('native_test_count'), flush=True)
+        log = OUT / 'xcodebuild.log'
+        if log.exists():
+            for line in log.read_text(errors='replace').splitlines():
+                if 'error:' in line or 'Test Case ' in line or 'Executed ' in line:
+                    print(line[:500])
     if not receipt['passed']: raise SystemExit('Simulator validation failed; retain evidence before any cause-based retry')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--scope', choices=['full', 'composer', 'release-ui', 'keyboard-ownership', 'voice-ui', 'identity-ui'], required=True)
+    parser.add_argument('--scope', choices=['full', 'duo', 'composer', 'release-ui', 'keyboard-ownership', 'voice-ui', 'identity-ui'], required=True)
     main(parser.parse_args().scope)

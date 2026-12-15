@@ -11,7 +11,7 @@ on:
         required: true
         default: full
         type: choice
-        options: [full, composer, release-ui, keyboard-ownership, voice-ui, identity-ui, voice-compile]
+        options: [full, duo, composer, release-ui, keyboard-ownership, voice-ui, identity-ui, voice-compile]
       approve_runner_usage:
         description: 'Approve this one unsigned simulator job, maximum 20 minutes; no automatic retry.'
         required: true
@@ -36,6 +36,7 @@ jobs:
         shell: bash
         env:
           EXPECTED_SOURCE: ${{ inputs.source_commit }}
+          VALIDATION_SCOPE: ${{ inputs.validation_scope }}
         run: |
           mkdir -p ios-validation
           python3 - <<'PY'
@@ -49,11 +50,14 @@ jobs:
           # an existing toolchain; never download one or weaken the Duo gate.
           choices=[]
           for developer in Path('/Applications').glob('Xcode*.app/Contents/Developer'):
-              # SDK-only installations cannot run the required native UI checks.
-              if not (developer / 'Applications' / 'Simulator.app').is_dir():
-                  continue
               env=dict(os.environ,DEVELOPER_DIR=str(developer))
               try:
+                  # Duo uses xcodebuild's headless test host. Only accept an
+                  # installed simulator toolchain, even if the GUI has moved.
+                  if os.environ['VALIDATION_SCOPE']=='duo':
+                      subprocess.check_call(['xcrun','--find','simctl'],env=env,timeout=20)
+                  elif not (developer / 'Applications' / 'Simulator.app').is_dir():
+                      continue
                   sdk=subprocess.check_output(['xcrun','--sdk','iphonesimulator','--show-sdk-version'],env=env,text=True,stderr=subprocess.DEVNULL,timeout=20).strip()
                   version=tuple(map(int,sdk.split('.')))
                   choices.append((version,str(developer)))
@@ -62,7 +66,7 @@ jobs:
           result={'source_commit':actual,'unsigned_simulator_only':True,'available_developer_directories':[{'sdk':'.'.join(map(str,version)),'path':path} for version,path in sorted(choices)]}
           version,developer=max(choices,default=((0,),''))
           Path('ios-validation/environment.json').write_text(json.dumps(result,indent=2)+'\n')
-          assert version >= (27,1), 'A complete Xcode installation with Simulator.app and iOS 27.1+ SDK is required; no automatic retry.'
+          assert version >= (27,1), 'A complete Xcode installation with Simulator and iOS 27.1+ SDK is required; no automatic retry.'
           os.environ['DEVELOPER_DIR']=developer
           with open(os.environ['GITHUB_ENV'],'a') as output: output.write('DEVELOPER_DIR='+developer+'\n')
           result.update(xcode=subprocess.check_output(['xcodebuild','-version'],text=True),developer_directory=developer,sdk_identity=subprocess.check_output(['xcodebuild','-showsdks'],text=True),selected_sdk='.'.join(map(str,version)))

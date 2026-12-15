@@ -52,6 +52,7 @@ final class NativeGlassControlsTests: XCTestCase {
         XCTAssertEqual(button.accessibilityValue, "Needs review")
         XCTAssertEqual(name.font.pointSize, 17)
         XCTAssertEqual(caption.font.pointSize, 13)
+        XCTAssertFalse(caption.isHidden || caption.frame.isEmpty)
         XCTAssertGreaterThanOrEqual(caption.frame.minY, name.frame.maxY)
         XCTAssertTrue(button.bounds.contains(caption.frame))
         row["fontSize"] = 53.0
@@ -60,6 +61,8 @@ final class NativeGlassControlsTests: XCTestCase {
         XCTAssertEqual(glass.update(["document": document, "controls": [row]], in: web), ["identity"])
         XCTAssertTrue(button === glass.subviews.first)
         XCTAssertEqual(caption.font.pointSize, 53 * 13 / 17, accuracy: 0.01)
+        XCTAssertFalse(caption.isHidden || caption.frame.isEmpty)
+        XCTAssertGreaterThanOrEqual(caption.frame.minY, name.frame.maxY)
         XCTAssertTrue(button.bounds.contains(caption.frame))
         row["status"] = nil
         _ = glass.update(["document": document, "controls": [row]], in: web)
