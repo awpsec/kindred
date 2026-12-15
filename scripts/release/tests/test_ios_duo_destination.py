@@ -17,6 +17,12 @@ class DuoDestinationTests(unittest.TestCase):
                    'runtime.iOS-27-2': [self.other, self.duo], 'runtime.tvOS-28-0': [self.other]}
         self.assertEqual(runner.duo_destination(devices, self.types), ('runtime.iOS-27-2', self.duo))
 
+    def test_hardware_specific_runtime_remains_distinct(self):
+        runtime = 'com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4'
+        devices = {'runtime.iOS-27-1': [self.duo], 'runtime.iOS-27-2': [self.other], runtime: [self.duo]}
+        self.assertEqual(runner.ios_version(runtime), (27, 2))
+        self.assertEqual(runner.duo_destination(devices, self.types), (runtime, self.duo))
+
     def test_no_generic_old_or_unavailable_fallback(self):
         devices = {'runtime.iOS-27-2': [self.other, dict(self.duo, isAvailable=False)], 'runtime.iOS-27-0': [self.duo]}
         with self.assertRaisesRegex(RuntimeError, 'No available iPhone Duo'):

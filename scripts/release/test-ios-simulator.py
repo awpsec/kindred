@@ -677,7 +677,9 @@ def duo_methods():
 
 
 def ios_version(runtime):
-    return tuple(int(x) for x in runtime.rsplit('iOS-', 1)[-1].split('-'))
+    # Model-specific runtimes have a hardware suffix, e.g. iOS-27-2-iPhone19-4.
+    version = re.search(r'\.iOS-(\d+(?:-\d+)*)(?:-|$)', runtime)
+    return tuple(map(int, version[1].split('-'))) if version else ()
 
 
 def duo_destination(devices, types):
