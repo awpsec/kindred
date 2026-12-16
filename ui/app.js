@@ -2515,7 +2515,8 @@ function modelControls(initialProvider, initialModel, initialEffort, configuring
     } else effort.setCustomValidity("");
     effort.value = value;
     effort.disabled = !selected && !value;
-    help.textContent = model.validity.customError ? 'Saved model is unavailable. Choose another model.' : '';
+    const creditNotice = /\brequires usage credits\b/i.test(selected?.description||'') ? 'Requires usage credits' : '';
+    help.textContent = model.validity.customError ? 'Saved model is unavailable. Choose another model.' : creditNotice;
     help.hidden = !help.textContent;
   }
   async function populate(force = false) {

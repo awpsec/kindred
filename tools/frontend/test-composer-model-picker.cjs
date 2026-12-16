@@ -36,7 +36,7 @@ const out=process.env.KINDRED_TEST_ARTIFACTS;
     await page.route(origin+'/api/provider-cli/claude-code/account',r=>r.fulfill({json:{connected:r.request().postDataJSON().account_id!=='offline'}}));
     await page.route(origin+'/api/provider-cli/claude-code/models',r=>{
       slots.push(r.request().postDataJSON().account_id);
-      return r.fulfill({json:{data:[{model:'opus',displayName:'Opus',reasoning:true},{model:'sonnet',displayName:'Sonnet',reasoning:true},
+      return r.fulfill({json:{data:[{model:'opus',displayName:'Opus',description:'Large context. Requires usage credits.',reasoning:true},{model:'sonnet',displayName:'Sonnet',reasoning:true},
         {model:'fixed',advanced:true,selectionKind:'fixed',versionLabel:'Pinned version'}]}});
     });
     await page.goto(origin+'/#kindred-chat=dm-piper');
@@ -55,6 +55,7 @@ const out=process.env.KINDRED_TEST_ARTIFACTS;
     await trigger.click();await click(/Change provider/);await menu.getByText('Work').waitFor();
     assert.equal(await menu.getByText(/Offline|OpenRouter/).count(),0);
     await click(/Claude Code.*Work/);await click(/^Opus$/);
+    await menu.getByText('Requires usage credits',{exact:true}).waitFor();
     assert.equal(await menu.getByText('Pinned version').count(),0);
     await click('Versions');await menu.getByText('Pinned version').waitFor();
     await click(/Effort/);await click(/^High/);
