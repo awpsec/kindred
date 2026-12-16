@@ -9,8 +9,129 @@ fn router() -> Router {
         authority: "kindred.invalid:9446".into(),
         state: Mutex::new(State::default()),
         changed: Notify::new(),
+        check_now: Notify::new(),
+        checked: watch::channel(()).0,
+        foreground: false.into(),
         test_ca: None,
     }
+}
+
+fn routes(id: &str, addresses: Vec<SocketAddr>) -> Option<Inventory> {
+    Some(Inventory {
+        origin: HOST.into(),
+        server_id: id.into(),
+        addresses,
+    })
+}
+
+#[tokio::test]
+async fn healthy_lan_wins_over_faster_tailnet_without_churn_between_lan_peers() {
+    // Synthetic results only. Never dial these addresses.
+    let tail = "100.87.4.16:9446".parse().unwrap();
+    let wired = "192.168.1.5:9446".parse().unwrap();
+    let wifi = "10.0.0.2:9446".parse().unwrap();
+    let r = router();
+    let id = uuid::Uuid::new_v4().to_string();
+    assert!(r.install(routes(&id, vec![tail, wifi, wired])).await);
+    let fast = Some(Duration::from_millis(1));
+    let slow = Some(Duration::from_millis(450));
+    {
+        let mut state = r.state.lock().await;
+        assert!(state.record(tail, fast));
+        assert_eq!(state.active, Some(tail));
+        assert!(state.record(wired, slow));
+        assert!(!state.record(wifi, fast));
+        assert!(!state.record(tail, fast));
+        assert_eq!(state.active, Some(wired));
+    }
+    let rows = r.rows().await;
+    assert_eq!(rows.len(), 3);
+    for (row, (addr, kind, status)) in rows.iter().zip([
+        (wired, "lan", "active"),
+        (wifi, "lan", "ready"),
+        (tail, "tailscale", "ready"),
+    ]) {
+        assert_eq!(row["address"], addr.to_string());
+        assert_eq!(row["kind"], kind);
+        assert_eq!(row["state"], status);
+    }
+    let mut state = r.state.lock().await;
+    assert!(state.record(wired, None));
+    assert_eq!(state.active, Some(wifi));
+    assert!(state.record(wifi, None));
+    assert_eq!(state.active, Some(tail));
+    assert!(state.record(wired, slow));
+    assert_eq!(state.active, Some(wired));
+}
+
+#[tokio::test]
+async fn retiring_a_dns_peer_notifies_even_when_lan_stays_active() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let old = listener.local_addr().unwrap();
+    let mut r = router();
+    // Use the hostname fallback path without relying on a resolver or external network.
+    r.authority = old.to_string();
+    let r = Arc::new(r);
+    let (stream, retired) = r.connect().await.unwrap();
+    assert_eq!(stream.peer_addr().unwrap(), old);
+    assert!(socket2::SockRef::from(&stream).keepalive().unwrap());
+    assert!(r.state.lock().await.tunnels.contains_key(&old));
+    assert_eq!(r.rows().await[0]["state"], "active");
+
+    let lan = "192.168.1.5:9446".parse().unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    assert!(r.install(routes(&id, vec![old, lan])).await);
+    {
+        let mut state = r.state.lock().await;
+        assert!(state.record(old, Some(Duration::from_millis(1))));
+        assert!(state.record(lan, Some(Duration::from_millis(80))));
+        assert_eq!(state.active, Some(lan));
+    }
+    // Learning a better path must leave the existing stream alone.
+    assert!(!retired.has_changed().unwrap());
+    assert!(r.install(routes(&id, vec![lan])).await);
+    assert_eq!(r.state.lock().await.active, Some(lan));
+    assert!(retired.has_changed().is_err());
+    timeout(Duration::from_secs(1), r.changed.notified())
+        .await
+        .expect("missing reconnect event for retired hostname connection");
+}
+
+#[tokio::test]
+async fn cold_start_rechecks_cached_paths_after_hostname_failure() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let mut r = router();
+    // A closed local port represents a hostname path which just went away.
+    let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    r.authority = closed.local_addr().unwrap().to_string();
+    drop(closed);
+    let r = Arc::new(r);
+    {
+        let mut state = r.state.lock().await;
+        state.inventory = routes(&uuid::Uuid::new_v4().to_string(), vec![address]);
+        state.record(address, None);
+        state.last_check = Some(Instant::now());
+    }
+    let dialer = r.clone();
+    let dial = tokio::spawn(async move { dialer.connect().await });
+    timeout(Duration::from_secs(2), r.check_now.notified())
+        .await
+        .unwrap();
+    // Simulate the next successful health check while CONNECT is still pending.
+    assert!(
+        r.state
+            .lock()
+            .await
+            .record(address, Some(Duration::from_millis(1)))
+    );
+    r.checked.send_replace(());
+    let (stream, _) = timeout(Duration::from_secs(2), dial)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(stream.peer_addr().unwrap(), address);
 }
 
 #[tokio::test]
@@ -114,15 +235,21 @@ mod tls {
         (ca, TlsAcceptor::from(Arc::new(config)))
     }
 
+    #[derive(Default)]
+    struct Traffic {
+        requests: AtomicUsize,
+        writes: AtomicUsize,
+    }
+
     async fn endpoint(
         tls: TlsAcceptor,
         id: String,
         name: &'static str,
-    ) -> (SocketAddr, tokio::task::JoinHandle<()>, Arc<AtomicUsize>) {
+    ) -> (SocketAddr, tokio::task::JoinHandle<()>, Arc<Traffic>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let writes = Arc::new(AtomicUsize::new(0));
-        let count = writes.clone();
+        let traffic = Arc::new(Traffic::default());
+        let count = traffic.clone();
         let handle = tokio::spawn(async move {
             loop {
                 let (socket, _) = listener.accept().await.unwrap();
@@ -135,6 +262,9 @@ mod tls {
                 }
                 let request = String::from_utf8(bytes).unwrap().to_ascii_lowercase();
                 assert!(request.contains("\r\nhost: kindred.invalid:9446\r\n"));
+                if !request.starts_with("get /health ") || request.contains("authorization:") {
+                    count.requests.fetch_add(1, Ordering::SeqCst);
+                }
                 if request.starts_with("get /api/live ") {
                     stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\nevent: ready\ndata: 1\n\n").await.unwrap();
                     // Leave the stream open after the listening socket disappears.
@@ -148,7 +278,7 @@ mod tls {
                 } else {
                     assert!(request.starts_with("post /message "));
                     assert!(request.contains("authorization: bearer fixture"));
-                    count.fetch_add(1, Ordering::SeqCst);
+                    count.writes.fetch_add(1, Ordering::SeqCst);
                 }
                 let reply = format!(
                     "HTTP/1.1 200 OK\r\nX-Kindred-Server-Id: {id}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{name}",
@@ -158,16 +288,57 @@ mod tls {
                 let _ = stream.shutdown().await;
             }
         });
-        (addr, handle, writes)
+        (addr, handle, traffic)
+    }
+
+    #[tokio::test]
+    async fn foreground_tracks_standbys_and_rechecks_in_use_peers_without_waiting() {
+        let (ca, tls) = fixture();
+        let id = uuid::Uuid::new_v4().to_string();
+        let (a, first, traffic_a) = endpoint(tls.clone(), id.clone(), "first").await;
+        let (b, second, traffic_b) = endpoint(tls, id.clone(), "backup").await;
+        let mut r = router();
+        r.test_ca = Some(ca);
+        let r = Arc::new(r);
+        assert!(r.install(routes(&id, vec![a])).await);
+        r.check_paths(false).await;
+        assert!(r.state.lock().await.probes.is_empty());
+        r.track(true);
+        r.check_paths(false).await;
+        assert_eq!(r.state.lock().await.active, Some(a));
+        timeout(Duration::from_secs(1), r.changed.notified())
+            .await
+            .unwrap();
+
+        assert!(r.install(routes(&id, vec![a, b])).await);
+        r.check_paths(false).await;
+        assert_eq!(r.rows().await[1]["state"], "ready");
+        r.track(false);
+        // Simulate an existing stream still on the standby. It must be
+        // checked each cycle even though its last probe is still fresh.
+        let (sender, retired) = watch::channel(());
+        r.state.lock().await.tunnels.insert(b, sender);
+        second.abort();
+        let _ = second.await;
+        r.check_paths(false).await;
+        assert_eq!(r.state.lock().await.active, Some(a));
+        assert_eq!(r.rows().await[1]["state"], "unreachable");
+        assert!(retired.has_changed().is_err());
+        timeout(Duration::from_secs(1), r.changed.notified())
+            .await
+            .expect("missing reconnect event when an in-use standby failed");
+        assert_eq!(traffic_a.requests.load(Ordering::SeqCst), 0);
+        assert_eq!(traffic_b.requests.load(Ordering::SeqCst), 0);
+        first.abort();
     }
 
     #[tokio::test]
     async fn verified_routes_survive_dns_loss_and_fail_over_without_replaying_writes() {
         let (ca, tls) = fixture();
         let id = uuid::Uuid::new_v4().to_string();
-        let (a, first, writes_a) = endpoint(tls.clone(), id.clone(), "first").await;
-        let (b, second, writes_b) = endpoint(tls.clone(), id.clone(), "backup").await;
-        let (wrong, other, writes_wrong) =
+        let (a, first, traffic_a) = endpoint(tls.clone(), id.clone(), "first").await;
+        let (b, second, traffic_b) = endpoint(tls.clone(), id.clone(), "backup").await;
+        let (wrong, other, traffic_wrong) =
             endpoint(tls, uuid::Uuid::new_v4().to_string(), "other").await;
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mut r = router();
@@ -179,11 +350,7 @@ mod tls {
         assert!(!r.probe(wrong, &id).await, "different installation");
         assert!(r.probe(a, &id).await);
         // Inject loopback only in the test, below production inventory validation.
-        r.state.get_mut().inventory = Some(Inventory {
-            origin: HOST.into(),
-            server_id: id,
-            addresses: vec![wrong, a],
-        });
+        assert!(r.install(routes(&id, vec![wrong, a])).await);
         let router = Arc::new(r);
         let server = tokio::spawn(router.clone().serve(listener));
         let client = crate::routes::asynchronous()
@@ -211,15 +378,25 @@ mod tls {
                 .unwrap()
                 .starts_with(b"event: ready")
         );
-        router
-            .state
-            .lock()
-            .await
-            .inventory
-            .as_mut()
-            .unwrap()
-            .addresses
-            .push(b);
+        let mut checked = router.checked.subscribe();
+        assert!(router.install(routes(&id, vec![wrong, a, b])).await);
+        timeout(Duration::from_secs(4), async {
+            loop {
+                let rows = router.rows().await;
+                if rows
+                    .iter()
+                    .any(|row| row["address"] == b.to_string() && row["state"] == "ready")
+                    && rows.iter().any(|row| {
+                        row["address"] == wrong.to_string() && row["state"] == "unreachable"
+                    })
+                {
+                    break;
+                }
+                checked.changed().await.unwrap();
+            }
+        })
+        .await
+        .expect("standby not verified while active stream was open");
         first.abort();
         let _ = first.await;
         assert_eq!(send().await.unwrap().text().await.unwrap(), "backup");
@@ -227,9 +404,9 @@ mod tls {
             .await
             .expect("stalled live stream never retired");
         assert!(matches!(end, Err(_) | Ok(None)));
-        assert_eq!(writes_a.load(Ordering::SeqCst), 1);
-        assert_eq!(writes_b.load(Ordering::SeqCst), 1);
-        assert_eq!(writes_wrong.load(Ordering::SeqCst), 0);
+        assert_eq!(traffic_a.writes.load(Ordering::SeqCst), 1);
+        assert_eq!(traffic_b.writes.load(Ordering::SeqCst), 1);
+        assert_eq!(traffic_wrong.requests.load(Ordering::SeqCst), 0);
         assert!(router.install(None).await);
         assert!(router.state.lock().await.active.is_none());
         crate::routes::ROUTERS.lock().unwrap().remove(HOST);

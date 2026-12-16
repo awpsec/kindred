@@ -1506,3 +1506,28 @@ dialog.composer-model-picker::backdrop{background:#0002;backdrop-filter:none}
 @media(hover:hover){
   [data-chat-layout=dock] #content .deliverable-card.is-compact:hover{background:color-mix(in srgb,var(--file-accent) 7%,var(--surface))}
 }
+
+/* Device-to-server routes in Settings. */
+.connection-routes .settings-group-body{container:routes / inline-size}
+.connection-routes .route-origin{display:block;padding:11px 0;font-size:var(--every-name);font-weight:560;overflow-wrap:anywhere;user-select:text}
+.connection-routes .route-list{list-style:none;padding:0;margin:0}
+.connection-routes .route-row{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--line);font-size:var(--every-preview)}
+.connection-routes .route-row>.icon{color:var(--muted)}
+.connection-routes :is(.route-copy,.route-status){display:grid;gap:3px;min-width:0}
+.connection-routes .route-copy{font-weight:540}
+.connection-routes .route-copy code{padding:0;background:none;color:var(--muted);font-size:var(--every-label);font-weight:400;overflow-wrap:anywhere;user-select:text}
+.connection-routes .route-status{justify-items:end;font-size:var(--every-label);color:var(--muted)}
+.connection-routes .route-state{display:flex;align-items:center;gap:6px;font-weight:520}
+.connection-routes .route-state::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:currentColor}
+.connection-routes [data-state=active] .route-state{color:var(--every-live)}
+.connection-routes [data-state=ready] .route-state{color:var(--fg)}
+.connection-routes [data-state=ready] .route-state::before{background:none;box-shadow:inset 0 0 0 1px var(--every-live)}
+.connection-routes [data-state=unreachable] .route-state{color:var(--every-review)}
+.connection-routes .route-latency{font-size:var(--every-time);font-variant-numeric:tabular-nums}
+.connection-routes .route-latency:empty{display:none}
+.connection-routes .settings-group-note{font-size:var(--every-label);line-height:1.5}
+.connection-routes .icon-button.is-busy>.icon{visibility:hidden}
+@container routes (max-width:22em){
+  .connection-routes .route-row{grid-template-columns:18px minmax(0,1fr);align-items:start;column-gap:9px}
+  .connection-routes .route-status{grid-column:2;display:flex;align-items:center;flex-wrap:wrap;column-gap:10px}
+}

@@ -67,6 +67,7 @@ fn main() {
             "prepare_profile_switch",
             "window_action",
             "start_desktop",
+            "connection_routes",
             "notification_status",
             "wake_notifications",
             "take_notification_open",

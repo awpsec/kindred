@@ -2954,6 +2954,8 @@ async function openSettings(page = "general", options={}) {
   const revision=++settingsRevision;settingsRequest?.abort('settings-navigation');settingsRequest=new AbortController();
   if(closePermissionPage){const close=closePermissionPage;closePermissionPage=null;void settingsWait(close(),'The device permissions view is taking too long to close.').catch(e=>notice(e.message,true));}
   if(page==='monitors')page='routines';
+  const hasRoutes=window.__KINDRED_CONNECTION_ROUTES===true&&!!state.token;
+  if(page==='network'&&!hasRoutes)page='general';
   if(page==='connections')connectionView=options;
   state.settings = page;
   // Keep navigation nodes alive: rebuilding them drops keyboard focus on every tab.
@@ -2963,6 +2965,7 @@ async function openSettings(page = "general", options={}) {
     ["routines", "Routines", "clock"],
     ["skills", "Skills", "book"],
     ["archived", "Archived", "archive"],
+    ...(hasRoutes?[["network", "Network", "network"]]:[]),
     ["computer", "Computer", "computer"],
     ["bot-computer", "Bot Computer", "bot"],
   ]) {
@@ -3010,6 +3013,7 @@ async function openSettings(page = "general", options={}) {
     routines: settingsRoutines,
     skills: settingsSkills,
     archived: settingsArchived,
+    network: settingsNetwork,
     computer: settingsComputer,
     "bot-computer": settingsBotComputer,
   }[page](revision);
@@ -3019,6 +3023,80 @@ async function openSettings(page = "general", options={}) {
   await ready.then(reveal).catch(e=>{
     if(settingsRevision===revision&&state.settings===page)$('settings-content').replaceChildren(node('p','run-error',e.message),button('Try again',()=>openSettings(page),'outline-button','refresh'));
   });
+}
+async function settingsNetwork(revision) {
+  const {signal}=settingsRequest,token=state.token;
+  const current=()=>!signal.aborted&&settingsRevision===revision&&token===state.token&&$('settings-dialog').open;
+  const refresh=iconButton('refresh','Refresh routes',()=>read(true));
+  const group=settingsGroup('Server routes',[refresh]);
+  group.root.classList.add('connection-routes');
+  const origin=node('strong','route-origin',location.origin);
+  const list=node('ul','route-list'),note=node('p','settings-group-note muted','Checking routes…');
+  note.setAttribute('role','status');
+  list.setAttribute('aria-label','Routes to this server');
+  group.body.append(origin,list);
+  group.root.append(note);
+  $('settings-content').replaceChildren(group.root);
+
+  const kinds={lan:['network','LAN'],tailscale:['lock','Tailscale'],hostname:['link','Server name']};
+  const states={active:'In use',ready:'Ready',unreachable:'Unreachable',checking:'Checking',unverified:'Unverified'};
+  const hints={
+    pending:'Looking for private routes…',
+    current:'Kindred prefers LAN when available and switches routes automatically.',
+    cached:'Showing saved routes while Kindred checks for updates.',
+    empty:'This server hasn’t shared any private routes.',
+    unavailable:'Route information is unavailable. Try refreshing.',
+    restart:'Restart Kindred to start using these private routes.',
+  };
+  function render({origin:server,discovery,routes}){
+    if(origin.textContent!==server)origin.textContent=server;
+    // Keep selectable addresses and live labels stable across latency updates.
+    routes.forEach(({kind,address,state,latencyMs},index)=>{
+      const [symbol,label]=kinds[kind];
+      let row=list.children[index];
+      if(row?.dataset.kind!==kind||row.querySelector('code').textContent!==address){
+        const next=node('li','route-row'),copy=node('div','route-copy'),status=node('div','route-status');
+        next.dataset.kind=kind;
+        copy.append(node('span','',label),node('code','',address));
+        status.append(node('span','route-state'),node('span','route-latency'));
+        next.append(icon(symbol),copy,status);
+        if(row)row.replaceWith(next);else list.append(next);
+        row=next;
+      }
+      if(row.dataset.state!==state){
+        row.dataset.state=state;
+        row.querySelector('.route-state').textContent=states[state];
+      }
+      const time=row.querySelector('.route-latency'),text=Number.isFinite(latencyMs)?latencyMs+' ms':'';
+      if(time.textContent!==text)time.textContent=text;
+    });
+    while(list.children.length>routes.length)list.lastElementChild.remove();
+    let hint=hints[discovery]||hints.unavailable;
+    const local=routes.filter(r=>r.kind==='lan');
+    if(window.__KINDRED_DESKTOP?.platform==='macos'&&local.length&&local.every(r=>r.state==='unreachable')){
+      hint+=' On the same network as the server? Check Kindred in System Settings → Privacy & Security → Local Network.';
+    }
+    if(note.textContent!==hint)note.textContent=hint;
+  }
+
+  let timer,sequence=0;
+  async function read(refresh=false){
+    clearTimeout(timer);
+    if(!current()||document.hidden)return;
+    const request=++sequence;
+    let snapshot;
+    try{snapshot=await settingsWait(nativeInvoke('connection_routes',{refresh}),'Route check timed out.',12000);}
+    catch{snapshot={origin:location.origin,discovery:'unavailable',routes:[]};}
+    if(!current()||request!==sequence)return;
+    render(snapshot);
+    timer=setTimeout(read,3000);
+  }
+  const update=()=>void read();
+  window.addEventListener('kindred-route-changed',update,{signal});
+  window.addEventListener('kindred-routes-updated',update,{signal});
+  document.addEventListener('visibilitychange',update,{signal});
+  signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+  await read();
 }
 async function settingsArchived(revision=settingsRevision) {
   const [bots,chats]=await Promise.all([api('/bots'),api('/chats')]);
@@ -5980,9 +6058,14 @@ async function refreshActivityPoll(force=false){
   }
 }
 let lastForegroundRefresh=-Infinity;
-function refreshOnForeground(){
+function refreshOnForeground(event){
   if(!document.hidden)beginActivityResume();
-  if(!state.token||document.hidden||pageSuspended||performance.now()-lastForegroundRefresh<400)return;
+  if(!state.token||pageSuspended)return;
+  // Focus and online often arrive just before the new route is ready. The
+  // read they started may be stuck on the old socket, even inside the debounce.
+  const switched=event?.type==='kindred-route-changed';
+  if(switched)void connectLive();
+  if(document.hidden||(!switched&&performance.now()-lastForegroundRefresh<400))return;
   lastForegroundRefresh=performance.now();
   // Discard a suspended polling snapshot, never an approval/send or other write.
   state.refreshController?.abort('foreground-refresh');
@@ -5990,14 +6073,14 @@ function refreshOnForeground(){
 }
 window.addEventListener('focus',refreshOnForeground);
 window.addEventListener('kindred-desktop-resume',refreshOnForeground);
-window.addEventListener('kindred-route-changed',()=>{
-  if(!state.token||pageSuspended)return;
-  // Bypass the old stream's reconnect backoff. Only restart reads, never sends.
-  liveConnected=false;
-  void connectLive();
-  refreshOnForeground();
-});
-window.addEventListener('online',refreshOnForeground);
+window.addEventListener('kindred-route-changed',refreshOnForeground);
+function recheckNetwork(){
+  if(state.token&&!pageSuspended&&window.__KINDRED_CONNECTION_ROUTES===true){
+    void nativeInvoke('connection_routes',{refresh:true}).catch(()=>{});
+  }
+}
+window.addEventListener('online',()=>{recheckNetwork();refreshOnForeground();});
+navigator.connection?.addEventListener?.('change',recheckNetwork);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){activityWasHidden=true;updateReactions();}else refreshOnForeground();});
 window.addEventListener('pagehide',()=>{activityWasHidden=true;});
 window.addEventListener('pageshow',()=>{if(!document.hidden)beginActivityResume();});
@@ -6005,34 +6088,70 @@ window.addEventListener('pageshow',()=>{if(!document.hidden)beginActivityResume(
 // step, approval, notification…) and the app refreshes at once. Polling stays
 // as a slow safety net while connected and the 2.5 s cadence when it is not
 // (an older server, or a network that drops the stream).
+// The server sends ready immediately, then a change or a ping every 20s.
+// A new request gets its own deadline so a silent stream cannot block retries.
+const LIVE_READY_MS=12000,LIVE_IDLE_MS=45000;
+async function readLiveStream(token,control,onReady){
+  const request=new AbortController();
+  const current=()=>liveAbort===control&&!request.signal.aborted&&state.token===token&&!pageSuspended;
+  let timer,reader;
+  const stop=()=>request.abort();
+  const arm=ms=>{clearTimeout(timer);timer=setTimeout(stop,ms);};
+  // Some WebViews can leave a body read pending after a network change.
+  // Release the reconnect loop even if the old reader settles much later.
+  const stopped=new Promise(resolve=>request.signal.addEventListener('abort',()=>{
+    reader?.cancel().catch(()=>{});
+    resolve();
+  },{once:true}));
+  async function read(){
+    const res=await fetch('/api/live',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:request.signal});
+    if(!current())return;
+    // Older servers (and test fixtures) answer with an error or an ordinary page.
+    if([401,403,404,405].includes(res.status)||res.ok&&!String(res.headers.get('content-type')).startsWith('text/event-stream'))return 'unsupported';
+    if(!res.ok||!res.body)throw Error('live unavailable');
+    reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer='',ready=false;
+    while(current()){
+      const {value,done}=await reader.read();
+      if(done||!current())return;
+      buffer+=value;let end;
+      while((end=buffer.indexOf('\n\n'))>=0){
+        const block=buffer.slice(0,end);buffer=buffer.slice(end+2);
+        if(!/^data:/m.test(block))continue;
+        if(/^event: ready$/m.test(block)){
+          ready=true;onReady();
+        }else liveChanged();
+      }
+      if(ready)arm(LIVE_IDLE_MS);
+    }
+  }
+  control.signal.addEventListener('abort',stop,{once:true});
+  arm(LIVE_READY_MS);
+  try{return await Promise.race([read(),stopped]);}
+  finally{
+    clearTimeout(timer);
+    control.signal.removeEventListener('abort',stop);
+    stop();
+  }
+}
 async function connectLive(){
   const token=state.token;if(!token)return;
-  liveAbort?.abort();const control=new AbortController();liveAbort=control;liveToken=token;
+  liveAbort?.abort();
+  clearTimeout(liveTimer);liveTimer=0;
+  const control=new AbortController();liveAbort=control;liveToken=token;liveConnected=false;
   let delay=1500,connectedBefore=false;
+  const onReady=()=>{
+    liveConnected=true;delay=1500;
+    // A reconnect may have missed changes while the stream was down.
+    if(connectedBefore)liveChanged();connectedBefore=true;
+  };
   while(!pageSuspended&&!control.signal.aborted&&state.token===token){
     try{
-      const res=await fetch('/api/live',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:control.signal});
-      // Older servers (and test fixtures) answer with an error or an ordinary page.
-      if([401,403,404,405].includes(res.status)||res.ok&&!String(res.headers.get('content-type')).startsWith('text/event-stream'))break;
-      if(!res.ok||!res.body)throw Error('live unavailable');
-      const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();let buffer='';
-      for(;;){
-        const {value,done}=await reader.read();if(done)break;
-        buffer+=value;let end;
-        while((end=buffer.indexOf('\n\n'))>=0){
-          const block=buffer.slice(0,end);buffer=buffer.slice(end+2);
-          if(!/^data:/m.test(block))continue;
-          if(/^event: ready$/m.test(block)){
-            liveConnected=true;delay=1500;
-            // A reconnect may have missed changes while the stream was down.
-            if(connectedBefore)liveChanged();connectedBefore=true;
-          }else liveChanged();
-        }
-      }
+      if(await readLiveStream(token,control,onReady)==='unsupported')break;
     }catch{/* Reconnect below; polling covers the gap. */}
     if(liveAbort!==control)return;
     liveConnected=false;
-    if(control.signal.aborted||state.token!==token)break;
+    if(control.signal.aborted||state.token!==token||pageSuspended)break;
     await new Promise(r=>setTimeout(r,delay));delay=Math.min(delay*2,30000);
   }
   if(liveAbort===control){liveAbort=null;liveToken='';liveConnected=false;}

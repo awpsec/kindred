@@ -1,10 +1,27 @@
 # Switching between LAN and Tailscale
 
-The desktop keeps one saved HTTPS address for a server. A signed-in session
-learns up to 16 private network addresses from that server. Sign in once
-while the original address works and let discovery finish before changing
-tailnets. At home, allow Kindred local network access on macOS. The server
-must still be reachable over the LAN or another working path.
+On a supported desktop, open **Settings → Network** after signing in. The
+server name stays the same on Wi-Fi, Ethernet and Tailscale. Kindred checks
+the private addresses that this server shares and prefers a working LAN path.
+Your computer and the server can use different network adapters as long as
+the local network lets them reach each other.
+
+- **In use** is the selected path for new connections. **Ready** is a
+  verified alternative. The time beside it includes the HTTPS health check.
+  Healthy transfers can finish on their original connection.
+- **Checking** means a check is pending. **Unreachable** means the address
+  did not pass its latest check. The ordinary server name can appear as
+  **Unverified** when no advertised route is available.
+- Use **Refresh routes** to request new addresses and recheck them. Switching
+  is automatic even with Settings closed. Refresh does not change the server,
+  open a port or edit your VPN.
+
+Before switching tailnets for the first time, sign in over the working
+connection and confirm a LAN row says **In use** or **Ready**. If all LAN
+rows are unreachable, check that you're on the server's trusted network.
+On macOS check **System Settings → Privacy & Security → Local Network** for
+Kindred. A guest network may block other devices. Away from home you'll
+still need a path to the server.
 
 On a Linux host using Tailscale Serve, follow the matching server repository’s
 `docs/LAN_ROUTES.md` to enable a dedicated LAN listener on trusted interfaces.
@@ -17,18 +34,25 @@ itself cannot provide LAN fallback.
 
 - The saved name, TLS certificate checks, sign-in and permissions stay the
   same. The desktop learns routes only from the authenticated
-  `/api/connection-routes` endpoint and checks for changes every minute.
+  `/api/connection-routes` endpoint and checks again every minute.
+  Failed discovery retries start at two seconds and back off to one minute.
   The cache contains network addresses, a timestamp, origin and installation
   ID. It contains no account token. Entries expire after seven days on disk.
-  A fresh empty response or removal of the endpoint clears the saved routes.
-- The desktop gives the LAN a short head start. It checks HTTPS health and
-  the installation ID before selecting an advertised path. Health probes
-  carry no credentials. The ordinary hostname remains the fallback. The
-  desktop does not search subnets or change system DNS, proxy or VPN settings.
+  A valid empty response or a missing endpoint clears the saved routes.
+  Temporary errors and malformed responses preserve the last good addresses.
+- Discovery checks the advertised paths in parallel. Each must pass HTTPS
+  and return the matching installation ID. Checks carry no credentials.
+  A healthy LAN path stays selected even if another LAN interface responds
+  slightly faster. The ordinary hostname remains the fallback. The desktop
+  does not search subnets or change system DNS, proxy or VPN settings.
+- While signed in, Kindred checks selected and connected paths about every
+  three seconds and idle alternatives about every fifteen seconds. It also
+  rechecks on focus and network availability signals. A new connection can
+  use cached addresses even when the original DNS name stops resolving.
 - A loopback listener accepts HTTPS CONNECT for the saved name and port only.
   It passes encrypted traffic to the selected address. A failed connection
-  can try another path before the first application byte is sent. Existing
-  streams are checked every five seconds. On a switch, chat reconnects its
+  can try another path before the first application byte is sent. When a path
+  fails, Kindred closes streams to that peer. Chat reconnects its
   live feed and refreshes the current view. The transport never resubmits
   a message or approval. A write interrupted in transit can still fail.
 - Tailscale hostnames use the listener from the first launch. Other supported
@@ -38,17 +62,14 @@ itself cannot provide LAN fallback.
   External images may show a fallback. Links opened in the system browser
   still need working browser DNS and network access.
 
-## Planned 0.92.4 acceptance
-
-Use the normal release and installation checklists after version approval.
-Include the Artifacts workspace, account menu alignment and skipped computer
-handoffs in the same regression pass.
+## Verify a handoff
 
 1. Stage the matching server and the optional LAN helper. Check the certificate
    and installation ID from both paths. Check that an unapproved source cannot
    use the listener. Keep the direct tailnet path available during rollback.
 2. On Apple Silicon with macOS 14 or later, Windows x64 and Linux x64, sign in
-   on the original tailnet. Keep a chat open with a draft and a streaming
+   on the original tailnet. Confirm that Settings → Network lists both
+   private paths and selects LAN. Keep a chat open with a draft and a streaming
    reply. Change the client tailnet on the trusted LAN. Confirm that the
    reply continues, the draft survives and a new message arrives once.
    Check background notifications, file downloads and account switching.

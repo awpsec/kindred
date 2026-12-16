@@ -217,9 +217,10 @@ fn main() {
             match event {
                 tauri::WindowEvent::Destroyed => dictation::close(window.app_handle()),
                 tauri::WindowEvent::Focused(true) => {
+                    routes::resumed(window.app_handle());
                     // WKWebView may throttle its timers while minimized or on
                     // another Space. Wake chat synchronization from native focus.
-                    if let Some(view)=window.app_handle().get_webview_window("main") {
+                    if let Some(view)=window.app_handle().get_webview("main") {
                         let _=view.eval("window.dispatchEvent(new Event('kindred-desktop-resume'))");
                     }
                 }
@@ -261,6 +262,7 @@ fn main() {
             updater::restart_update,
             desktop::window_action,
             desktop::start_desktop,
+            routes::connection_routes,
             desktop::notification_status,
             desktop::wake_notifications,
             desktop::take_notification_open,
@@ -299,6 +301,7 @@ fn main() {
                 "allow-prepare-profile-switch", "allow-set-launch-on-startup", "allow-set-hardware-acceleration",
                 "allow-window-action",
                 "allow-start-desktop",
+                "allow-connection-routes",
                 "allow-notification-status",
                 "allow-test-notification", "allow-take-notification-open",
                 "allow-set-notch-notifications", "allow-set-notch-activity", "allow-open-linux-update",
@@ -366,7 +369,8 @@ fn main() {
             let supports_proxy = objc2::available!(macos = 14.0);
             #[cfg(not(target_os = "macos"))]
             let supports_proxy = cfg!(any(windows, target_os = "linux"));
-            let proxy = if supports_proxy && url.scheme() == "https" {
+            let private_routes = supports_proxy && routes::eligible(&url);
+            let proxy = if private_routes {
                 routes::start(app.handle().clone(), &url)
             } else {
                 None
@@ -379,6 +383,7 @@ fn main() {
             .initialization_script(&format!("if(window.top===window){{window.__KINDRED_INITIAL_PROFILE={};window.__KINDRED_REMEMBER_SESSION={};window.__KINDRED_NEW_ACCOUNT={};window.__KINDRED_EXPLICIT_PROFILE={};}}",serde_json::to_string(&initial_profile)?,remember_session,fresh_account,explicit_profile.is_some()&&!fresh_account))
             .title("Kindred")
             .visible(false)
+            .initialization_script(format!("if(window.top===window){{window.__KINDRED_CONNECTION_ROUTES={private_routes};}}"))
             .initialization_script(format!("if(window.top===window){{{}}}",connection::READY_SCRIPT))
             .initialization_script("if(window.top===window){window.__KINDRED_FILE_DELIVERY=true;window.__KINDRED_FILE_DOWNLOADS_V2=true;window.__KINDRED_MARKDOWN_OPEN=true;window.__KINDRED_ARTIFACT_FRAME=true;}")
             .initialization_script("if(window.top===window){window.__KINDRED_EXTERNAL_LINKS=true;}")

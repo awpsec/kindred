@@ -13,10 +13,11 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{Manager, Url};
-use tokio::time::sleep;
+use tokio::{sync::Notify, time::sleep};
 use transport::Router;
 
 const MAX_BYTES: usize = 8192;
+const MAX_ROUTES: usize = 16;
 const TTL: u64 = 7 * 24 * 3600;
 static ROUTERS: LazyLock<Mutex<HashMap<String, Arc<Router>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -58,7 +59,7 @@ impl Inventory {
     fn checked(mut self, origin: &str) -> Option<Self> {
         if self.origin != origin
             || uuid::Uuid::parse_str(&self.server_id).ok()?.is_nil()
-            || self.addresses.len() > 16
+            || self.addresses.len() > MAX_ROUTES
             || !self.addresses.iter().all(private)
         {
             return None;
@@ -117,7 +118,7 @@ fn persist(origin: &str, inventory: Option<Inventory>) {
     }
 }
 
-fn eligible(url: &Url) -> bool {
+pub(crate) fn eligible(url: &Url) -> bool {
     url.scheme() == "https"
         && url.domain().is_some_and(|d| d != "localhost")
         && url.username().is_empty()
@@ -190,11 +191,94 @@ async fn discover(origin: &str, token: &str) -> Option<Option<Inventory>> {
         }
         bytes.extend_from_slice(&part);
     }
-    let inventory = serde_json::from_slice::<Inventory>(&bytes).ok()?;
-    Some(
-        inventory
-            .checked(origin)
-            .filter(|i| !i.addresses.is_empty()),
+    decode_inventory(origin, &bytes)
+}
+
+fn decode_inventory(origin: &str, bytes: &[u8]) -> Option<Option<Inventory>> {
+    // A malformed response is a failed check, not a revocation of good paths.
+    let valid = serde_json::from_slice::<Inventory>(bytes)
+        .ok()?
+        .checked(origin)?;
+    Some((!valid.addresses.is_empty()).then_some(valid))
+}
+
+struct Connections {
+    router: Option<Arc<Router>>,
+    requested: Notify,
+    discovery: Mutex<(&'static str, Option<Inventory>)>,
+}
+
+pub(crate) fn session_changed(app: &tauri::AppHandle) {
+    if let Some(connections) = app.try_state::<Connections>() {
+        connections.requested.notify_one();
+    }
+}
+
+pub(crate) fn resumed(app: &tauri::AppHandle) {
+    if let Some(connections) = app.try_state::<Connections>() {
+        if let Some(router) = &connections.router {
+            router.recheck();
+        }
+        if connections
+            .discovery
+            .lock()
+            .is_ok_and(|state| !matches!(state.0, "current" | "restart"))
+        {
+            connections.requested.notify_one();
+        }
+    }
+}
+
+// Only the signed-in main view can ask about its own server. No arbitrary
+// host, address, token or proxy configuration crosses the command boundary.
+#[tauri::command]
+pub async fn connection_routes(
+    window: crate::surface::Surface,
+    state: tauri::State<'_, Desktop>,
+    refresh: bool,
+) -> Result<serde_json::Value, String> {
+    crate::desktop::trusted(&window, &state)?;
+    let token = state.session_token();
+    if token.is_empty() {
+        return Err("Sign in to view routes.".into());
+    }
+    let connections = window
+        .app_handle()
+        .try_state::<Connections>()
+        .ok_or("Private routes are unavailable for this connection.")?;
+    if refresh {
+        connections.requested.notify_one();
+        if let Some(router) = &connections.router {
+            router.recheck();
+        }
+    }
+    let (discovery, inventory) = connections
+        .discovery
+        .lock()
+        .map_err(|_| "Route information unavailable.")?
+        .clone();
+    let rows = if let Some(router) = &connections.router {
+        router.rows().await
+    } else {
+        let mut rows = vec![
+            serde_json::json!({"kind":"hostname","address":state.origin.host_str(),
+            "state":"unverified","latencyMs":null}),
+        ];
+        if let Some(inv) = inventory {
+            rows.extend(inv.addresses.into_iter().map(|a| {
+                serde_json::json!({
+                    "kind":if lan(a.ip()) {"lan"} else {"tailscale"},
+                    "address":a.to_string(),"state":"unverified","latencyMs":null
+                })
+            }));
+        }
+        rows
+    };
+    if state.session_token() != token {
+        return Err("The active profile changed.".into());
+    }
+    Ok(
+        serde_json::json!({"origin":state.origin.origin().ascii_serialization(),"discovery":discovery,"routes":rows}),
     )
 }
 
@@ -207,11 +291,23 @@ pub(crate) fn start(app: tauri::AppHandle, url: &Url) -> Option<Url> {
     // Be ready on the very first Tailscale session. On other HTTPS hosts
     // leave system networking alone until the server advertises alternatives.
     let router = if initial.is_some() || url.domain()?.ends_with(".ts.net") {
-        register(&origin, initial)
+        register(&origin, initial.clone())
     } else {
         None
     };
     let proxy = router.as_ref().map(|r| r.proxy.clone());
+    app.manage(Connections {
+        router: router.clone(),
+        requested: Notify::new(),
+        discovery: Mutex::new((
+            if initial.is_some() {
+                "cached"
+            } else {
+                "pending"
+            },
+            initial.clone(),
+        )),
+    });
     if let Some(listener) = router.clone() {
         let handle = app.clone();
         tauri::async_runtime::spawn(async move {
@@ -224,30 +320,63 @@ pub(crate) fn start(app: tauri::AppHandle, url: &Url) -> Option<Url> {
         });
     }
     tauri::async_runtime::spawn(async move {
+        let connections = app.state::<Connections>();
         let mut last_saved = 0;
-        let mut previous = None;
+        let mut previous = initial;
+        let mut retry = 2;
         loop {
             let token = app.state::<Desktop>().session_token();
+            if let Some(router) = &router {
+                router.track(!token.is_empty());
+            }
             if token.is_empty() {
-                sleep(Duration::from_secs(2)).await;
+                connections.requested.notified().await;
                 continue;
             }
             let learned = discover(&origin, &token).await;
-            if let Some(inventory) = learned
-                && app.state::<Desktop>().session_token() == token
-            {
-                // WebView proxy configuration is fixed for its lifetime. Other
-                // HTTPS deployments use newly discovered routes on next launch.
+            if app.state::<Desktop>().session_token() != token {
+                continue;
+            }
+            let (status, delay) = if let Some(inventory) = learned {
                 if let Some(r) = &router {
                     r.install(inventory.clone()).await;
                 }
                 if previous != inventory || now().saturating_sub(last_saved) > 3600 {
-                    previous = inventory.clone();
-                    persist(&origin, inventory);
+                    persist(&origin, inventory.clone());
                     last_saved = now();
                 }
+                previous = inventory;
+                retry = 2;
+                let status = if previous.is_none() {
+                    "empty"
+                } else if router.is_none() {
+                    "restart"
+                } else {
+                    "current"
+                };
+                (status, 60)
+            } else {
+                let delay = retry;
+                retry = (retry * 2).min(60);
+                (
+                    if previous.is_some() {
+                        "cached"
+                    } else {
+                        "unavailable"
+                    },
+                    delay,
+                )
+            };
+            *connections.discovery.lock().unwrap() = (status, previous.clone());
+            if let Some(view) = app.get_webview("main") {
+                let _ = view.eval("window.dispatchEvent(new Event('kindred-routes-updated'))");
             }
-            sleep(Duration::from_secs(60)).await;
+            // Coalesce manual checks. A session change wakes discovery without
+            // waiting for an old sixty-second inventory timer.
+            tokio::select! {
+                _ = connections.requested.notified() => sleep(Duration::from_millis(300)).await,
+                _ = sleep(Duration::from_secs(delay)) => {}
+            }
         }
     });
     proxy
@@ -293,6 +422,26 @@ mod tests {
         assert!(lan("192.168.1.8".parse().unwrap()));
         assert!(!lan("100.85.1.1".parse().unwrap()));
         assert!(!lan("fd7a:115c:a1e0::1".parse().unwrap()));
+    }
+
+    #[test]
+    fn only_a_valid_empty_inventory_revokes_cached_routes() {
+        let origin = "https://box.example:9446";
+        let mut inventory = Inventory {
+            origin: origin.into(),
+            server_id: uuid::Uuid::new_v4().to_string(),
+            addresses: vec![],
+        };
+        let check = |i: &Inventory| decode_inventory(origin, &serde_json::to_vec(i).unwrap());
+        assert_eq!(check(&inventory), Some(None));
+        inventory.addresses.push("10.1.1.2:9446".parse().unwrap());
+        assert_eq!(check(&inventory), Some(Some(inventory.clone())));
+        inventory.addresses.push("127.0.0.1:9446".parse().unwrap());
+        assert_eq!(check(&inventory), None);
+        inventory.addresses.clear();
+        inventory.origin = "https://elsewhere.example".into();
+        assert_eq!(check(&inventory), None);
+        assert_eq!(decode_inventory(origin, b"{}"), None);
     }
 
     #[test]

@@ -383,6 +383,7 @@ pub fn start_desktop(
         session.generation += 1;
         session.error.clear();
         drop(session);
+        crate::routes::session_changed(window.app_handle());
         #[cfg(target_os = "macos")]
         crate::notch::native::clear(window.app_handle());
     }
