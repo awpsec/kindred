@@ -23,9 +23,25 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   },source);
   // An email lookup without draft fields is still an ordinary action request.
   const current=page.locator('[data-connector-artifact="pending"]');assert(await current.evaluate(n=>n.classList.contains('connector-request')));
-  for(const selector of ['[data-connector-artifact="pending"]','[data-approval="legacy"]','[data-approval="config"]','[data-approval="missing"]']){
-   const card=page.locator(selector);for(const theme of ['dark','light']){await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);const style=await card.evaluate(n=>{const s=getComputedStyle(n);return {fill:s.backgroundColor,radius:s.borderRadius,shadow:s.boxShadow}});assert.deepEqual(style,{fill:'rgba(0, 0, 0, 0)',radius:'0px',shadow:'none'},source+' '+selector);}
+  // Every provider uses the email card's current layout, including a filled
+  // surface in Dock and a transparent background in Reader and Thread.
+  for(const layout of ['dock','thread','reader'])for(const theme of ['dark','light']){
+   const styles=await page.evaluate(({layout,theme})=>{
+    Object.assign(document.documentElement.dataset,{chatLayout:layout,theme});
+    return ['[data-connector-artifact="email"]','[data-connector-artifact="pending"]','[data-approval="legacy"]','[data-approval="config"]','[data-approval="missing"]'].map(selector=>{
+     const s=getComputedStyle(document.querySelector(selector));
+     return {fill:s.backgroundColor,radius:s.borderRadius,shadow:s.boxShadow};
+    });
+   },{layout,theme});
+   const [emailStyle,...others]=styles,why=source+' '+layout+' '+theme+' '+width;
+   if(layout==='dock'){
+    assert(parseFloat(emailStyle.radius)>0,why);
+    assert.notEqual(emailStyle.fill,'rgba(0, 0, 0, 0)',why);
+    assert.equal(emailStyle.shadow,'none',why);
+   }else assert.deepEqual(emailStyle,{fill:'rgba(0, 0, 0, 0)',radius:'0px',shadow:'none'},why);
+   for(const style of others)assert.deepEqual(style,emailStyle,why);
   }
+  await page.evaluate(()=>document.documentElement.dataset.chatLayout='dock');
   const legacy=page.locator('[data-approval="legacy"]');await legacy.getByText('Action details',{exact:true}).click();assert((await legacy.locator('pre').innerText()).includes('message-42'),source+' must show exact action input');assert.equal(await legacy.getByRole('button',{name:/always allow/i}).count(),0);
   const email=page.locator('[data-connector-artifact="email"]');assert(await email.evaluate(n=>n.classList.contains('email-notice')));await email.getByRole('button',{name:/full email$/}).click();assert(await email.getByRole('button',{name:'Send email',exact:true}).isVisible());assert.equal(writes.length,0);
   for(const status of ['completed','failed']){const call=page.locator('.connector-call').filter({has:page.locator('[data-connector-artifact="'+status+'"]')});await call.locator(':scope>summary').click();const card=call.locator('[data-connector-artifact]');assert.equal(await card.evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');assert.equal(await card.getByRole('button',{name:'Allow',exact:true}).count(),0);}
