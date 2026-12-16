@@ -873,10 +873,10 @@ final class ComposerUIKitTests: XCTestCase, WebSessionHost {
             try await waitFor("four-line recognition starts") { self.session.dictation.phase == "recording" }
             let operation=try XCTUnwrap(session.dictation.operation), bottom=composer.material.frame.maxY
             session.dictation.acceptRecognition(text:transcript,final:false,failed:false,operation:operation)
-            try await waitFor("four-line native foreground contained") {
-                composer.editor.text == transcript && composer.editor.bounds.height >= 70 &&
-                composer.editor.contentSize.height <= composer.editor.bounds.height+2 && abs(composer.material.frame.maxY-bottom)<2
+            try await waitFor("four lines pending without editing the draft") {
+                try await self.boolean("document.querySelector('.dictation-transcript')?.dataset.pending?.trim()==='First spoken line.\\nSecond spoken line.\\nThird spoken line.\\nFourth spoken line.' && document.querySelector('#prompt').textContent===''")
             }
+            XCTAssertTrue(composer.editor.text.isEmpty)
             XCTAssertTrue(composer.material.effect is UIGlassEffect)
             XCTAssertTrue(composer.editor.isFirstResponder)
             _ = try await checkComposer(label:reduced ? "four-line-dictation-reduced" : "four-line-dictation")
@@ -889,6 +889,11 @@ final class ComposerUIKitTests: XCTestCase, WebSessionHost {
                 try await waitFor("four-line finishing") { self.session.dictation.phase == "finishing" }
                 session.dictation.acceptRecognition(text:transcript,final:true,failed:false,operation:operation)
                 try await waitFor("four-line commit") { try await self.boolean("!document.querySelector('.dictation-transcript')") }
+                try await waitFor("four-line native foreground contained") {
+                    composer.editor.text == transcript && composer.editor.bounds.height >= 70 &&
+                    composer.editor.contentSize.height <= composer.editor.bounds.height+2 && abs(composer.material.frame.maxY-bottom)<2
+                }
+                _ = try await checkComposer(label:"four-line-committed")
                 XCTAssertEqual(composer.editor.text,transcript)
                 composer.editor.text="Edited spoken draft";composer.editor.selectedRange=NSRange(location:19,length:0);composer.emit("edit")
                 try await waitFor("edited dictation shrinks without moving bottom") { composer.editor.bounds.height<70 && abs(composer.material.frame.maxY-bottom)<2 }
@@ -1046,8 +1051,8 @@ final class ComposerUIKitTests: XCTestCase, WebSessionHost {
                     try await waitFor("native injected recording") { self.session.dictation.phase == "recording" }
                     let operation = try XCTUnwrap(session.dictation.operation)
                     session.dictation.acceptRecognition(text: "spoken words", final: false, failed: false, operation: operation)
-                    try await waitFor("live native partial in current draft") {
-                        try await self.boolean("document.querySelector('#prompt').textContent==='Left spoken words Right'")
+                    try await waitFor("partial recognition kept outside the draft") {
+                        try await self.boolean("document.querySelector('.dictation-transcript')?.dataset.pending?.trim()==='spoken words' && document.querySelector('#prompt').textContent==='Left Right'")
                     }
                     XCTAssertEqual(keyboardVisible, keyboard, "Dictation must not change keyboard visibility")
                     _ = try await checkComposer(label: prefix + "-dictating")
@@ -1063,7 +1068,7 @@ final class ComposerUIKitTests: XCTestCase, WebSessionHost {
                     try await waitFor("second native operation") { self.session.dictation.phase == "recording" }
                     let cancelled = try XCTUnwrap(session.dictation.operation)
                     session.dictation.acceptRecognition(text: "discard words", final: false, failed: false, operation: cancelled)
-                    try await waitFor("second native partial") { try await self.boolean("document.querySelector('#prompt').textContent.includes('discard words')") }
+                    try await waitFor("second native partial") { try await self.boolean("document.querySelector('.dictation-transcript')?.dataset.pending?.trim()==='discard words' && document.querySelector('#prompt').textContent==='Left spoken words Right'") }
                     _ = try await js("document.querySelector('.dictation-cancel').click();true")
                     try await waitFor("cancel removes only current span") {
                         try await self.boolean("!document.querySelector('#prompt .dictation-transcript') && document.querySelector('#prompt').textContent==='Left spoken words Right'")

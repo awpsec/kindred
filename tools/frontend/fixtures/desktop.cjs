@@ -7,7 +7,7 @@ function securityHeaders(req,res){
  res.setHeader('X-Frame-Options',frame?'SAMEORIGIN':'DENY');
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
 }
-let png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=','base64');
+let png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64');
 const token='native-test-token-only',attachment='aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 let profile={shape:'round',color:'#2475ff',eyes:'curious',label:'Assistant',description:'Native preview fixture',notifications:true,animated:true};
 let bot={id:'piper',name:'Piper',provider:'codex',model:'test',reasoning_effort:'high',instructions:'Fixture',memory:'',approval_mode:'auto',profile};
