@@ -9,6 +9,20 @@ import XCTest
 /// and the exact UI served by a disposable HTTPS fixture. No account or Keychain.
 @MainActor
 final class ComposerUIKitTests: XCTestCase, WebSessionHost {
+    private static let fixtureMatches = """
+        window.__sendSurfaceFixture?.['style.css']==='07a10bfc9877c95c0f52dd662161474e3462ddecc39a9d62541ea52dbc2e3ae1' &&
+        window.__sendSurfaceFixture?.['shell-polish.css']==='de8bc2dcb80ba3a12cdb4eb8ed9f0855317d77d607827c16d1f1272883e97449' &&
+        window.__sendSurfaceFixture?.['app.js']==='89088a768ad913e10625253285a2cd4c76888cd1a0bfd67d2966562902cf2625' &&
+        window.__sendSurfaceFixture?.['progress.css']==='aea4114658b07235f85211b4c0fe904208389bd9b9814fbbe9b269ec3cde5f21' &&
+        window.__sendSurfaceFixture?.['commands.js']==='f396e4df7d346efbdb26405542cc4a179ebb42136416c65dc2d4489c498a4396' &&
+        window.__sendSurfaceFixture?.['dictation.js']==='51a7f4a83d82144f249f736224304d82532dad385eb0ebe366afb2e956060d19' &&
+        window.__sendSurfaceFixture?.['voice.js']==='dd60c146f40e6fd9a3ff7b93b13988cd4a69d4d3b21eb0faff8ce1449c98e47e' &&
+        window.__sendSurfaceFixture?.['slack-monitoring.js']==='61937a29d9bcb807046525f9156f6380799a0d9108c094deda53c5c041214668' &&
+        window.__sendSurfaceFixture?.['gmail-monitoring.js']==='54d2b29fcc9e6ce69106efc5a1ed7176329d19b5953dc638278b8d331791a4e9' &&
+        window.__sendSurfaceFixture?.['characters.js']==='bc83c72158fc92551c50b49de0f6e9ab915c2d0881e3643fe14003f72e478130' &&
+        window.__sendSurfaceFixture?.['document-preview.js']==='64d4a3d827d172f348884a573585c038189c8e6dbf57eaaab9d5888e606d1745'
+        """
+
     private var session: WebSession!
     private var window: UIWindow!
     private var previousWindow: UIWindow?
@@ -128,7 +142,7 @@ final class ComposerUIKitTests: XCTestCase, WebSessionHost {
         // Bind the fixture's exact shared candidate, not a stale connected UI.
         _ = try await js("fetch('/fixture/ready').then(r=>r.json()).then(m=>{window.__sendSurfaceFixture=m.ui_sha256}).catch(()=>{window.__sendSurfaceFixture=null});true")
         try await waitFor("exact Send candidate UI manifest") {
-            try await self.boolean("window.__sendSurfaceFixture?.['style.css']==='d921715388775da97653c3e92cee94fbe61e1bae05ce8da0b42a0d8525d196d5' && window.__sendSurfaceFixture?.['app.js']==='bcae03e638b64ae320efda42d49f43070d73e97d78838df1f8c6ad7741bf16a9' && window.__sendSurfaceFixture?.['progress.css']==='ed96bc9859b1028a41ef711b527a9cb17b12d116720e18151998f866447c8a1a' && window.__sendSurfaceFixture?.['commands.js']==='f396e4df7d346efbdb26405542cc4a179ebb42136416c65dc2d4489c498a4396' && window.__sendSurfaceFixture?.['dictation.js']==='51a7f4a83d82144f249f736224304d82532dad385eb0ebe366afb2e956060d19' && window.__sendSurfaceFixture?.['voice.js']==='dd60c146f40e6fd9a3ff7b93b13988cd4a69d4d3b21eb0faff8ce1449c98e47e' && window.__sendSurfaceFixture?.['slack-monitoring.js']==='21688f0586c50af8ab709ef72f563c7d405a416e79af872bc859340a54ed2293' && window.__sendSurfaceFixture?.['gmail-monitoring.js']==='0ded4b499f4facf82dcb394a834150eca31422f713c4b0c7596f537fe7dbf82c' && window.__sendSurfaceFixture?.['characters.js']==='d90d3db700ca981662b837e8e27fd357f6974ac56e26a87d9ad35aa4cd4ac74d' && window.__sendSurfaceFixture?.['document-preview.js']==='13ad9825525590e9407c71d43a7e2a15c629b12445094f183e5b80603e127e2f'")
+            try await self.boolean(Self.fixtureMatches)
         }
         try await waitFor("injected native capability reconciles through bridge") {
             try await self.boolean("window.__KINDRED_IOS_DICTATION?.onDeviceAvailable===true && window.__KINDRED_IOS_DICTATION?.recognizerAvailable===true")
@@ -1183,7 +1197,7 @@ final class ComposerUIKitTests: XCTestCase, WebSessionHost {
             (()=>{const rect=e=>{if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}};
               const p=document.querySelector('#prompt'),shell=document.querySelector('#app'),v=visualViewport;
               return {draftMatches:p?.textContent==='Keyboard ownership fixture draft',sendCount:window.__composerSends.length,
-                uiMatches:window.__sendSurfaceFixture?.['style.css']==='d921715388775da97653c3e92cee94fbe61e1bae05ce8da0b42a0d8525d196d5'&&window.__sendSurfaceFixture?.['app.js']==='bcae03e638b64ae320efda42d49f43070d73e97d78838df1f8c6ad7741bf16a9' && window.__sendSurfaceFixture?.['progress.css']==='ed96bc9859b1028a41ef711b527a9cb17b12d116720e18151998f866447c8a1a'&&window.__sendSurfaceFixture?.['commands.js']==='f396e4df7d346efbdb26405542cc4a179ebb42136416c65dc2d4489c498a4396' && window.__sendSurfaceFixture?.['dictation.js']==='51a7f4a83d82144f249f736224304d82532dad385eb0ebe366afb2e956060d19' && window.__sendSurfaceFixture?.['voice.js']==='dd60c146f40e6fd9a3ff7b93b13988cd4a69d4d3b21eb0faff8ce1449c98e47e' && window.__sendSurfaceFixture?.['slack-monitoring.js']==='21688f0586c50af8ab709ef72f563c7d405a416e79af872bc859340a54ed2293' && window.__sendSurfaceFixture?.['gmail-monitoring.js']==='0ded4b499f4facf82dcb394a834150eca31422f713c4b0c7596f537fe7dbf82c' && window.__sendSurfaceFixture?.['characters.js']==='d90d3db700ca981662b837e8e27fd357f6974ac56e26a87d9ad35aa4cd4ac74d' && window.__sendSurfaceFixture?.['document-preview.js']==='13ad9825525590e9407c71d43a7e2a15c629b12445094f183e5b80603e127e2f',
+                uiMatches:(\(Self.fixtureMatches)),
                 uiManifest:window.__sendSurfaceFixture,viewport:{width:innerWidth,height:innerHeight},
                 client:{width:document.documentElement.clientWidth,height:document.documentElement.clientHeight},
                 visual:v?{width:v.width,height:v.height,offsetTop:v.offsetTop,offsetLeft:v.offsetLeft,scale:v.scale}:null,
