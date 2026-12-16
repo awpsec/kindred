@@ -122,7 +122,8 @@ fs.mkdirSync(out,{recursive:true});
   await sign.tap();
   assert.deepEqual(await page.evaluate(()=>window.signInTouch),['touch',true,'ios-computer-input'],'Sign in must retain keyboard focus until touch release');
   await page.locator('.vault-dialog[open]').getByRole('button',{name:'Check again'}).waitFor();
-  assert.deepEqual(actions,[false,'inspect'],'one tap must release control and check the site once without resuming the task');
+  assert.deepEqual(actions,[false,'inspect','inspect'],'one tap releases control once and retries a loading page once without resuming the task');
+  assert.equal(await page.locator('.vault-dialog[open] .notice-primary').innerText(),'Check again');
   assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,engine,realRfb:true,signInTap:true,reports}));
  }finally{stream.close();await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
 })().catch(error=>{console.error(error);process.exitCode=1;server.close();stream.close();});

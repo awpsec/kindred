@@ -11072,8 +11072,11 @@ function focusRequest(kind,id) {
   if(!card)return false;
   card.classList.add('notification-target');card.tabIndex=-1;
   card.scrollIntoView({block:'center',behavior:'auto'});
+  // During a sign-in check, Enter must not start a manual takeover.
+  if(kind==='user_action'&&card.dataset.control==='checking'){card.focus({preventScroll:true});return true;}
   const field=kind==='secret_request'&&card.querySelector('input:not(:disabled):not([type="hidden"])');
-  (field||card.querySelector('input:not(:disabled),button:not(:disabled),a[href]')||card).focus({preventScroll:true});
+  const retry=kind==='user_action'&&websiteLogins.retryable(card.dataset.control)&&card.querySelector('.task-card-actions .notice-primary:not(:disabled)');
+  (field||retry||card.querySelector('input:not(:disabled),button:not(:disabled),a[href]')||card).focus({preventScroll:true});
   return true;
 }
 async function finishHumanTask(task, outcome='done') {
@@ -11227,13 +11230,14 @@ function taskCards(run) {
           box.append(actions);
         }
         if(hint==='checking')status.textContent='Checking sign-in…';
-        if(login&&!hint)actions.append(button('Sign in',()=>handoff(()=>openWebsiteLogin(t)),'notice-primary','lock'));
+        const retryFirst=hint&&websiteLogins.retryable(hint);
+        if(login&&(!hint||retryFirst))actions.append(button(retryFirst?'Check again':'Sign in',()=>handoff(()=>openWebsiteLogin(t)),'notice-primary',retryFirst?'refresh':'lock'));
         if(local)actions.append(button('Done & resume',()=>handoff(()=>{
           if(humanControl(t)!=='local')throw new Error('You no longer control this computer.');
           return finishHumanTask(t);
         }),'notice-primary','check'));
-        actions.append(button(local?'Open computer':'Take over',()=>handoff(()=>openHumanComputer(t,true)),actions.childElementCount?'outline-button':'notice-primary',local?'computer':'pointer'));
-        if(hint&&hint!=='checking'&&hint!=='attempted')
+        actions.append(button(local?'Open computer':'Take over',()=>handoff(()=>openHumanComputer(t,true)),(actions.childElementCount||hint==='checking')?'outline-button':'notice-primary',local?'computer':'pointer'));
+        if(hint&&!retryFirst&&hint!=='checking'&&hint!=='attempted')
           actions.append(button('Check again',()=>handoff(()=>openWebsiteLogin(t)),'outline-button','refresh'));
         actions.append(button('Skip this step',()=>handoff(()=>finishHumanTask(t,'skipped')),'subtle-button'));
         syncPrivateControls(box,codeKey);

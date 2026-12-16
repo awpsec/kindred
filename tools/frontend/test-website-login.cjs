@@ -17,6 +17,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   const logins=[],errors=[],unexpected=[],controls=[];
   const stream=require('./fixtures/computer-stream.cjs').attachComputerStream(server);
   let loginCheck=false,reason='',checks=0,vaultReads=0,manual=false,completions=0,failSubmit=0;
+  let inspections=0,inspectReasons=[];
   let checkGate,step,submitStatus='ready',wantsUsername=true;
   try{
     page.setDefaultTimeout(18000);
@@ -55,7 +56,9 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
           return send(reason?{status:'unavailable',reason}:{status:'available'});
         }
         if(payload.action==='inspect'){
-          if(reason)return send({status:'unavailable',reason});
+          inspections++;
+          const blocked=inspectReasons.shift()||reason;
+          if(blocked)return send({status:'unavailable',reason:blocked});
           if(fail)return route.fulfill({status:400,json:{error:'Unsupported'}});
           return send({origin:site,stamp:'a'.repeat(64),username:wantsUsername,step});
         }
@@ -263,6 +266,32 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
     reason='';await sign.waitFor();
     assert.equal(checks,previousChecks+2);assert.equal(vaultReads,previousReads);
     assert.equal(logins.length,previousLogins);
+    // The card saw a sign-in form, but the computer was momentarily
+    // unavailable when its owner clicked. Recover inside the same dialog.
+    const beforeInspection=inspections;
+    inspectReasons=['busy'];
+    await sign.click();
+    await dialog.getByText('Checking the sign-in page once more…').waitFor();
+    assert.equal(vaultReads,previousReads);
+    await dialog.getByLabel('Vault passphrase',{exact:true}).waitFor();
+    assert.equal(inspections,beforeInspection+2);assert.equal(vaultReads,previousReads+1);
+    assert.equal(logins.length,previousLogins);assert.equal(controls.length,2);
+    await click('Close');await dialog.waitFor({state:'detached'});
+    // Closing during the delay cancels that recheck, even if a new
+    // sign-in dialog for the same task opens immediately.
+    inspectReasons=['loading','navigation','not_focused'];
+    await sign.click();await dialog.getByText('Checking the sign-in page once more…').waitFor();
+    await click('Close');await dialog.waitFor({state:'detached'});
+    await sign.click();await dialog.getByText('Focus the sign-in page',{exact:true}).waitFor();
+    assert.equal(await dialog.locator('.notice-primary').innerText(),'Check again');
+    assert.equal(inspections,beforeInspection+5);assert.equal(vaultReads,previousReads+1);
+    assert.equal(await dialog.locator('input').count(),0);
+    await click('Close');await dialog.waitFor({state:'detached'});
+    assert.equal(await card.locator('.notice-primary').innerText(),'Check again');
+    await retry.click();await dialog.getByLabel('Vault passphrase',{exact:true}).waitFor();
+    assert.equal(inspections,beforeInspection+6);assert.equal(vaultReads,previousReads+2);
+    await click('Close');await dialog.waitFor({state:'detached'});
+    assert.equal(logins.length,previousLogins);assert.equal(controls.length,2);assert.equal(completions,0);
     // An unsupported sign-in may still be saved privately. The entire add
     // flow, across both card and dialog, must never contact the website.
     reason='unsupported';record={...record,revision:record.revision+1,envelope:null};

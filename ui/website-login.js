@@ -3,7 +3,7 @@ import {unlockVault, sealVault} from './login-vault.js';
 // Only display Kindred-owned explanations. The guest never supplies copy.
 const guidance={
   not_focused:['Focus the sign-in page','Bring the HTTPS sign-in tab to the front on the bot’s computer, then check again.'],
-  browser_unavailable:['Browser unavailable','Kindred couldn’t reach this bot’s browser. Check that the site is open in the bot’s usual browser.'],
+  browser_unavailable:['Browser unavailable','Open the site in the bot’s Kindred browser. If it’s already open, save your work and reopen the browser, then check again.'],
   no_computer:['Computer unavailable','This bot doesn’t have an active computer for sign-in.'],
   busy:['Computer in use','Wait for the computer to become available, then check again.'],
   loading:['Page still loading','Wait for the sign-in form to finish loading, then check again.'],
@@ -51,6 +51,7 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
   // No vault read, approval or submission is ever retried here.
   const temporary=new Set(['busy','loading','navigation','not_focused','browser_unavailable','no_password']);
   const delays=[1500,4000];
+  const retryable=reason=>temporary.has(reason)||reason==='unavailable';
   const checks=new Map();
   function syncCard(task){
     for(const card of document.querySelectorAll('.human-task[data-status="pending"]')){
@@ -171,7 +172,7 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
         }
       }finally{
         busy=false;body.inert=false;dialog.removeAttribute('aria-busy');
-        if(current()&&body.firstChild!==before)body.querySelector('input:not([type="checkbox"]),button')?.focus({preventScroll:true});
+        if(current()&&body.firstChild!==before)(body.querySelector('[data-preferred]')||body.querySelector('input:not([type="checkbox"]),button'))?.focus({preventScroll:true});
       }
     }
     function form(label,submit,secondary){
@@ -313,15 +314,21 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
     function fallback(title,message,retry=false,reason){
       if(!current())return;
       unlocked=null;site=null;
-      const options=retry?[button('Check again',()=>run(checkSite),'outline-button','refresh')]:[];
+      const preferCheck=retry&&retryable(reason);
+      const options=[];
+      const check=retry&&button('Check again',()=>run(checkSite),preferCheck?'notice-primary':'outline-button','refresh');
       const summary=savedHere?[heading('Login saved','Your vault was updated before the sign-in attempt.','check')]:[];
       if(!savedHere&&retry&&!['verification','new_password'].includes(reason)){
         options.unshift(button('Save login',()=>{close();open(null,task.bot_id);},'subtle-button','key'));
       }
-      show(title,...summary,copy(message),actions(...options,button('Take over',async()=>{
+      const manualControl=button('Take over',async()=>{
         if(!current())return;
         close();await takeOver(task);
-      },'notice-primary','pointer')));
+      },preferCheck?'outline-button':'notice-primary','pointer');
+      if(preferCheck)options.push(manualControl,check);
+      else{if(check)options.push(check);options.push(manualControl);}
+      show(title,...summary,copy(message),actions(...options));
+      if(preferCheck)check.dataset.preferred='true';
     }
     function matches(){
       const forSite=unlocked.entries.filter(e=>e.bot===task.bot_id&&e.origin===site.origin);
@@ -418,16 +425,28 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
       if(current()){close();notice(savedHere?'Login saved and submitted. Your bot will check the result.':'Login submitted. Your bot will check the result.');}
       await refresh();
     }
-    async function checkSite(){
+    async function checkSite(allowRetry=false){
       if(!current())return;
       unlocked=record=site=null;savedHere=false;
       show(task?'Website sign-in':'Saved logins',copy(task?'Checking the website on '+name(task.bot_id)+'’s computer…':'Opening saved logins…'));
       if(task){
         if(previous?.pending){await previous.pending;if(!current())return;}
-        let result;
-        try{result=await api(path,'POST',{...owner,action:'inspect'},{redirect:'error'});}
-        catch{/* Only fixed local messages are shown on transport failures. */}
+        // A successful card check can race a navigation or a screen handoff.
+        // Retry only the opening, read-only inspection. Manual rechecks and
+        // anything after an approval always require another explicit action.
+        const inspect=()=>api(path,'POST',{...owner,action:'inspect'},{redirect:'error'}).catch(()=>null);
+        const started=Date.now();
+        let result=await inspect();
         if(!current())return;
+        if(allowRetry&&result?.status==='unavailable'&&temporary.has(result.reason)&&Date.now()-started<6000){
+          const status=copy('Checking the sign-in page once more…');
+          status.setAttribute('role','status');
+          show(guidance[result.reason][0],status);
+          await new Promise(resolve=>setTimeout(resolve,delays[0]));
+          if(!current())return;
+          result=await inspect();
+          if(!current())return;
+        }
         if(result?.status==='unavailable'){
           const reason=reasonFor(result);
           updateHint(task,reason);
@@ -439,7 +458,7 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
         if(!url||url.protocol!=='https:'||url.origin!==result.origin||
             (result.step!==undefined&&(!['identifier','docmost'].includes(result.step)||result.username!==true))||
             typeof result.stamp!=='string'||!/^[a-f0-9]{64}$/.test(result.stamp)||typeof result.username!=='boolean'){
-          updateHint(task,'unavailable');fallback(...guidance.unavailable,true);return;
+          updateHint(task,'unavailable');fallback(...guidance.unavailable,true,'unavailable');return;
         }
         updateHint(task,null);
         site=result;
@@ -455,13 +474,13 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
       else if(task&&!record.envelope)manual();
       else unlock();
     }
-    void run(checkSite);
+    void run(()=>checkSite(!previous?.reason));
   }
   function reconcile(tasks){
     const pending=id=>tasks.some(t=>t.id===id&&t.status==='pending');
     if(active?.taskId&&!pending(active.taskId))lock();
     for(const id of checks.keys())if(!pending(id))checks.delete(id);
   }
-  return {available,lock,settingsRow,open,reconcile,cardHint,clearHint,saveFor:bot=>open(null,bot),
+  return {available,lock,settingsRow,open,reconcile,cardHint,clearHint,retryable,saveFor:bot=>open(null,bot),
     checking:task=>checks.get(task.id)?.pending,hintText:reason=>guidance[reason]?.[1]};
 }

@@ -8,7 +8,7 @@ Choose **Add login**, select the bot, and enter the exact website that hosts the
 
 Kindred checks the focused page when a sign-in card appears in your chat. This check reads no saved logins and submits nothing. If the page is still loading, Kindred can retry this check twice while the card is visible. You can also select **Check again**. On supported two-step sites, enter both fields together. Kindred sends the username first and waits for a password form in the same tab on the same website. It stops if another website opens or the password step cannot be verified.
 
-1. Select **Sign in** on the card or in the toolbar. Kindred checks the current page again. Verify the bot name and website in the dialog before continuing.
+1. Select **Sign in** on the card or in the toolbar. Kindred checks the current page again. If the browser briefly loses focus, is busy, or is loading, the dialog can check the page once more. Closing the dialog cancels the pending retry. Verify the bot name and website before continuing.
 2. If you already have a vault, unlock it and choose an account or select **Enter manually**. Otherwise, enter your login in the private form. To keep a new login for this bot and website, select the save checkbox and unlock or create your vault. Saving happens before submission, so a rejected login can still be saved. You can edit it in Settings.
 3. Select **Sign in** to approve this use. The bot checks what happened and can continue using the account. Some sites need additional verification.
 
