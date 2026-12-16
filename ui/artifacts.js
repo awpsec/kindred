@@ -214,22 +214,76 @@ export function enhanceMarkdown(root,{sourceText,interactive=true}={}){
  }
 }
 const fileSvg=(path)=>{const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d',path);svg.append(p);return svg;};
+const documentPaths = {
+ sheet:'M7 14h10v8H7z M7 18h10 M12 14v8',
+ word:'M7 13h8 M7 17h10 M7 21h7',
+ source:'m10 13-4 4 4 4m4-8 4 4-4 4',
+ pdf:'M6 21c4-2 7-8 6-10-1-2-2 2 0 5 2 3 6 3 6 2s-7-1-12 3',
+ slides:'M7 21h10 M8 18v-3 M12 18v-7 M16 18v-5',
+};
+const previewExtensions=new Set(['docx','xlsx','pdf','html','htm','jsx','md','markdown','txt','csv','json','png','jpg','jpeg','webp','gif']);
+function documentInfo(file){
+ const name=file.name||file.title||'File',extension=name.match(/\.([a-zA-Z0-9]{1,12})$/)?.[1].toLowerCase()||'';
+ const kind=['md','markdown','json','html','htm','jsx'].includes(extension)?'source':
+  ['xlsx','xls','csv','ods','tsv'].includes(extension)?'sheet':['docx','doc','txt','rtf','odt'].includes(extension)?'word':
+  ['ppt','pptx','odp'].includes(extension)?'slides':extension==='pdf'?'pdf':'file';
+ return {name,extension,kind};
+}
+function documentIcon(kind){
+ const svg=fileSvg('M5 2h9l7 7v14a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V4a2 2 0 0 1 2-2Z M14 2v5a2 2 0 0 0 2 2h5 '+(documentPaths[kind]||''));
+ svg.setAttribute('viewBox','0 0 24 28');svg.setAttribute('stroke-width','1.55');
+ return svg;
+}
+function fileSize(bytes){
+ if(bytes<1024)return bytes+' B';
+ return bytes<1048576?(bytes/1024).toFixed(1)+' KB':(bytes/1048576).toFixed(1)+' MB';
+}
+export function fileStackSummary(files){
+ const icons=element('span','document-stack-icons'),copy=element('span','document-stack-copy');
+ icons.setAttribute('aria-hidden','true');
+ for(const file of files.slice(0,3)){
+  const {kind}=documentInfo(file),icon=documentIcon(kind);icon.dataset.kind=kind;icons.append(icon);
+ }
+ copy.append(element('strong','',files.length+' files'));
+ if(files.every(file=>Number.isFinite(file.size)))copy.append(element('span','muted',fileSize(files.reduce((n,f)=>n+f.size,0))));
+ return [icons,copy];
+}
 export function fileCard(attachment,{getBlob,getPagePreview,nativeSave,nativeLookup,nativeReveal,nativeOpen,downloadScope,folderLabel,notice,renderMarkdown}){
- const name=attachment.name||attachment.title||'File',extension=name.split('.').pop().toLowerCase(),card=element('section','deliverable-card'),heading=element('div','deliverable-heading'),badge=element('span','deliverable-type'),copy=element('div','deliverable-copy');
- card.classList.add('is-compact');
- const markdownFile=['md','markdown'].includes(extension);
- const kind=markdownFile?'source':['xlsx','xls','csv'].includes(extension)?'sheet':['docx','doc','txt'].includes(extension)?'word':extension==='pdf'?'pdf':'file';card.dataset.kind=kind;badge.dataset.kind=kind;badge.title=extension.toUpperCase()+' file';
- badge.append(fileSvg(kind==='sheet'?'M5 3h10l4 4v14H5z M14 3v5h5 M8 11h8v7H8z M8 14h8 M12 11v7':kind==='word'?'M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 15h8 M8 18h5':kind==='source'?'m8 8-4 4 4 4m8-8 4 4-4 4m-3-10-2 12':kind==='pdf'?'M5 3h10l4 4v14H5z M14 3v5h5 M8 17c4-6 3-8 2-7s1 8 5 6-6-1-7 1':'M5 3h10l4 4v14H5z M14 3v5h5'));
- card.dataset.fileSignature=JSON.stringify([attachment.id,name,attachment.size??null,attachment.source_url||null]);card.setAttribute('aria-label','File: '+name);copy.title=name;copy.append(element('strong','deliverable-name',name),element('span','deliverable-size',extension.toUpperCase()+(Number.isFinite(attachment.size)?' · '+(attachment.size<1024?attachment.size+' B':attachment.size<1048576?(attachment.size/1024).toFixed(1)+' KB':(attachment.size/1048576).toFixed(1)+' MB'):'')));heading.append(badge,copy);card.append(heading);
+ const {name,extension,kind}=documentInfo(attachment),previewable=previewExtensions.has(extension);
+ const card=element('section','deliverable-card is-compact'),heading=element('div','deliverable-heading'),badge=element('span','deliverable-type'),copy=element('div','deliverable-copy');
+ card.dataset.kind=badge.dataset.kind=kind;badge.setAttribute('aria-hidden','true');badge.append(documentIcon(kind));
+ card.dataset.fileSignature=JSON.stringify([attachment.id,name,attachment.size??null,attachment.source_url||null]);card.setAttribute('aria-label','File: '+name);
  const actions=element('div','deliverable-actions'),announcement=element('span','download-announcement');
- announcement.setAttribute('role','status');announcement.setAttribute('aria-live','polite');card.append(announcement);
+ announcement.setAttribute('role','status');announcement.setAttribute('aria-live','polite');
  const delivery=fileDownload(attachment,{getBlob,nativeSave,nativeLookup,nativeReveal,downloadScope,folderLabel,notice});delivery.watch(announcement);
- const createDownloadButton=()=>delivery.createButton();actions.append(createDownloadButton());heading.append(actions);
- // Markdown keeps its default-app action on the filename, without a third icon.
- if(markdownFile&&nativeSave&&nativeOpen){const title=copy.querySelector('strong'),open=control(name,async()=>{open.disabled=true;try{const receipt=await delivery.ensureSaved();if(receipt){await nativeOpen(receipt);announcement.textContent='Sent '+name+' to your default app.';}}catch(error){notice('Could not open '+name+'. '+error.message,true);}finally{open.disabled=false;}});open.className='deliverable-name deliverable-open';open.title='Open '+name+' in your default app';open.setAttribute('aria-label','Open '+name);title.replaceWith(open);}
- const previewable=['docx','xlsx','pdf','html','htm','jsx','md','markdown','txt','csv','json','png','jpg','jpeg','webp','gif'].includes(extension);
- const preview=control('',async()=>{try{const {openDocumentPreview}=await import('./document-preview.js');if(!card.isConnected)return;await openDocumentPreview({card,name,extension,getBlob:signal=>getBlob(attachment.id,{signal}),getPagePreview:getPagePreview?(signal)=>getPagePreview(attachment.id,signal):null,createDownloadButton,renderMarkdown,artifactPreview});}catch(error){notice('Preview unavailable. '+error.message,true);}});
- preview.className='artifact-action document-icon-button file-preview';preview.setAttribute('aria-label','Preview');preview.title=previewable?'Preview '+name:'Preview unavailable for this file type';preview.disabled=!previewable;preview.append(fileSvg('M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0'));if(card.classList.contains('is-compact'))actions.prepend(preview);else actions.append(preview);
+ const createDownloadButton=()=>delivery.createButton();
+ const showPreview=async()=>{
+  try{
+   const {openDocumentPreview}=await import('./document-preview.js');if(!card.isConnected)return;
+   await openDocumentPreview({card,name,extension,getBlob:signal=>getBlob(attachment.id,{signal}),getPagePreview:getPagePreview?signal=>getPagePreview(attachment.id,signal):null,createDownloadButton,renderMarkdown,artifactPreview});
+  }catch(error){notice('Preview unavailable. '+error.message,true);}
+ };
+ const title=previewable?control(name,showPreview):element('strong','',name);
+ title.className='deliverable-name';title.title=name;
+ if(previewable)title.setAttribute('aria-label','Preview '+name);
+ const meta=element('span','deliverable-size');
+ meta.append(element('b','',extension.toUpperCase()||'File'));
+ if(Number.isFinite(attachment.size))meta.append(element('span','',fileSize(attachment.size)));
+ meta.append(element('span','deliverable-saved','Saved'));
+ copy.append(title,meta);
+ // Keep the native Markdown action separate from the in-app preview.
+ if(['md','markdown'].includes(extension)&&nativeSave&&nativeOpen){
+  const open=control('Open in default app',async()=>{
+   try{const receipt=await delivery.ensureSaved();if(receipt){await nativeOpen(receipt);announcement.textContent='Sent '+name+' to your default app.';}}
+   catch(error){notice('Could not open '+name+'. '+error.message,true);}
+  });
+  open.className='deliverable-open';open.title='Open '+name+' in your default app';open.setAttribute('aria-label','Open '+name);copy.append(open);
+ }
  try{const u=new URL(attachment.source_url);if(u.protocol==='https:'&&['drive.google.com','docs.google.com'].includes(u.hostname)&&!u.username&&!u.password){const a=element('a','deliverable-source','Open in Google Drive');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';copy.append(a);}}catch{}
+ const preview=control('',showPreview);
+ preview.className='artifact-action document-icon-button file-preview';preview.setAttribute('aria-label','Preview');
+ preview.title=previewable?'Preview '+name:'Preview unavailable for this file type';preview.disabled=!previewable;
+ preview.append(fileSvg('M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0'));
+ actions.append(preview,createDownloadButton());heading.append(badge,copy,actions);card.append(heading,announcement);
  return card;
 }

@@ -20,6 +20,16 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const refresh=()=>p.evaluate(()=>workRefresh()),phase=()=>p.locator('.in-chat-work').getAttribute('data-phase');
   assert.equal(await phase(),'dots');
   await p.evaluate(()=>{window.originalWork=document.querySelector('.in-chat-work');window.originalSlot=originalWork.querySelector('.work-visual');window.originalAvatar=originalSlot.querySelector('.character');window.originalLabel=originalWork.querySelector('.work-label');});
+  for(const mode of ['dock','thread','reader']){
+    const result=await p.evaluate(mode=>{
+      document.documentElement.dataset.chatLayout=mode;
+      const root=originalWork,name=root.querySelector('.work-name'),pulse=root.querySelector('.work-phase-dots'),label=root.querySelector('.work-label');
+      const rect=n=>n.getBoundingClientRect(),face=rect(originalAvatar),wave=rect(pulse);
+      return {name:name.offsetWidth?name.textContent:'',visible:face.width>0&&getComputedStyle(originalAvatar).opacity==='1',wave:wave.width>0&&wave.left>=face.right&&wave.right<=rect(label).left,aligned:mode==='reader'?Math.abs((face.y+face.height/2)-(wave.y+wave.height/2))<1:rect(name).bottom<=wave.top,overflow:root.scrollWidth>root.clientWidth+1};
+    },mode);
+    assert.deepEqual(result,{name:mode==='reader'?'':'Piper',visible:true,wave:true,aligned:true,overflow:false},mode);
+  }
+  await p.evaluate(()=>document.documentElement.dataset.chatLayout='dock');
   // The wave travels from left to right within a fixed slot, without a baseline hop.
   const wave=await p.locator('.work-phase-dots').evaluate(node=>{
     const bars=[...node.children],cycles=bars.map(bar=>bar.getAnimations()[0]);

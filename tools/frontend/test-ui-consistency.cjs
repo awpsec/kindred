@@ -64,8 +64,9 @@ fs.mkdirSync(folder,{recursive:true});
   await p.setViewportSize({width:1100,height:800});
   for(const size of [100,115,150]){
    await p.evaluate(size=>{KindredReadingSize.set(size);fixture.state.bots[0].name='Atlas';fixture.state.bots[0].profile.label='Tester';fixture.renderSidebar();},size);
-   const spacing=await p.locator('.bot-title-row').first().evaluate(n=>{const name=n.querySelector('strong').getBoundingClientRect(),role=n.querySelector('.bot-label').getBoundingClientRect();return {gap:role.left-name.right,sameLine:Math.abs(role.top-name.top)<8};});
-   assert(spacing.sameLine&&Math.abs(spacing.gap-5)<1,JSON.stringify({size,spacing}));
+   const title=p.locator('.bot-title-row').first();
+   assert.equal(await title.locator('.bot-label,.bot-role').count(),0);
+   assert.equal(await title.locator('strong').innerText(),'Atlas');
   }
   // File actions stay in their card; no detached menu can cover another pane.
   await p.evaluate(async()=>{const {fileCard}=await import('/artifacts.js');const card=fileCard({id:'menu-fixture',name:'Notes.txt'},{getBlob:async()=>new Blob(['Notes']),notice:()=>{}});const area=document.querySelector('#content');area.replaceChildren(card);area.style.paddingTop='300px';const spacer=document.createElement('div');spacer.style.height='1200px';area.append(spacer);area.scrollTop=0;});

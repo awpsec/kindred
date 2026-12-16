@@ -17,7 +17,7 @@ import {workspaceArtifactCard,artifactStudio,artifactUpdateRow,artifactSearchIte
 import {groupActivity,transitionGroupActivity,visibleGroupWorkers,sharedConversationWorkers} from './group-activity.js';
 import { decisionReceipt, decisionText, readableDecision } from './decision-receipts.js';
 import {installThemedSelects} from "./select-menu.js";
-import {enhanceMarkdown,fileCard,artifactPreview,inlineShard} from "./artifacts.js";
+import {enhanceMarkdown,fileCard,fileStackSummary,artifactPreview,inlineShard} from "./artifacts.js";
 import {openChatMedia,chatMedia,chatMediaType,resetChatMedia,collectChatMedia} from "./chat-media.js";
 import {createRoutineFlights} from './routine-flight.js';
 import {connectorBrand,connectorMark} from "./connector-brands.js";
@@ -567,6 +567,12 @@ function syncChatPortrait(){
   }
   face._artwork?.destroy();
 }
+// Completed jobs and earlier group messages must not subscribe to later turns.
+function stillMessageAvatar(bot){
+  const avatar=character({...portrait(bot),animated:false},32);
+  delete avatar.dataset.botId;
+  return avatar;
+}
 function chatByline(name,actions,self){
   const line=node('div','chat-byline');
   const face=self?node('span','user-avatar',personInitials(name)):node('span','chat-portrait');
@@ -911,8 +917,7 @@ function senderName(bot,avatar) {
   }
   return name;
 }
-// The slot stays mounted through phase changes. Only its two painted layers
-// crossfade; labels settle before changing so short provider phases do not flash.
+// The live face stays mounted. Coalesce brief provider phases so the caption and wave settle together.
 function settleWorkPresentation(label,caption,phase,immediate=false) {
   const signature=JSON.stringify([caption,phase]);
   const apply=()=>{
@@ -934,6 +939,12 @@ function settleWorkPresentation(label,caption,phase,immediate=false) {
   clearTimeout(label._workTimer);label._workPending=signature;
   label._workTimer=setTimeout(()=>{if(label.isConnected)apply();else {label._workTimer=null;label._workPending=null;}},220);
 }
+function workPulse(){
+  const dots=node('span','work-phase-dots');
+  dots.setAttribute('aria-hidden','true');
+  for(let i=0;i<3;i++)dots.append(node('i'));
+  return dots;
+}
 function workLine(bot, run, {secondary = false} = {}) {
   const line = node('div', secondary ? 'work-line collaboration-wait-row' : 'work-line in-chat-work');
   line.tabIndex=0;line.dataset.workLine=run.id;
@@ -941,10 +952,12 @@ function workLine(bot, run, {secondary = false} = {}) {
   label.dataset.activityLabel=run.bot_id;label.dataset.workRun=run.id;
   if(secondary)line.append(buddy(bot,24,false),label);
   else {
-    const slot=node('span','work-visual'),dots=node('span','work-phase-dots');
-    slot.setAttribute('aria-hidden','true');
-    for(let i=0;i<3;i++)dots.append(node('i'));
-    slot.append(buddy(bot,32,true),dots);line.append(slot,label);
+    // Keep one live face mounted as a turn changes phase or layout.
+    const slot=node('span','work-visual'),copy=node('span','work-copy'),status=node('span','work-status');
+    slot.setAttribute('aria-hidden','true');slot.append(buddy(bot,32,true));
+    status.append(workPulse(),label);
+    copy.append(node('strong','work-name',bot.name),status);
+    line.append(slot,copy);
   }
   line.append(taskStopButton(bot,run));updateWorkLabel(label);applySteerPause(line);
   return line;
@@ -957,7 +970,7 @@ function applySteerPause(line) {
   const age=Date.now()-at;if(age>=STEER_PAUSE_MS){steerPauses.delete(id);return;}
   if(line._steerAt===at||chatMotionReduced())return;line._steerAt=at;line.dataset.steerPause='';
   const frames=[{opacity:1,transform:'scale(1)'},{opacity:0,transform:'scale(.55)',offset:.22},{opacity:0,transform:'scale(.55)',offset:.58},{opacity:1,transform:'scale(1.08)',offset:.82},{opacity:1,transform:'scale(1)'}];
-  for(const target of [line.querySelector('.work-visual'),line.querySelector('.work-label')])target?.animate(frames,{duration:STEER_PAUSE_MS,delay:-age,easing:'ease-in-out'});
+  for(const target of [line.querySelector('.work-visual'),line.querySelector('.work-status')||line.querySelector('.work-label')])target?.animate(frames,{duration:STEER_PAUSE_MS,delay:-age,easing:'ease-in-out'});
   setTimeout(()=>delete line.dataset.steerPause,STEER_PAUSE_MS-age);
 }
 function taskStopButton(bot,run,symbol='close') {
@@ -1314,7 +1327,6 @@ function updateHeadingStatus(){
       label='Working'+(minutes>0?' · '+minutes+' min':'');
     }else if(tone==='review')label=progress.needsYou?'Needs you':'Needs review';
     else if(progress.run)label=progress.label[0].toUpperCase()+progress.label.slice(1);
-    else label=profile(state.bot).label||'';
   }else if(state.chat){
     const count=(state.chat.shared?state.chat.participants:state.chat.members)?.length;
     if(count)label=count+(count===1?' member':' members');
@@ -1473,10 +1485,6 @@ function renderSidebar() {
     const info = node("div", "bot-info"),
       title = node("div", "bot-title-row");
     title.append(node("strong", "", b.name));
-    if (profile(b).label){
-      const role=node('span','bot-role');
-      role.append(node('span','bot-label',profile(b).label));title.append(role);
-    }
     if (lastMessage?.created||latest?.created) title.append(chatTime(lastMessage?.created||latest.created));
     const previewLine=node('div','bot-preview');previewLine.dataset.sidebarActivity=b.id;previewLine.dataset.idlePreview=preview;
     updateSidebarActivity(previewLine);info.append(title,previewLine);
@@ -6877,7 +6885,7 @@ function updateTaskStatus(label){
   const stale=state.activityReadAt&&(Date.now()-state.activityReadAt)/1000>15;
   if(current&&activity.model_progress_state==='writing'&&!label.dataset.taskStatusFixed)text=label.querySelector('.work-caption')?.textContent||label.dataset.taskStatusFallback||'Working';
   settleWorkPresentation(label,text,'avatar',!!label.dataset.taskStatusFixed||stale||activityConnectionLost()||run?.status!=='running'||activity?.provider_retry?.phase==='retrying');
-  label.classList.toggle('working-glimmer',run?.status==='running'&&!label.dataset.taskStatusFixed&&!stale&&!(current&&activity.provider_retry?.phase==='retrying'&&activity.provider_retry.scope!=='routine'));
+  label.classList.toggle('working-glimmer',run?.status==='running'&&!label.dataset.taskStatusFixed&&!stale&&!activityConnectionLost()&&!(current&&(activity.awaiting||activity.offline||activity.reconnecting||activity.provider_retry?.phase==='retrying'&&activity.provider_retry.scope!=='routine')));
   label.title=text;
 }
 function taskUpdateTools(items,entry,key,started){
@@ -6927,9 +6935,8 @@ function summaryProgress(items,entry,runs,ownedWaits=[],ownsRun=()=>true){
   if(bot)group.style.setProperty('--activity-bot-color',portrait(bot).color||'var(--line)');
   if(bot&&!brief){
     // A completed receipt belongs to this task, not the bot's next activity.
-    const avatar=finished?character({...portrait(bot),animated:false},32):buddy(bot,32);
+    const avatar=finished?stillMessageAvatar(bot):buddy(bot,32);
     avatar.classList.add('summary-progress-avatar');
-    if(finished)delete avatar.dataset.botId;
     avatar.setAttribute('aria-hidden','true');title.append(avatar,node('span','summary-progress-author',bot.name));
   }
   const status=finished?({completed:'Finished',failed:'Failed',cancelled:'Stopped',interrupted:'Interrupted'}[(terminal?.status||run?.status)]||'Finished'):!run?'Recorded activity':humanWait?projectedWait.label:(waiting||run?.status==='awaiting_user')?(pendingHumanTask(run.bot_id)?.run_id===run.id?'Needs you':'Waiting for your answer'):(run?.status==='cancelling'||stoppingTasks.has(run?.id))?'Stopping':run?.status==='awaiting_approval'?'Waiting for your approval':run?.status==='queued'?'Queued':null;
@@ -6953,7 +6960,7 @@ function summaryProgress(items,entry,runs,ownedWaits=[],ownsRun=()=>true){
     stateLabel.dataset.taskStatusFixed=status||waitingLabel||'';
     const latestUpdate=items.findLast(m=>m.kind==='assistant'&&m.progress?.phase==='commentary'&&m.run_id===currentRunId);
     stateLabel.dataset.taskStatusFallback=current||phase||plain(latestUpdate?.text||'').slice(0,320)||(staged?presentation.stages[presentation.current_stage]:'Working');
-    updateTaskStatus(stateLabel);title.append(stateLabel);
+    updateTaskStatus(stateLabel);stateLabel.prepend(workPulse());title.append(stateLabel);
     // Only staged work has a real position. An indeterminate job keeps its
     // live status without an invented percentage or a ticking progress bar.
     if(staged&&presentation.stages.length>1){
@@ -8300,8 +8307,23 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
   const attachmentPlan=transcriptAttachments(data.messages,runs,state.details,{...entry,directOrder:chat.id.startsWith('dm-')&&!chat.shared});
   const fallbackAttachments=new Set();
   const remainingAttachments=files=>(files||[]).filter(file=>{if(attachmentPlan.projected.has(file.id)||fallbackAttachments.has(file.id))return false;fallbackAttachments.add(file.id);return true;});
-  const transcript=data.messages.flatMap((m,i)=>[...(attachmentPlan.rows.get(i)||[]).map(attachment=>({kind:'shared_attachment',text:'Shared file',attachment})),m]);
-  transcript.push(...(attachmentPlan.rows.get(data.messages.length)||[]).map(attachment=>({kind:'shared_attachment',text:'Shared file',attachment})));
+  // Group only adjacent documents from the same run in the same transcript
+  // slot. A message, media item or timestamp divider always starts a new group.
+  function shareRows(slot){
+    const items=attachmentPlan.rows.get(slot)||[],rows=[];
+    const documentFile=({file})=>file.kind==='file'&&!chatMediaType(file);
+    for(let start=0;start<items.length;){
+      const first=items[start];let end=start+1;
+      if(documentFile(first))while(end<items.length&&items[end].run.id===first.run.id&&documentFile(items[end])&&items[end].created-items[end-1].created<=1800)end++;
+      const block=items.slice(start,end);
+      if(block.length>3)rows.push({kind:'shared_attachment',text:'Shared files',attachment:first,shares:block});
+      else for(const attachment of block)rows.push({kind:'shared_attachment',text:'Shared file',attachment});
+      start=end;
+    }
+    return rows;
+  }
+  const transcript=data.messages.flatMap((m,i)=>[...shareRows(i),m]);
+  transcript.push(...shareRows(data.messages.length));
   const stacked=new Set(),reminderGroups=new Map(),summaries=progressGroups(data.messages,entry),taskQuestionSeqs=new Set([...summaries.values()].flatMap(items=>taskQuestions(items,entry).map(m=>m.seq)));
   const batches=connectorBatches(transcript,boundary,runs,m=>taskReviewGroup(m,summaries,id,data.messages));
   // A run/bot pair must name exactly one persisted task. Ambiguous or absent
@@ -8339,7 +8361,11 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
         const bot=state.bots.find(b=>b.id===run.bot_id),member=chat.participants?.find(p=>p.bot_id===run.bot_id||p.id===run.bot_id);
         const author=node('div','message-author');author.append(node('strong','',member?.name||bot?.name||'Bot'));group.append(author);
       }
-      renderAttachments(group,[file]);area.append(group);previousSender=null;continue;
+      if(m.shares){
+        group.dataset.scrollMessages=m.shares.map(s=>'attachment:'+s.file.id).join(' ');
+        previousTime=m.shares.at(-1).created;
+      }
+      renderAttachments(group,m.shares?.map(s=>s.file)||[file]);area.append(group);previousSender=null;continue;
     }
     const anchoredTracker=trackerAnchors.get(m.seq);
     if(m.interruption_hidden||m.status_notice?.continued_by){
@@ -8468,7 +8494,7 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
     if (groupMessage && previousSender !== m.sender) {
       const who = node("div", "message-author");
       if (bot) {
-        const avatar=buddy(bot,32);avatar.classList.add('message-avatar');sequenceAvatar=avatar;
+        const avatar=stillMessageAvatar(bot);avatar.classList.add('message-avatar');sequenceAvatar=avatar;
         who.append(senderName(bot,avatar));
       } else if(participant?.kind==='person'){sequenceAvatar=serverChatsUI.avatar(participant,32);sequenceAvatar.classList.add('message-avatar');who.append(node('strong','',participant.name));}else who.append(node('strong','',m.sender_name||'Former member'));
       who.append(
@@ -9114,6 +9140,8 @@ function reconcileConversation(target,desired,animate=true,priorCommentary=null)
     if(oldLine){
       const oldAvatar=oldLine.querySelector('.character'),freshAvatar=freshLine.querySelector('.character');
       if(oldAvatar?.dataset.profile!==freshAvatar?.dataset.profile)oldAvatar?.replaceWith(freshAvatar);
+      const name=oldLine.querySelector('.work-name'),nextName=freshLine.querySelector('.work-name').textContent;
+      if(name.textContent!==nextName)name.textContent=nextName;
       updateWorkLabel(oldLine.querySelector('.work-label'));
       const oldStop=oldLine.querySelector('.work-stop'),newStop=freshLine.querySelector('.work-stop');
       oldStop.disabled=newStop.disabled;oldStop.className=newStop.className;oldStop.title=newStop.title;oldStop.setAttribute('aria-label',newStop.getAttribute('aria-label'));
@@ -11897,9 +11925,8 @@ function renderAttachments(target, attachments) {
     }
     let end=index+1;while(end<attachments.length&&attachments[end].kind==='file'&&!chatMediaType(attachments[end]))end++;
     if(end-index>3){
-      const stack=node('details','document-stack compact-file-stack'),summary=node('summary','document-stack-summary'),copy=node('span','document-stack-copy'),body=node('div','document-stack-body chat-disclosure-body');
-      copy.append(node('strong','',(end-index)+' files'),node('span','muted',attachments.slice(index,end).map(a=>a.name||a.title||'File').join(' · ')));
-      summary.append(icon('paperclip',18),copy,icon('chevron',16));stack.append(summary,body);
+      const stack=node('details','document-stack compact-file-stack'),summary=node('summary','document-stack-summary'),body=node('div','document-stack-body chat-disclosure-body');
+      summary.append(...fileStackSummary(attachments.slice(index,end)),icon('chevron',16));stack.append(summary,body);
       for(let at=index;at<end;at++)renderAttachments(body,[attachments[at]]);
       body.inert=true;animateChatDisclosure(stack,body,true);target.append(stack);index=end-1;continue;
     }

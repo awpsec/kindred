@@ -22,8 +22,14 @@ const browser=await(process.env.WEBKIT?webkit:chromium).launch({headless:true});
  await p.evaluate(()=>steerTest.refresh(true));await p.waitForTimeout(150);assert.equal(await pausing(),false,'No pause before a pickup');
  picked=true;await p.evaluate(()=>steerTest.refresh(true));
  await p.waitForFunction(()=>document.querySelector('[data-work-line="r1"]')?.hasAttribute('data-steer-pause'));
- const dip=await line.evaluate(n=>new Promise(resolve=>setTimeout(()=>resolve(Number(getComputedStyle(n.querySelector('.work-visual')).opacity)),400)));
- assert(dip<0.2,'Bubbles drop out mid-pause (opacity '+dip+')');
+ // Sample the animation timeline directly. Timer delays on busy runners can
+ // otherwise land on the recovery frame instead of the middle of the pause.
+ const dip=await line.evaluate(n=>['.work-visual','.work-status'].map(selector=>{
+  const target=n.querySelector(selector),animation=target.getAnimations().find(a=>a.effect.getTiming().duration===950);
+  animation.currentTime=400;
+  return Number(getComputedStyle(target).opacity);
+ }));
+ assert(dip.every(v=>v<0.2),'The face and status dip together ('+dip+')');
  await p.waitForFunction(()=>!document.querySelector('[data-work-line="r1"]')?.hasAttribute('data-steer-pause'),null,{timeout:3000});
  assert.equal(Number(await line.evaluate(n=>getComputedStyle(n.querySelector('.work-visual')).opacity)),1,'Bubbles come back');
  // The same pickup seen again does not replay.

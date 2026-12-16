@@ -71,7 +71,14 @@ export function chatMedia(file,{getBlob,nativeSave,notice,icon,scope=''}){
   if(loading||url||dead||!seen||!figure.isConnected)return;loading=true;
   try{
    const blob=await bytes();if(dead||!figure.isConnected)return;
-   url=URL.createObjectURL(blob);surface=mediaSurface(type,url,name,report);surface.root.classList.add('chat-media-thumbnail');placeholder.remove();open.prepend(surface.root);status.hidden=true;
+   url=URL.createObjectURL(blob);surface=mediaSurface(type,url,name,report);surface.root.classList.add('chat-media-thumbnail','is-loading');
+   // Keep the full placeholder until the browser knows the media dimensions.
+   // A one-frame collapse can clamp WebKit's scroll position and stop tailing.
+   surface.image.addEventListener(type.video?'loadedmetadata':'load',()=>{
+    if(dead||(!type.video&&!surface.root.classList.contains('is-ready')))return;
+    surface.root.classList.remove('is-loading');placeholder.remove();status.hidden=true;
+   },{once:true});
+   open.prepend(surface.root);
    if(type.video){
     surface.image.muted=true;surface.image.controls=false;surface.image.tabIndex=-1;
     const badge=el('span','chat-media-badge','Video'),play=el('span','chat-media-play');play.append(icon('play',22));open.append(play,badge);

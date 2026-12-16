@@ -20,16 +20,16 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
    return route.continue();
   });
   await context.addInitScript(t=>sessionStorage.setItem('kindred-token',t),token);await p.goto(origin);
-  const tile=p.locator('#pinned-bots').getByRole('button',{name:pair.name,exact:true});await tile.click();
+  const tile=p.locator('#pinned-bots').getByRole('button',{name:'#piper-izabella',exact:true});await tile.click();
   assert.equal(await p.locator('.participant-stack-header .participant-user').textContent(),'CZ');assert.equal(await p.locator('.participant-stack-header .participant-bot').count(),2);
-  for(const name of [pair.name,large.name]){
+  for(const name of ['#piper-izabella','#whole-team']){
    const stack=p.locator('#pinned-bots').getByRole('button',{name,exact:true}).locator('.participant-stack');
    assert.equal(await stack.locator('.participant-user').textContent(),'CZ');
    assert(await stack.evaluate(n=>{const r=n.getBoundingClientRect(),tile=n.parentElement.getBoundingClientRect();return r.left>=tile.left&&r.right<=tile.right&&r.top>=tile.top&&r.bottom<=tile.bottom&&[...n.children].every(c=>{const b=c.getBoundingClientRect();return b.left>=r.left&&b.right<=r.right&&b.top>=r.top&&b.bottom<=r.bottom;});}));
    assert(await stack.evaluate(n=>{const boxes=[...n.children].map(c=>c.getBoundingClientRect());return boxes.every((a,i)=>boxes.every((b,j)=>i===j||a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top));}),'Participant faces and counts must not overlap');
   }
   assert.equal(await p.locator('#pinned-bots .participant-more').textContent(),'+4');
-  const groups=p.locator('.group-message');assert.equal(await groups.count(),3);assert.equal(await groups.first().locator('.message-avatar').count(),0);assert.equal(await groups.nth(1).locator('.message-avatar').count(),1);
+  const groups=p.locator('.group-message');await groups.last().waitFor();assert.equal(await groups.count(),3);assert.equal(await groups.first().locator('.message-avatar').count(),0);assert.equal(await groups.nth(1).locator('.message-avatar').count(),1);
   assert.equal(await p.locator('.message-author .buddy').count(),0);
   assert(await groups.first().evaluate(n=>{const tail=n.nextElementSibling,a=tail.querySelector('.message-avatar').getBoundingClientRect(),name=n.querySelector('.message-author').getBoundingClientRect(),first=n.querySelector('.message-bubble').getBoundingClientRect(),last=tail.querySelector('.message-bubble').getBoundingClientRect();return a.right<=name.left&&name.bottom<=first.top+1&&a.left<last.left&&Math.abs(a.bottom-last.bottom)<=1;}));
   assert.equal(await p.locator('.message-row.user').count(),1);
@@ -41,10 +41,10 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
   }
   await tile.click({button:'right'});const menu=p.getByRole('menu',{name:'Chat actions'});assert.deepEqual(await menu.getByRole('menuitem').allTextContents(),['Rename','Unpin','Mute conversation','Chat settings','Archive chat']);
   await menu.getByRole('menuitem',{name:'Rename',exact:true}).click();await p.getByLabel('Chat name',{exact:true}).fill('Inbox team');await p.getByRole('button',{name:'Save',exact:true}).click();
-  await p.waitForFunction(()=>document.querySelector('#heading').textContent==='Inbox team');assert.equal(writes.length,1);assert.deepEqual(writes[0].body,{...pair});assert.deepEqual(pair.members,['b0','b1']);assert(pair.pinned&&!pair.archived);assert(bots.every(b=>b.memory==='Preserve memory'));assert.equal(await groups.count(),3);
-  const renamed=p.locator('#pinned-bots').getByRole('button',{name:'Inbox team',exact:true});await p.waitForTimeout(300);await renamed.focus();assert(await renamed.evaluate(n=>n===document.activeElement));await p.keyboard.press('Shift+F10');await menu.waitFor();await p.keyboard.press('End');assert.equal(await p.evaluate(()=>document.activeElement.textContent),'Archive chat');await p.keyboard.press('Escape');assert(await renamed.evaluate(n=>n===document.activeElement));
-  await renamed.click({button:'right'});await menu.getByRole('menuitem',{name:'Unpin',exact:true}).click();const row=p.locator('#bots').getByRole('button',{name:'Inbox team',exact:true});await row.waitFor();await row.click({button:'right'});await menu.getByRole('menuitem',{name:'Rename',exact:true}).waitFor();await p.locator('#content').click({position:{x:10,y:10}});assert.equal(await menu.count(),0);
-  await p.reload();await row.click();assert.equal(await p.locator('#heading').textContent(),'Inbox team');
+  await p.waitForFunction(()=>document.querySelector('#heading').textContent==='#inbox-team');assert.equal(writes.length,1);assert.deepEqual(writes[0].body,{...pair});assert.deepEqual(pair.members,['b0','b1']);assert(pair.pinned&&!pair.archived);assert(bots.every(b=>b.memory==='Preserve memory'));assert.equal(await groups.count(),3);
+  const renamed=p.locator('#pinned-bots').getByRole('button',{name:'#inbox-team',exact:true});await p.waitForTimeout(300);await renamed.focus();assert(await renamed.evaluate(n=>n===document.activeElement));await p.keyboard.press('Shift+F10');await menu.waitFor();await p.keyboard.press('End');assert.equal(await p.evaluate(()=>document.activeElement.textContent),'Archive chat');await p.keyboard.press('Escape');assert(await renamed.evaluate(n=>n===document.activeElement));
+  await renamed.click({button:'right'});await menu.getByRole('menuitem',{name:'Unpin',exact:true}).click();const row=p.locator('#bots').getByRole('button',{name:'#inbox-team',exact:true});await row.waitFor();await row.click({button:'right'});await menu.getByRole('menuitem',{name:'Rename',exact:true}).waitFor();await p.locator('#content').click({position:{x:10,y:10}});assert.equal(await menu.count(),0);
+  await p.reload();await row.click();assert.equal(await p.locator('#heading').textContent(),'#inbox-team');
   const rowLayout=await row.evaluate(n=>{const stack=n.querySelector('.participant-stack'),r=stack.getBoundingClientRect(),boxes=[...stack.children].map(c=>c.getBoundingClientRect()),dm=document.querySelector('#bots .bot-link:not(:has(.participant-stack))');return {width:r.width,nameX:n.querySelector('.bot-info').getBoundingClientRect().left,dmNameX:dm.querySelector('.bot-info').getBoundingClientRect().left,clear:boxes.every((a,i)=>boxes.every((b,j)=>i===j||a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top))};});
   assert.equal(rowLayout.width,44);assert.equal(rowLayout.nameX,rowLayout.dmNameX);assert(rowLayout.clear);
   for(const theme of ['dark','light']){await p.evaluate(t=>document.documentElement.dataset.theme=t,theme);await p.waitForTimeout(220);await p.screenshot({path:path.join(artifacts,engine+'-group-rows-'+theme+'.png')});}

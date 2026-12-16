@@ -4,15 +4,15 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../../test-results');fs.mkdirSync(artifacts,{recursive:true});
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
- const engine=process.env.WEBKIT?'webkit':'edge',browser=await(process.env.WEBKIT?webkit:chromium).launch(process.env.WEBKIT?{headless:true}:{headless:true,channel:'msedge'});
+ const engine=process.env.WEBKIT?'webkit':'chromium',browser=await({chromium,webkit}[engine]).launch();
  try{
   const context=await browser.newContext({viewport:{width:1320,height:900}}),p=await context.newPage(),errors=[],reads=[],writes=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(12000);
   const now=Math.floor(Date.now()/1000),bots=['piper','iz'].map((id,i)=>({id,name:i?'Izabella':'Piper',provider:'codex',model:'test',instructions:'Keep instructions',memory:'Keep memory',profile:{shape:i?'triangle':'round',color:i?'#2ec767':'#2475ff',label:'Assistant',description:'A helpful teammate',notifications:true}}));
   const chats=bots.map(b=>({id:'dm-'+b.id,name:b.name,members:[b.id],archived:false}));chats.push({id:'team',name:'Team',members:['piper','iz'],pinned:true});
   const messages=Object.fromEntries(chats.map(c=>[c.id,[{seq:1,sender:'user',text:'Hello',created:now},{seq:2,sender:c.members[0],text:'Reply',created:now,kind:'message'}]]));
-  const attention={bots:{piper:{last_active_at:now-1798},iz:{last_active_at:now-1801}},chats:Object.fromEntries(chats.map(c=>[c.id,{cursor:2,read_cursor:0,latest_message_seq:2,unread:true}]))};
+  const attention={bots:{piper:{last_active_at:now-1801},iz:{last_active_at:now-1801}},chats:Object.fromEntries(chats.map(c=>[c.id,{cursor:2,read_cursor:0,latest_message_seq:2,unread:true}]))};
   let holdIdentity=false,releaseIdentity,raceReply=true;
-  await context.route(origin+'/app.js',r=>r.fulfill({body:fs.readFileSync(path.resolve(__dirname,'../../ui/app.js'),'utf8')+'\nexport {refresh,markVisibleConversationRead};',contentType:'text/javascript'}));
+  await context.route(origin+'/app.js',r=>r.fulfill({body:fs.readFileSync(path.resolve(__dirname,'../../ui/app.js'),'utf8')+'\nexport {refresh,markVisibleConversationRead,state};',contentType:'text/javascript'}));
   await context.route(origin+'/api/**',async route=>{
    const req=route.request(),name=new URL(req.url()).pathname.slice(4),body=req.method()==='GET'?null:req.postDataJSON(),send=json=>route.fulfill({json});
    if(name==='/bots')return send(bots);if(name==='/chats')return send(chats);if(name==='/runs')return send([]);if(name==='/activity')return send({});if(name==='/attention')return send(attention);
@@ -24,11 +24,11 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
   });
   await context.addInitScript(t=>{sessionStorage.setItem('kindred-token',t);window.fixtureFocused=false;document.hasFocus=()=>window.fixtureFocused;},token);
   await p.goto(origin);await p.locator('#bots [aria-label="Piper"] .unread-dot').waitFor();
-  const refresh=()=>p.evaluate(async()=>{const m=await import('./app.js');await m.refresh(true);});
+  const refresh=()=>p.evaluate(async()=>{const m=await import('./app.js');while(m.state.refreshing)await m.state.refreshing;await m.refresh(true);});
   assert.equal(await p.locator('#pinned-bots [data-sidebar-id="team"] .unread-dot').count(),1);
   const dotSize=await p.locator('#pinned-bots .unread-dot').boundingBox();assert.equal(dotSize.width,8);assert.equal(dotSize.height,8);
   await p.waitForFunction(()=>document.querySelector('#bots [aria-label="Izabella"] .character').dataset.action==='sleeping');
-  attention.bots.piper.last_active_at=now;await refresh();assert(await p.locator('#bots [aria-label="Piper"] .character').evaluate(n=>n.classList.contains('is-online')));
+  attention.bots.piper.last_active_at=now;await refresh();await p.locator('#bots [aria-label="Piper"] .character.is-online').waitFor();
   const poses=await p.evaluate(async()=>{
    const m=await import('./characters.js'),out=[];
    // The current renderer uses authored SVG masks. Compare the entire
@@ -41,7 +41,13 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
     strip.append(avatar);m.setActivity(avatar,'sleeping',{immediate:true});m.renderCharacterMotion(avatar);
     return avatar;
    });
-   await new Promise(r=>setTimeout(r,4200));
+   // A throttled browser advances each frame by at most 100 ms. Wait for
+   // visible, settled artwork before comparing consecutive snapshots.
+   const deadline=performance.now()+12000;
+   while(!avatars.every(n=>n._avatarHost.visible&&!n._avatarHost.active())){
+    if(performance.now()>deadline)throw Error('Visible resting portraits did not settle');
+    await new Promise(r=>setTimeout(r,50));
+   }
    const frames=avatars.map(n=>n.innerHTML);
    await new Promise(r=>setTimeout(r,300));
    for(const [i,n] of avatars.entries())out.push(n.dataset.avatarBody===m.shapes[i] && n.dataset.action==='sleeping' &&
@@ -66,7 +72,10 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
   await form.getByLabel('Description',{exact:true}).fill('New description while saving');await refresh();assert.equal(await form.getByLabel('Name',{exact:true}).inputValue(),'Piper edited');assert.equal(await form.getByLabel('Description',{exact:true}).inputValue(),'New description while saving');
   await p.locator('#details-panel .avatar-customize').click();await p.locator('#details-panel .quick-shapes').getByRole('button',{name:'cloud',exact:true}).click();
   assert(releaseIdentity);releaseIdentity();await p.waitForFunction(()=>document.querySelector('.bot-identity-form .preference-status').textContent==='Saved');
-  await form.getByLabel('Label (optional)',{exact:true}).fill('Inbox');await p.waitForFunction(()=>document.querySelector('#bots [data-sidebar-id="piper"] .bot-label')?.textContent==='Inbox');assert.equal(bots[0].profile.description,'New description while saving');assert.equal(bots[0].memory,'Keep memory');assert.equal(bots[0].instructions,'Keep instructions');
+  const savedLabel=p.waitForResponse(response=>response.url()===origin+'/api/bots/piper/identity'&&response.request().method()==='PUT'&&response.request().postDataJSON().label==='Inbox');
+  await form.getByLabel('Label (optional)',{exact:true}).fill('Inbox');assert((await savedLabel).ok());
+  await p.waitForFunction(()=>document.querySelector('.bot-identity-form .preference-status').textContent==='Saved');
+  assert.equal(bots[0].profile.label,'Inbox');assert.equal(await p.locator('#bots [data-sidebar-id="piper"] .bot-label').count(),0);assert.equal(bots[0].profile.description,'New description while saving');assert.equal(bots[0].memory,'Keep memory');assert.equal(bots[0].instructions,'Keep instructions');
   assert.equal(bots[0].profile.avatar.body,'cloud');assert.equal(bots[0].name,'Piper edited');
   for(const name of ['Connections','Skills'])assert.equal(await p.locator('#details-content').getByRole('button',{name,exact:true}).count(),1);
   await p.screenshot({path:path.join(artifacts,engine+'-attention-profile.png')});

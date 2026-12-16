@@ -129,8 +129,8 @@ export function createBotCenter({detailsPanel,computerPanel,detailsContent,getCo
   if(!enabled){hidePreview();pager.cancel();return;}
   const nextScope=JSON.stringify([context.scope,context.chatId]);if(nextScope!==scope){scope=nextScope;hidePreview();clearThumbnails();for(const row of rows.values())thumbnails.unobserve(row);rows.clear();list.replaceChildren();pager.reset(context,seedItems(context));library.scrollTop=0;}else pager.seed(seedItems(context));
   const nextIdentity=JSON.stringify(context.bot);if(nextIdentity!==identity){identity=nextIdentity;for(const part of parts.values()){if(part.profile?.dataset.botId===context.bot.id&&part.profile.updateProfile)part.profile.updateProfile(context.bot);else{part.profile=createAvatar(context.bot);part.avatar.replaceChildren(part.profile);}part.name.textContent=part.name.title=context.bot.name||'Bot';}}
-  const summary=context.summary||{},role=context.bot.profile?.label||context.bot.label;
-  const label=summary.tone==='idle'&&role?role:summary.text||role||'';
+  const summary=context.summary||{};
+  const label=summary.text||'';
   for(const part of parts.values()){
    const tone=summary.tone||'idle';
    if(part.label.textContent===label&&part.label.dataset.tone===tone)continue;

@@ -3,7 +3,7 @@ const {server,token}=require('./fixtures/desktop.cjs');
 const assert=require('node:assert/strict');
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
- const engine=process.env.WEBKIT?'webkit':'edge',browser=await(process.env.WEBKIT?webkit:chromium).launch(process.env.WEBKIT?{headless:true}:{headless:true,channel:'msedge'});
+ const engine=process.env.WEBKIT?'webkit':'chromium',browser=await({chromium,webkit}[engine]).launch();
  try{
   const context=await browser.newContext({viewport:{width:1320,height:900}}),p=await context.newPage(),errors=[];p.setDefaultTimeout(12000);p.on('pageerror',e=>errors.push(e.message));
   const bots=[{id:'piper',name:'Piper',provider:'codex',profile:{shape:'cloud',color:'#2475ff'}},{id:'iz',name:'Izabella',provider:'codex',profile:{shape:'capsule',color:'#ff9638'}}];
@@ -29,9 +29,12 @@ const assert=require('node:assert/strict');
    if(name==='/chats/dm-piper')return send({chat:dm,messages:messages.slice(0,2)});
    return route.continue();
   });
-  await context.addInitScript(t=>sessionStorage.setItem('kindred-token',t),token);await p.goto(origin);await p.locator('#bots').getByRole('button',{name:'Team',exact:true}).click();await p.locator('[data-message="12"]').waitFor();
+  await context.addInitScript(t=>sessionStorage.setItem('kindred-token',t),token);await p.goto(origin);await p.locator('#bots').getByRole('button',{name:'#team',exact:true}).click();await p.locator('[data-message="12"]').waitFor();
   const check=async(last=12)=>{
    const result=await p.locator('#content > [data-message]').evaluateAll(nodes=>nodes.map(n=>{const avatar=n.querySelector('.message-avatar'),bubble=n.querySelector('.message-bubble'),name=n.querySelector('.message-author'),a=avatar?.getBoundingClientRect(),b=bubble?.getBoundingClientRect(),h=name?.getBoundingClientRect();return {seq:Number(n.dataset.message),avatar:!!avatar,name:!!name,bottomAligned:!a||Math.abs(a.bottom-b.bottom)<1,left:!a||a.right<b.left,nameAbove:!h||h.bottom<=b.top+1};}));
+   const staticHistory=await p.locator('#content .group-message .message-avatar').evaluateAll(faces=>
+    faces.every(face=>!face.hasAttribute('data-bot-id')&&face._character?.p.animated===false&&!face._avatarHost.active()));
+   assert(staticHistory,'Earlier replies must not animate during later turns');
    assert.deepEqual(result.filter(r=>r.avatar).map(r=>r.seq),[2,4,5,6,8,10,last]);
    assert.deepEqual(result.filter(r=>r.name).map(r=>r.seq),[1,4,5,6,7,8,10,11]);
    assert(result.every(r=>r.bottomAligned&&r.left&&r.nameAbove),JSON.stringify(result));
