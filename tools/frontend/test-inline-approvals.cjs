@@ -53,7 +53,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   assert(await read.locator('.connector-artifact-content > .connector-record-fields').innerText().then(t=>t.includes('2580054428')&&t.includes('https://tenant.example.invalid')));
   assert(await write.locator('.connector-artifact-content > .connector-record-fields').innerText().then(t=>t.includes(cards[1].input.content)&&t.includes('Version')&&t.includes('4')),'Exact write input visible even with a preview');
   const geom=await read.evaluate(n=>{const s=getComputedStyle(n),b=n.querySelector('.connector-request-allow'),v=getComputedStyle(b),r=b.getBoundingClientRect();return {background:s.backgroundColor,border:s.borderTopWidth,radius:s.borderRadius,buttonBackground:v.backgroundColor,buttonColor:v.color,buttonHeight:r.height,logo:n.querySelector('.connector-logo').getBoundingClientRect().width,width:n.getBoundingClientRect().width};});
-  assert.equal(geom.background,'rgba(0, 0, 0, 0)');assert.equal(geom.border,'0px');assert.equal(geom.radius,'0px');assert(geom.logo>=14&&geom.logo<=16);if(phone)assert(geom.buttonHeight>=44);
+  assert.notEqual(geom.background,'rgba(0, 0, 0, 0)');assert.equal(geom.border,'1px');assert.equal(geom.radius,'17px');assert.equal(geom.logo,phone?35:42);if(phone)assert(geom.buttonHeight>=44);
+  for(const [layout,size,border] of [['thread',37,'0px'],['reader',24,'1px']]){
+   await page.evaluate(layout=>document.documentElement.dataset.chatLayout=layout,layout);
+   const box=await read.evaluate(n=>{const s=getComputedStyle(n);return [s.backgroundColor,s.borderTopWidth,s.borderRadius,n.querySelector('.connector-logo').getBoundingClientRect().width,n.scrollWidth<=n.clientWidth+1]});
+   assert.deepEqual(box,['rgba(0, 0, 0, 0)',border,'0px',size,true],layout+' connector request');
+  }
+  await page.evaluate(()=>document.documentElement.dataset.chatLayout='dock');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await read.scrollIntoViewIfNeeded();await read.screenshot({path:path.join(out,`${engine}-${width}-${theme}-read.png`)});await write.scrollIntoViewIfNeeded();await write.screenshot({path:path.join(out,`${engine}-${width}-${theme}-write.png`)});
   const activate=async locator=>phone?locator.tap():locator.click();

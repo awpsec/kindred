@@ -1,4 +1,4 @@
-import {unlockVault, sealVault} from './login-vault.js';
+import {unlockVault, sealVault, loginGrant, sharedLogin, websiteAccounts} from './login-vault.js';
 
 // Only display Kindred-owned explanations. The guest never supplies copy.
 const guidance={
@@ -37,10 +37,23 @@ const ownerOf=task=>({bot_id:task.bot_id,run_id:task.run_id});
 
 // Decrypted entries live in a single owner dialog, never the app state,
 // chat, private drafts, storage or an input on a bot-authored card.
-export function createWebsiteLogins({state,api,node,button,iconButton,icon,select,modal,notice,refresh,takeOver}) {
-  let active;
+export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal,notice,refresh,takeOver}) {
+  let active,grant,grantTimer;
+  function revoke(){
+    clearTimeout(grantTimer);grant=null;
+  }
+  // An explicit, short-lived approval is local to this owner and one exact
+  // bot + HTTPS origin. A nonmatching page never receives an account.
+  function remember(bot,origin,taskId,read){
+    revoke();
+    if(!read)return;
+    grant={bot,origin,taskId,read,token:state.token,until:Date.now()+120000};
+    grantTimer=setTimeout(revoke,120000);
+  }
+  const permitted=(g,task)=>!!g&&grant===g&&g.token===state.token&&g.bot===task.bot_id&&
+    g.taskId!==task.id&&Date.now()<g.until&&!document.hidden;
   const available=()=>state.status.login_vault===true && window.isSecureContext && !!window.crypto?.subtle;
-  const lock=()=>{active?.lock();checks.clear();};
+  const lock=()=>{revoke();active?.lock();checks.clear();};
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)lock();
     else for(const card of document.querySelectorAll('.human-task[data-status="pending"]'))card.syncHumanControl?.();
@@ -86,6 +99,9 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
         delete check.pending;
         check.reason=result?.status==='available'?null:reasonFor(result);
         syncCard(task);
+        if(!check.reason&&permitted(grant,task)&&box.isConnected&&!active?.open){
+          open(task,null,grant);
+        }
         if(temporary.has(check.reason)&&attempt<delays.length){
           setTimeout(()=>{
             if(token!==state.token||checks.get(task.id)!==check||document.hidden||active?.open)return;
@@ -110,8 +126,9 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
     return row;
   }
 
-  function open(task=null,saveFor=null){
+  function open(task=null,saveFor=null,automatic=null){
     if(!available()||active?.open||document.hidden)return;
+    if(!task)revoke();
     // An explicit inspection supersedes a delayed availability check.
     const previous=task&&checks.get(task.id);
     if(previous)checks.set(task.id,{reason:previous.reason});
@@ -121,7 +138,7 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
     const head=dialog.querySelector('h2'),body=node('div','vault-body'),feedback=node('p','vault-feedback');
     feedback.setAttribute('role','alert');
     dialog.append(body,feedback);
-    let record,unlocked,site,busy=false,timer,expiry,savedHere=false;
+    let record,unlocked,site,busy=false,timer,expiry,correction,allowReuse=false;
     const current=()=>active===dialog&&dialog.open&&token===state.token&&!document.hidden&&Date.now()<expiry;
     // close fires asynchronously in Chromium. Clear private data before
     // the document can be frozen in the back-forward cache.
@@ -155,7 +172,13 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
     }
     function show(title,...children){
       wipe();head.textContent=title;dialog.setAttribute('aria-label',title);
-      if(task&&site)body.append(heading(site.origin,'On '+name(task.bot_id)+'’s computer','lock'));
+      if(task&&site){
+        const headingRow=heading(site.origin,'On '+name(task.bot_id)+'’s computer',site.step==='docmost'?'book':'lock');
+        const badge=headingRow.querySelector('.vault-icon');
+        badge.classList.add('vault-site-icon');
+        if(site.icon){const img=node('img');img.alt='';img.src=site.icon;badge.replaceChildren(img);}
+        body.append(headingRow);
+      }
       body.append(...children);
       dialog.scrollTop=0;
       queueMicrotask(()=>{if(current()&&!busy)(body.querySelector('input:not([type="checkbox"]),button')||head).focus({preventScroll:true});});
@@ -225,14 +248,18 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
         if(create)await save(change?unlocked.entries:[],key,source);
         else unlocked=key;
         if(!current())return;
-        if(task)matches();
+        if(task)await matches();
         else if(saveFor)edit();
         else manage();
-      },change?button('Back',manage):task?button('Enter manually',manual):null);
+      },change?button('Back',manage):task?button('Enter manually',()=>manual()):null);
       entry.prepend(pw.group);
-      const intro=create?'Your vault is encrypted on this device. You’ll approve each sign-in.':
-        task?'Unlock to see matching logins. You’ll choose which account to use.':
-        saveFor?'Unlock to add a login for '+name(saveFor)+'. This won’t submit anything to the website.':
+      if(task){
+        entry.querySelector('[type=submit]').textContent='Unlock & sign in';
+        pw.group.after(reuseOption());
+      }
+      const intro=create?'Your device encrypts the vault. Your bots can use saved logins without seeing your passwords.':
+        task?'All bots share this vault. One matching login signs you in automatically. If several match, choose one.':
+        saveFor?'Add a login for all your bots. This won’t submit anything to the website.':
         'Unlock to manage your website logins. Only you can approve a sign-in.';
       show(change?'Change passphrase':create?'Create a login vault':'Unlock saved logins',copy(intro),entry);
       if(!task&&!saveFor&&!create)body.append(button('Forgot passphrase?',reset,'subtle-button vault-forgot'));
@@ -249,32 +276,31 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
       entry.prepend(confirm.field);
       show('Reset saved logins?',copy('There’s no passphrase recovery. Resetting permanently deletes every saved login for this workspace across devices. It won’t sign your bots out of websites.'),entry);
     }
+    function accountLabel(item,others){
+      const duplicate=others.some(e=>e!==item&&e.username===item.username&&e.origin===item.origin);
+      const label=item.username||'Password only';
+      return duplicate&&item.bot!==sharedLogin?label+' · Added for '+name(item.bot):label;
+    }
     function manage(){
       const list=node('div','vault-list');
       for(const item of [...unlocked.entries].sort((a,b)=>a.origin.localeCompare(b.origin)||a.username.localeCompare(b.username))){
-        const row=heading(new URL(item.origin).host,(item.username||'Password only')+' · '+name(item.bot));
+        const row=heading(new URL(item.origin).host,accountLabel(item,unlocked.entries));
         const description=(item.username||'password')+' on '+item.origin;
         row.append(iconButton('edit','Edit '+description,()=>edit(item)),iconButton('trash','Delete '+description,()=>remove(item)));
         list.append(row);
       }
       if(!list.childElementCount)list.append(heading('No saved logins','Add one here or save it the next time a bot asks you to sign in.'));
-      show('Saved logins',copy('Each login is limited to one bot and website. You approve every use.'),list,
+      show('Saved logins',copy('All your bots can use these logins on the exact website shown. Only you can open the vault.'),list,
         actions(button('Change passphrase',()=>unlock(true)),button('Lock',close,'outline-button','lock'),button('Add login',()=>edit(),'notice-primary','plus')));
     }
     function remove(item){
-      show('Delete login?',heading(item.origin,(item.username||'Password only')+' · '+name(item.bot)),
+      show('Delete login?',heading(item.origin,accountLabel(item,unlocked.entries)),
         copy('This removes the saved login on all your devices. It won’t sign the bot out of the website.'),
         actions(button('Cancel',manage),button('Delete login',()=>run(async()=>{
           await save(unlocked.entries.filter(e=>e!==item));if(current())manage();
         }),'notice-primary vault-destructive')));
     }
     function edit(item){
-      const bots=state.bots.filter(b=>!b.profile?.archived&&!b.profile?.deleted);
-      if(!item&&!bots.length){feedback.textContent='Add a bot before saving a login.';return;}
-      if(saveFor&&!bots.some(b=>b.id===saveFor)){show('Bot unavailable',copy('This bot is no longer available.'));return;}
-      const bot=select(bots.map(b=>[b.id,b.name]),saveFor||state.bot?.id||bots[0]?.id);
-      if(!bot.value&&bots.length)bot.selectedIndex=0;
-      const botLabel=node('label','vault-field','Bot');botLabel.append(bot);
       const siteInput=input('Website','text',{placeholder:'https://example.com',inputMode:'url',maxLength:2048});
       const destination=copy('');
       destination.setAttribute('role','status');
@@ -295,17 +321,19 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
       const {form:editor}=form(item?'Save changes':'Save login',async()=>{
         const origin=item?.origin||websiteOrigin(siteInput.control.value);
         if(!origin)throw Error('Enter the exact HTTPS website, such as https://login.example.com.');
-        const next={id:item?.id||crypto.randomUUID(),bot:item?.bot||saveFor||bot.value,origin,
+        const next={id:item?.id||crypto.randomUUID(),bot:item?.bot||sharedLogin,origin,
           username:user.control.value.trim(),password:password.control.value||item?.password};
         const key=create?await create.unlock(record,next.password):unlocked;
         if(!current())return;
+        if(key.entries.some(e=>e!==item&&e.origin===origin&&e.username===next.username&&item?.username!==next.username))
+          throw Error('This account is already saved for this website.');
         await save(item?key.entries.map(e=>e===item?next:e):[...key.entries,next],key);
         if(!current())return;
         if(saveFor){close();notice('Login saved. Nothing was sent to the website.');}
         else manage();
       },button('Cancel',saveFor?close:manage));
-      const fields=item?[heading(item.origin,name(item.bot))]:[
-        saveFor?heading(name(saveFor),'Save to your vault without signing in.'):botLabel,siteInput.field,destination];
+      const fields=item?[heading(item.origin,'All bots in this profile')]:[
+        copy('Available to all bots in this profile. Saving won’t sign you in.'),siteInput.field,destination];
       editor.prepend(...fields,user.field,password.field,...(create?[create.group]:[]));
       show(item?'Edit login':saveFor?'Save login':'Add login',editor);
     }
@@ -317,8 +345,8 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
       const preferCheck=retry&&retryable(reason);
       const options=[];
       const check=retry&&button('Check again',()=>run(checkSite),preferCheck?'notice-primary':'outline-button','refresh');
-      const summary=savedHere?[heading('Login saved','Your vault was updated before the sign-in attempt.','check')]:[];
-      if(!savedHere&&retry&&!['verification','new_password'].includes(reason)){
+
+      if(retry&&!['verification','new_password'].includes(reason)){
         options.unshift(button('Save login',()=>{close();open(null,task.bot_id);},'subtle-button','key'));
       }
       const manualControl=button('Take over',async()=>{
@@ -327,107 +355,149 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
       },preferCheck?'outline-button':'notice-primary','pointer');
       if(preferCheck)options.push(manualControl,check);
       else{if(check)options.push(check);options.push(manualControl);}
-      show(title,...summary,copy(message),actions(...options));
+      show(title,copy(message),actions(...options));
       if(preferCheck)check.dataset.preferred='true';
     }
-    function matches(){
-      const forSite=unlocked.entries.filter(e=>e.bot===task.bot_id&&e.origin===site.origin);
+    function reuseOption(){
+      const label=node('label','vault-check'),enabled=node('input');
+      enabled.type='checkbox';enabled.checked=allowReuse;
+      enabled.onchange=()=>{allowReuse=enabled.checked;};
+      label.append(enabled,node('span','','Allow '+name(task.bot_id)+' to sign in here automatically for 2 minutes while Kindred is visible.'));
+      return label;
+    }
+    async function matches(){
+      const forSite=websiteAccounts(unlocked.entries,site.origin);
       const accounts=forSite.filter(e=>!!e.username===site.username);
       if(!accounts.length){
-        if(!forSite.length)manual('No saved login matches this bot and website.');
+        if(!forSite.length)manual('No saved login matches this website.');
         else if(site.username)manual('Your saved login has no username. This page needs both a username and password.');
         else manual('This page only asks for a password. To use your saved account, go back to the username step on the computer and choose Sign in again.');
         return;
       }
+      if(forSite.length===1)return deliver(accounts[0],true);
+      allowReuse=false;
       const list=node('div','vault-choices');
-      const {form:entry}=form('Sign in',()=>{
-        const selected=accounts.find((_,i)=>list.children[i].querySelector('input').checked);
-        if(!selected)throw Error('Choose an account.');
-        return deliver(selected,true);
-      },button('Enter manually',()=>manual()));
       for(const item of accounts){
-        const label=node('label','vault-choice'),radio=node('input');
-        radio.type='radio';radio.name='login-choice';radio.required=true;radio.checked=accounts.length===1;
-        label.append(radio,node('span','',item.username||'Saved password'));list.append(label);
+        const choice=button('',()=>run(()=>deliver(item,true)),'vault-choice');
+        choice.append(icon('key',16),node('span','',accountLabel(item,accounts)),icon('chevron',15));
+        list.append(choice);
       }
-      entry.prepend(list,copy('Approve this sign-in only. Your bot can use the signed-in account.'));
-      show('Use a saved login',entry);
+      show('Choose an account',list,actions(button('Enter manually',()=>manual())));
     }
-    function manual(message=''){
+    function manual(message='',previous=null,saveDefault=false){
       const docmost=site.step==='docmost';
       const user=input(docmost?'Email':'Username or email',docmost?'email':'text',{maxLength:512});
       const password=input('Password','password',{maxLength:8192});
-      const remember=node('label','vault-check'),check=node('input'),extra=node('div');
-      check.type='checkbox';
-      remember.append(check,node('span','','Save for '+name(task.bot_id)+' in my vault'));
+      if(previous){user.control.value=previous.username;password.control.dataset.preferred='true';}
+      const rememberField=node('label','vault-check'),check=node('input'),extra=node('div');
+      check.type='checkbox';check.checked=!!record&&(saveDefault||!!unlocked);
+      rememberField.append(check,node('span','','Save for all bots after sign-in'));
       let pw;
       const {form:entry,primary}=form('Sign in',async()=>{
-        const item={id:crypto.randomUUID(),bot:task.bot_id,origin:site.origin,
+        const item={id:crypto.randomUUID(),bot:sharedLogin,origin:site.origin,
           username:site.username?user.control.value.trim():'',password:password.control.value};
         if(site.username&&!item.username)throw Error('Enter a username or email.');
         if(check.checked){
           const key=unlocked||await pw.unlock(record,item.password);
           if(!current())return;
-          if(key.entries.some(e=>e.bot===item.bot&&e.origin===item.origin&&e.username===item.username))
-            throw Error('This account is already saved. Edit it in Settings or uncheck Save to sign in once.');
-          await save([...key.entries,item],key);
-          if(!current())return;
-          savedHere=true;
+          unlocked=key;
+          const matches=key.entries.filter(e=>e.origin===item.origin&&e.username===item.username);
+          if(matches.length){
+            const existing=matches.find(e=>e.id===previous?.id);
+            if(!existing)throw Error('Already saved. Use your saved login or uncheck Save to sign in once.');
+            item.id=existing.id;item.bot=existing.bot;
+          }
         }
-        await deliver(item,check.checked);
+        await deliver(item,false,check.checked);
       });
       check.onchange=()=>{
-        primary.textContent=check.checked?'Save & sign in':'Sign in';
+        primary.textContent=check.checked?'Sign in & save':'Sign in';
         extra.replaceChildren();pw=null;
         if(check.checked&&!unlocked){
-          pw=passphrase(!record.envelope);
-          extra.append(pw.group);
+          pw=passphrase(!record.envelope);extra.append(pw.group);
         }
+        if(check.checked)extra.append(reuseOption());
       };
+      check.onchange();
       const fields=site.username?[user.field,password.field]:[password.field];
-      if(record)fields.push(remember,extra);
-      if(site.step==='identifier')fields.push(copy('Kindred sends your username first and checks the site again before sending the password.'));
-      fields.push(copy('Your bot can use the signed-in account. Your password stays out of chat.'));
+      if(record)fields.push(rememberField,extra);
+      if(site.step==='identifier')fields.push(copy('Kindred checks the website again after sending your username.'));
       entry.prepend(...fields);
       const content=[];
       if(message)content.push(copy(message));
-      if(record?.envelope&&!unlocked)content.push(button('Use saved login',()=>unlock(),'outline-button vault-use','key'));
-      show(docmost?'Sign in to Docmost':'Sign in',...content,entry);
+      if(record?.envelope&&!unlocked&&!correction)content.push(button('Use saved login',()=>unlock(),'outline-button vault-use','key'));
+      show(docmost?'Sign in to Docmost':'Sign in to '+new URL(site.origin).hostname,...content,entry);
+      if(previous)feedback.textContent='The site didn’t accept that login. Check your email and password and try again.';
     }
-    async function deliver(item,saved){
-      if(!current()||item.bot!==task.bot_id||item.origin!==site.origin||!!item.username!==site.username)return;
+    function signingIn(){
+      const status=node('div','vault-signing');
+      status.setAttribute('role','status');
+      status.append(icon('refresh',18),node('span','','Checking your login…'));
+      show('Signing in',status);
+    }
+    async function deliver(item,saved,saveAfter=false){
+      if(!current()||item.origin!==site.origin||!!item.username!==site.username)return;
       const payload={...owner,action:'submit',stamp:site.stamp,origin:item.origin,username:item.username,password:item.password};
       if(saved)payload.vault={scope:record.scope,revision:record.revision};
-      show('Signing in',copy(savedHere?'Login saved. Sending it to the browser…':'Sending your login to the browser…'));
-      unlocked=null;
+      if(correction)payload.correction=correction;
+      signingIn();
+      // The task can disappear from the next chat snapshot before this
+      // response arrives. The dialog now owns completion or explicit close.
+      dialog.submitting=true;
+      let result;
       try{
-        const result=await api(path,'POST',payload,{redirect:'error'});
+        result=await api(path,'POST',payload,{redirect:'error'});
+        if(token!==state.token)return;
         if(result.status==='verification'||result.status==='declined'){
-          if(token!==state.token)return;
-          updateHint(task,'attempted');
+          revoke();updateHint(task,'attempted');
+          if(!current())return;
           if(result.status==='verification')fallback('Verification required','Finish the verification step on the computer, then choose Done & resume.');
-          else fallback('Sign-in declined','The site didn’t accept this login. Check the account on the computer. You can edit saved logins in Settings.');
+          else if(site.step==='docmost'&&typeof result.correction==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(result.correction)){
+            correction=result.correction;
+            manual('',{id:item.id,username:item.username},saved||saveAfter);
+          }else fallback('Sign-in declined','The site didn’t accept this login. Check the account on the computer.');
           return;
         }
         if(result.status!=='ready')throw Error();
       }catch(error){
         if(token!==state.token)return;
-        if(error.status===412){
+        revoke();
+        if(error.status===412&&!correction){
           updateHint(task,'navigation');
-          fallback('Page changed','The login wasn’t sent. Check the current page before choosing an account again.',true);
+          fallback('Page changed','The login wasn’t sent. Check the current page before choosing an account again.',true,'navigation');
           return;
         }
         updateHint(task,'attempted');
         fallback('Check the computer','Kindred couldn’t confirm submission. Check the computer before trying again.');
         return;
-      }finally{delete payload.password;delete payload.username;}
-      if(token!==state.token)return;
-      if(current()){close();notice(savedHere?'Login saved and submitted. Your bot will check the result.':'Login submitted. Your bot will check the result.');}
-      await refresh();
+      }finally{dialog.submitting=false;delete payload.password;delete payload.username;}
+      if(!current())return;
+      dialog.taskId=null;
+      const finish=async()=>{
+        if(!current())return;
+        if(saveAfter){
+          const entries=unlocked.entries.filter(e=>e.id!==item.id);
+          try{await save([...entries,item]);}
+          catch(error){
+            if(current())show('Login wasn’t saved',copy('Sign-in worked. '+error.message),actions(button('Close',close)));
+            return;
+          }
+        }
+        if(!current())return;
+        if(allowReuse&&unlocked&&(saved||saveAfter))remember(task.bot_id,site.origin,task.id,loginGrant(record,unlocked,item,task.bot_id));
+        close();notice(saveAfter?'Signed in and saved.':result.verified===true?'Signed in.':'Login submitted. Your bot will check the result.');
+      };
+      if(saveAfter&&result.verified!==true){
+        // A native POST only proves delivery. Do not write a password to
+        // the vault until its owner confirms the outcome.
+        show('Did sign-in work?',copy('This site didn’t confirm the result. Save only if the account opened.'),
+          actions(button('Don’t save',close),button('Yes, save login',()=>run(finish),'notice-primary')));
+      }else await finish();
+      if(token===state.token)await refresh();
     }
     async function checkSite(allowRetry=false){
       if(!current())return;
-      unlocked=record=site=null;savedHere=false;
+      unlocked=record=site=null;correction=null;
       show(task?'Website sign-in':'Saved logins',copy(task?'Checking the website on '+name(task.bot_id)+'’s computer…':'Opening saved logins…'));
       if(task){
         if(previous?.pending){await previous.pending;if(!current())return;}
@@ -462,6 +532,8 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
         }
         updateHint(task,null);
         site=result;
+        if(typeof site.icon!=='string'||site.icon.length>12000||!/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(site.icon))delete site.icon;
+        if(automatic&&(!permitted(automatic,task)||automatic.origin!==site.origin)){close();return;}
       }
       try{record=await api('/login-vault');}
       catch{
@@ -470,6 +542,13 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
         show('Saved logins',copy('Couldn’t open saved logins. Close and reopen to try again.'));return;
       }
       if(!current())return;
+      if(automatic){
+        const item=await automatic.read(record,task.bot_id,site);
+        if(!current())return;
+        if(!permitted(automatic,task)||!item){revoke();close();return;}
+        automatic.taskId=task.id;
+        return deliver(item,true);
+      }
       if(saveFor&&!record.envelope)edit();
       else if(task&&!record.envelope)manual();
       else unlock();
@@ -478,7 +557,7 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
   }
   function reconcile(tasks){
     const pending=id=>tasks.some(t=>t.id===id&&t.status==='pending');
-    if(active?.taskId&&!pending(active.taskId))lock();
+    if(active?.taskId&&!active.submitting&&!pending(active.taskId))lock();
     for(const id of checks.keys())if(!pending(id))checks.delete(id);
   }
   return {available,lock,settingsRow,open,reconcile,cardHint,clearHint,retryable,saveFor:bot=>open(null,bot),

@@ -106,7 +106,7 @@ const state = {
 const serverChatsUI=createServerChatsUI({api,state,node,button,field,select,modal,icon,buddy,notice,refresh:()=>refresh(true),chooseChat,chooseBot});
 const workspaceUI = createWorkspaceImportUI({api,node,button,field,select,modal,notice,getBots:()=>state.bots,refresh:()=>{commandsUI?.invalidate();return refresh(true);},openBot:async id=>{const bot=state.bots.find(b=>b.id===id);if(bot){$("settings-dialog").close();await chooseBot(bot);}}});
 const privateDrafts=new Map(),pendingPrivateActions=new Map();
-const websiteLogins=createWebsiteLogins({state,api,node,button,iconButton,icon,select,modal,notice,refresh:()=>refresh(true),takeOver:t=>openHumanComputer(t,true)});
+const websiteLogins=createWebsiteLogins({state,api,node,button,iconButton,icon,modal,notice,refresh:()=>refresh(true),takeOver:t=>openHumanComputer(t,true)});
 const websiteLoginAvailable=websiteLogins.available,openWebsiteLogin=websiteLogins.open;
 const profilesUI = createProfileUI({
   getServerVersion:()=>state.status.version,
@@ -960,7 +960,7 @@ function applySteerPause(line) {
   for(const target of [line.querySelector('.work-visual'),line.querySelector('.work-label')])target?.animate(frames,{duration:STEER_PAUSE_MS,delay:-age,easing:'ease-in-out'});
   setTimeout(()=>delete line.dataset.steerPause,STEER_PAUSE_MS-age);
 }
-function taskStopButton(bot,run) {
+function taskStopButton(bot,run,symbol='close') {
   const stopping=run.status==='cancelling'||stoppingTasks.has(run.id);
   const stop=button('',async()=>{
     if(stoppingTasks.has(run.id)||run.status==='cancelling')return;
@@ -971,7 +971,7 @@ function taskStopButton(bot,run) {
     notice('Stop requested. Waiting for the task and its in-flight command to finish stopping.');
     try{await refresh(true);}
     catch(error){notice('Stop requested, but task status could not refresh. '+error.message,true);}
-  },'icon-button work-stop','close');
+  },'icon-button work-stop',symbol);
   stop.disabled=stopping;stop.dataset.run=run.id;
   const stopClick=stop.onclick;
   stop.onclick=async()=>{await stopClick();stop.disabled=stoppingTasks.has(run.id)||run.status==='cancelling';};
@@ -2942,9 +2942,9 @@ function chatLayoutChoices(messageStyle,messageStyleRow){
   root.dataset.devicePreference='true';
   root.append(node('legend','','Chat layout'),tiles);
   for(const [value,label,symbol,description] of [
-    ['dock','Dock','chat','Your messages in bubbles, with compact artifact previews.'],
-    ['reader','Reader','book','Left-aligned text with larger replies and wide artifact previews.'],
-    ['thread','Thread','list','Names, times and replies grouped along a vertical line.']
+    ['dock','Dock','chat','Your messages in bubbles, with compact artifact previews and stacked cards.'],
+    ['reader','Reader','book','Left-aligned text, larger replies, wide artifact previews and inline activity.'],
+    ['thread','Thread','list','Names, times, replies and activity grouped along a timeline.']
   ]){
     const tile=node('label','chat-layout-option'),input=node('input');
     input.type='radio';input.name='chat-layout';input.value=value;
@@ -6481,12 +6481,7 @@ function taskConnectorDrawer(items,entry){
   const key=items[0].progress.group_id,notes=items.filter(m=>m.kind==='assistant'&&m.progress?.phase==='commentary');
   entry.taskConnectorOpen??=new Set();
   const drawer=node('details','task-connector-drawer');drawer.dataset.taskConnectorDrawer=key;drawer.dataset.connectorIds=messages.map(m=>m.connector_artifact.id).join(' ');drawer.open=entry.taskConnectorOpen.has(key);
-  const heading=node('summary','task-connector-heading'),logos=node('span','connector-stack-logos');
-  const brands=[...new Map(messages.map(m=>{const c=m.connector_artifact,b=connectorBrand(c.connection||c.connector,c.tool);return[b.key,b];})).values()];
-  for(const brand of brands.slice(0,3))logos.append(connectorLogo(brand));
-  const names=brands.length<=2?brands.map(b=>b.name).join(' & '):'Connector calls';
-  heading.append(icon('chevron',12),logos,node('span','task-connector-label',names),node('span','task-connector-count',messages.length+' call'+(messages.length===1?'':'s')));
-  heading.setAttribute('aria-label',names+' · '+messages.length+' calls');
+  const heading=connectorBatchSummary(messages,'task-connector-heading');
   const body=node('div','task-connector-body'),batches=new Map();
   for(const m of messages){const anchor=m.connector_artifact.progress_message_seq;const batchKey=String(anchor||'unplaced');if(!batches.has(batchKey))batches.set(batchKey,[]);batches.get(batchKey).push(m);}
   for(const [anchor,calls] of batches){
@@ -6689,7 +6684,7 @@ function summaryProgress(items,entry,runs,ownedWaits=[],ownsRun=()=>true){
   }
   // A terminal update must not close history the reader explicitly opened.
   // A persisted marker retains a compact completion receipt without inventing stages.
-  const group=node('article','summary-progress task-activity '+(staged?'task-staged':'task-compact')+(brief?' brief-progress':' task-gather'));group.dataset.message=String(first.seq);group.dataset.scrollMessages=items.map(m=>String(m.seq)).join(' ');group.dataset.progressGroup=key;group.dataset.progressFinished=String(finished);
+  const group=node('article','summary-progress task-activity '+(staged?'task-staged':'task-compact')+(brief?' brief-progress':' task-gather'));group.dataset.message=String(first.seq);group.dataset.scrollMessages=items.map(m=>String(m.seq)).join(' ');group.dataset.progressGroup=key;group.dataset.activityCreated=String(first.created||0);group.dataset.progressFinished=String(finished);
   if(first.projectedProgress){group.dataset.message='progress:'+key;group.dataset.scrollMessages=items.filter(m=>!m.projectedProgress).map(m=>String(m.seq)).join(' ');}
   const previous=[...$('content').querySelectorAll('[data-progress-group]')].find(n=>n.dataset.progressGroup===key),manual=entry.progressOpen.has(key);
   const completing=finished&&!manual&&previous?.dataset.progressFinished==='false'&&previous.querySelector('details')?.open&&!previous.querySelector('details').classList.contains('is-collapsing');
@@ -6727,6 +6722,15 @@ function summaryProgress(items,entry,runs,ownedWaits=[],ownsRun=()=>true){
     const latestUpdate=items.findLast(m=>m.kind==='assistant'&&m.progress?.phase==='commentary'&&m.run_id===currentRunId);
     stateLabel.dataset.taskStatusFallback=current||phase||plain(latestUpdate?.text||'').slice(0,320)||(staged?presentation.stages[presentation.current_stage]:'Working');
     updateTaskStatus(stateLabel);title.append(stateLabel);
+    // Only staged work has a real position. An indeterminate job keeps its
+    // live status without an invented percentage or a ticking progress bar.
+    if(staged&&presentation.stages.length>1){
+      const meter=node('progress','summary-progress-stages');
+      meter.max=presentation.stages.length;meter.value=presentation.current_stage+1;
+      meter.setAttribute('aria-label','Current stage');
+      meter.setAttribute('aria-valuetext','Stage '+meter.value+' of '+meter.max);
+      title.append(meter);
+    }
   }else if(!brief)title.append(node('span','muted small summary-progress-count summary-progress-live-status',status||(staged?presentation.stages[presentation.current_stage]:'Recorded activity')));
   const body=node('div','summary-progress-body');
   const connectorDrawer=taskConnectorDrawer(items,entry);if(connectorDrawer)body.append(connectorDrawer);
@@ -6742,7 +6746,7 @@ function summaryProgress(items,entry,runs,ownedWaits=[],ownsRun=()=>true){
   if(!timeline&&activity)receipt.append(node('div','muted small',Number(activity.completed||0)+' completed calls'+(activity.failed?' · '+activity.failed+' failed':'')));
   if(receipt.children.length)body.append(receipt);
   details.append(title,body);group.append(details);
-  if(live&&bot&&!brief)group.append(taskStopButton(bot,run));
+  if(live&&bot&&!brief)group.append(taskStopButton(bot,run,'stop'));
   animateChatDisclosure(details,body);
   title.addEventListener('click',()=>{cancelProgressCompletion(group);const opening=!details.open||details.classList.contains('is-collapsing');if(opening){entry.progressOpen.add(key);entry.progressClosed.delete(key);}else{entry.progressOpen.delete(key);entry.progressClosed.add(key);}setTaskCommentaryExpanded(key,opening);},{capture:true});
   for(const event of ['pointerdown','keydown'])group.addEventListener(event,()=>cancelProgressCompletion(group),{capture:true});
@@ -7065,7 +7069,7 @@ async function privateAction(key,action){
 }
 
 // One native input supports autofill, paste and accessible navigation.
-function codeSlotEntry(input,expected,stripHyphens=false){
+function codeSlotEntry(input,expected,stripHyphens=false,autoSix=false){
   const entry=node('div','verification-code-entry'),slots=node('div','verification-code-slots');slots.setAttribute('aria-hidden','true');
   input.type='text';input.autocomplete='one-time-code';input.spellcheck=false;input.autocapitalize='off';
   input.setAttribute('autocorrect','off');input.setAttribute('writingsuggestions','false');
@@ -7087,12 +7091,35 @@ function codeSlotEntry(input,expected,stripHyphens=false){
     const start=input.selectionStart??0,end=input.selectionEnd??input.value.length;
     const room=Math.max(0,input.maxLength-input.value.length+end-start);
     const code=value.replace(stripHyphens?/[\s-]/g:/\s/g,'');
-    if(!room||!code)return;
+    // Never submit just the first six digits of a longer pasted value.
+    if(!room||!code||(autoSix&&code.length>room))return;
     input.setRangeText(code.slice(0,room),start,end,'end');
     input.dispatchEvent(new Event('input',{bubbles:true}));
   });
+  if(autoSix){
+    // Submit through the same protected form as the button. Restoration
+    // dispatches 'select' only and must never submit a remembered draft.
+    let composing=false,complete=false;
+    const maybeSubmit=event=>{
+      if(composing||event.isComposing)return;
+      if(!/^[0-9]{6}$/.test(input.value)){complete=false;return;}
+      if(complete||!input.isConnected||input.disabled||!input.form)return;
+      complete=true;input.form.requestSubmit();
+    };
+    input.addEventListener('compositionstart',()=>{composing=true;});
+    input.addEventListener('compositionend',event=>{composing=false;queueMicrotask(()=>maybeSubmit(event));});
+    input.addEventListener('input',maybeSubmit);
+    input.addEventListener('change',maybeSubmit);
+    input.addEventListener('beforeinput',event=>{
+      if(!composing&&!event.isComposing&&event.data?.length>6)event.preventDefault();
+    });
+  }
   renderSlots();
   return entry;
+}
+function requestSymbol(name){
+  const symbol=node('span','request-symbol');
+  symbol.setAttribute('aria-hidden','true');symbol.append(icon(name,20));return symbol;
 }
 // Only public metadata appears in the transcript. Resolve a short-lived URL
 // after an explicit click and pass it straight to the owner's browser.
@@ -7101,7 +7128,7 @@ function ownerSignInCard(r){
   const card=node('section','secret-card owner-sign-in');card.dataset.secretRequest=r.id;
   card.setAttribute('aria-label',r.title);
   const head=node('div','secret-card-head'),badge=node('span','secret-card-badge');
-  badge.append(icon(browser?'external':'lock',13),node('span','',browser?'In your browser':'On your device'));
+  badge.append(requestSymbol(browser?'external':'lock'),node('span','',browser?'In your browser':'On your device'));
   head.append(badge,node('strong','secret-card-title',r.title));card.append(head);
   if(r.status!=='pending'){
     card.classList.add('is-resolved');
@@ -7149,7 +7176,7 @@ function secretCard(r){
   if(r.status!=='pending')privateDrafts.delete(key);
   const bot=state.bots.find(b=>b.id===r.bot_id)?.name||'Your bot';
   const card=node('section','secret-card');card.dataset.secretRequest=r.id;card.setAttribute('aria-label','Secure entry: '+r.title);
-  const head=node('div','secret-card-head'),badge=node('span','secret-card-badge');badge.append(icon('lock',13),node('span','','Secure entry'));
+  const head=node('div','secret-card-head'),badge=node('span','secret-card-badge');badge.append(requestSymbol('lock'),node('span','','Secure entry'));
   head.append(badge,node('strong','secret-card-title',r.title));card.append(head);
   if(r.status!=='pending'){
     card.classList.add('is-resolved');
@@ -7160,7 +7187,11 @@ function secretCard(r){
   if(r.reason)card.append(node('p','secret-card-reason',r.reason));
   if(r.url&&/^https:\/\//.test(r.url)){const link=document.createElement('a');link.className='secret-card-link';link.href=r.url;link.target='_blank';link.rel='noopener noreferrer';link.append(icon('external',14),node('span','',(()=>{try{return 'Open '+new URL(r.url).hostname;}catch{return 'Open page';}})()));card.append(link);}
   const form=document.createElement('form');form.className='secret-card-form';form.autocomplete='off';form.noValidate=false;
-  const inputs=[];
+  const inputs=[],codeOnly=r.fields?.length===1&&r.fields[0].kind==='code';
+  // A generic verification code may contain letters or have a different
+  // length. Never infer a single-use numeric code from a title or a URL.
+  const sixDigits=f=>/\b(?:6|six)[\s-‐‑–]*digits?\b/i.test(f.label)&&!/(?:\d|four|five)\s*(?:to|or|[-‐‑–])\s*(?:6|six)\b/i.test(f.label);
+  const autoSix=codeOnly&&sixDigits(r.fields[0]);
   for(const f of r.fields||[]){
     const row=node('label','secret-field'),input=document.createElement('input'),secret=f.kind!=='text';
     input.name=f.name;input.required=true;input.setAttribute('aria-label',f.label);input.spellcheck=false;input.autocapitalize='off';input.setAttribute('autocorrect','off');
@@ -7168,8 +7199,9 @@ function secretCard(r){
     rememberPrivateField(key,input,f.name);
     row.append(node('span','secret-field-label',f.label));
     if(f.kind==='code'){
-      input.inputMode=/\bdigits?\b/i.test(f.label)?'numeric':'text';input.pattern='.{4,16}';
-      row.append(codeSlotEntry(input,null,input.inputMode==='numeric'));
+      const fixed=sixDigits(f);
+      input.inputMode=fixed||/\bdigits?\b/i.test(f.label)?'numeric':'text';input.pattern=fixed?'[0-9]{6}':'.{4,16}';
+      row.append(codeSlotEntry(input,fixed?6:null,input.inputMode==='numeric',autoSix));
     }else{
       input.type=secret?'password':'text';input.autocomplete='off';input.maxLength=8192;
       const box=node('div','secret-field-input');box.append(input);
@@ -7188,13 +7220,12 @@ function secretCard(r){
     inputs.push(input);form.append(row);
   }
   const foot=node('div','secret-card-foot'),note=node('p','secret-card-note');
-  const codeOnly=r.fields?.length===1&&r.fields[0].kind==='code';
-  note.append(icon('lock',13),node('span','',codeOnly?'Your code stays out of chat and is used only for this task.':'Private values stay out of chat and are used only for this task.'));
+  note.append(icon('lock',13),node('span','',autoSix?'Sends after six digits. Your code stays out of chat.':codeOnly?'Your code stays out of chat and is used only for this task.':'Private values stay out of chat and are used only for this task.'));
   const actions=node('div','secret-card-actions'),feedback=node('p','secret-card-feedback');feedback.setAttribute('role','status');
   const respond=action=>privateAction(key,async()=>{
     const token=state.token,body={action};
     if(action==='submit')body.values=Object.fromEntries(inputs.map(input=>[input.name,input.value]));
-    else clearPrivateEntry(key);
+    if(action!=='submit'||autoSix)clearPrivateEntry(key);
     try{await api('/secret-requests/'+encodeURIComponent(r.id),'POST',body);}
     finally{delete body.values;}
     if(token!==state.token)return;
@@ -7618,6 +7649,7 @@ function renderRequestTray(chat,entry){
     tray.append(expand);if(focused)expand.focus({preventScroll:true});return;
   }
   const header=node('div','request-tray-header'),bar=node('div','request-tray-bar'),page=node('span','request-tray-page',(index+1)+' / '+requests.length);
+  if(!isAnswering)header.append(requestSymbol(item.q?'chat':'lock'));
   if(isAnswering){const options=button('‹ Options',()=>leaveQuestionComposer(true),'question-back');options.dataset.questionFocus='options';options.disabled=questionPending.has(item.q.id);header.append(options);}
   if(heading){heading.classList.add('request-tray-heading');heading.title=title;if(isAnswering)heading.id='question-composer-title';header.append(heading);}
   const step=delta=>{const next=index+delta;if(next<0||next>=requests.length)return;if(questionComposerMode())leaveQuestionComposer();model.key=requests[next].key;renderRequestTray(chat,entry);};
@@ -7752,35 +7784,54 @@ function editQueuedMessage(message,chatId){
   void restoreQueuedEdit(claim,true);
 }
 
+const connectorIssues=new Set(['failed','interrupted','cancelled']);
+const connectorActivity={preparing:'Preparing',approved:'Queued',ready:'Queued',executing:'Calling'};
+function connectorActivityDots(){
+  const dots=node('span','connector-call-dots');dots.setAttribute('aria-hidden','true');
+  for(let i=0;i<3;i++)dots.append(node('span','','.'));
+  return dots;
+}
 function connectorCallSummary(card){
   const brand=connectorBrand(card.connection||card.connector,card.tool),summary=node('summary','connector-call-summary');
-  const verbs={preparing:'Preparing',approved:'Queued',ready:'Queued',executing:'Calling',completed:card.email_send?'Sent via':'Called',denied:'Declined',interrupted:'Interrupted',failed:'Failed'};
+  const verbs={...connectorActivity,completed:card.email_send?'Sent via':'Called',denied:'Declined',interrupted:'Interrupted',failed:'Failed',cancelled:'Cancelled'};
   const tool=String(card.tool||'').split('__').at(-1);
-  const label=`${verbs[card.status]||card.status} ${brand.name} (${tool})`;
-  summary.title=`${label} · ${card.source||'Connector'} · ${state.bots.find(b=>b.id===card.bot_id)?.name||'Your bot'}`;
-  summary.append(connectorLogo(brand),node('span','connector-call-label',label));
-  if(['preparing','executing'].includes(card.status)){
-    const dots=node('span','connector-call-dots');dots.setAttribute('aria-hidden','true');for(let i=0;i<3;i++)dots.append(node('span','','.'));summary.append(dots);
+  const label=node('span','connector-call-label',`${verbs[card.status]||card.status} ${brand.name}`);
+  if(tool)label.append(node('span','connector-call-tool',` (${tool})`));
+  summary.title=`${label.textContent} · ${card.source||'Connector'} · ${state.bots.find(b=>b.id===card.bot_id)?.name||'Your bot'}`;
+  summary.classList.toggle('has-issue',connectorIssues.has(card.status));
+  summary.append(connectorLogo(brand),label);
+  if(['preparing','executing'].includes(card.status))label.append(connectorActivityDots());
+  summary.append(icon('chevron',14));return summary;
+}
+function connectorBatchSummary(messages,className){
+  const summary=node('summary',className),logos=node('span','connector-stack-logos'),copy=node('span','connector-stack-copy');
+  const cards=messages.map(m=>m.connector_artifact);
+  const brands=[...new Map(cards.map(c=>{const b=connectorBrand(c.connection||c.connector,c.tool);return[b.key,b];})).values()];
+  for(const brand of brands.slice(0,3))logos.append(connectorLogo(brand));
+  const failed=cards.filter(c=>connectorIssues.has(c.status)).length;
+  const active=cards.filter(c=>connectorActivity[c.status]);
+  copy.append(node('span','',`${cards.length} tool ${cards.length===1?'call':'calls'}`));
+  if(failed)copy.append(node('span','connector-stack-failures',` · ${failed} ${failed===1?'issue':'issues'}`));
+  // Surface ongoing work even when a later call finishes first.
+  if(active.length){
+    const c=active[0],status=active.length===1?`${connectorActivity[c.status]} ${connectorBrand(c.connection||c.connector,c.tool).name}`:`${active.length} active`;
+    const activity=node('span','connector-stack-active');
+    activity.append(node('span','connector-stack-separator',' · '),status,connectorActivityDots());copy.append(activity);
   }
-  summary.append(icon('chevron',13));return summary;
+  summary.append(logos,copy,icon('chevron',14));
+  summary.title=brands.map(b=>b.name).join(', ');
+  summary.setAttribute('aria-label',copy.textContent+' · '+summary.title);
+  return summary;
 }
 function connectorStack(messages,entry){
-  const first=messages[0],last=messages.at(-1),key=String(first.seq),group=node('article','connector-stack-group');group.dataset.message=key;group.dataset.scrollMessages=messages.map(m=>m.seq).join(' ');
+  const key=String(messages[0].seq),group=node('article','connector-stack-group');group.dataset.message=key;group.dataset.scrollMessages=messages.map(m=>m.seq).join(' ');
   const details=node('details','connector-stack');details.dataset.connectorStack=key;
   entry.openConnectorStacks??=new Set();details.open=messages.some(m=>entry.openConnectorStacks.has(String(m.seq)));
-  const summary=node('summary','connector-stack-summary'),logos=node('span','connector-stack-logos'),copy=node('span','connector-stack-copy');
-  const brands=[...new Map(messages.map(m=>{const c=m.connector_artifact,b=connectorBrand(c.connection||c.connector,c.tool);return[b.key,b];})).values()];
-  for(const brand of brands.slice(0,3))logos.append(connectorLogo(brand));
-  const failed=messages.filter(m=>['failed','interrupted','cancelled'].includes(m.connector_artifact.status)).length;
-  const title=node('span','',`${messages.length} tool calls`);copy.append(title);
-  if(failed)copy.append(node('span','connector-stack-failures',` · ${failed} ${failed===1?'issue':'issues'}`));
-  summary.append(icon('chevron',12),copy,logos);
-  summary.title=brands.map(b=>b.name).join(', ');
-  const body=node('div','connector-stack-body');for(const m of messages.filter(m=>m!==last)){const card=connectorMessage(m,entry.id);conversationRenderSignatures.set(card,conversationSignature(card));body.append(card);}
+  const summary=connectorBatchSummary(messages,'connector-stack-summary');
+  const body=node('div','connector-stack-body');for(const m of messages){const card=connectorMessage(m,entry.id);conversationRenderSignatures.set(card,conversationSignature(card));body.append(card);}
   const expansion=node('div','chat-disclosure-body');expansion.append(body);
   details.append(summary,expansion);animateChatDisclosure(details,expansion);details.ontoggle=()=>{if(!details.isConnected)return;for(const id of group.dataset.scrollMessages.split(' '))details.open?entry.openConnectorStacks.add(id):entry.openConnectorStacks.delete(id);};
-  const latest=node('div','connector-stack-current');latest.append(connectorMessage(last,entry.id));
-  group.append(details,latest);return group;
+  group.append(details);return group;
 }
 async function renderSharedChat(chat, force, mode='sync', signal) {
   const entry=conversationHistory(chat.id);
@@ -8088,7 +8139,7 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
       area.append(group);previousSender=null;continue;
     }
     if(m.workspace_artifact&&m.artifact_action==='updated'){
-      const group=node('article','message-group artifact-update-message');group.dataset.message=String(m.seq);
+      const group=node('article','message-group artifact-update-message');group.dataset.message=String(m.seq);group.dataset.activityCreated=String(m.created||0);
       group.append(artifactUpdateRow(m.workspace_artifact,chatArtifactOptions()));
       area.append(group);previousSender=null;continue;
     }
@@ -8110,7 +8161,7 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
         const group=node('article','message-group planning-message');group.dataset.message=index?String(m.seq)+':'+record.id:String(m.seq);group.dataset.scrollMessages=String(m.seq);
         const original=batch?.find(item=>item.planning.id===record.id);if(original)group.dataset.message=String(original.seq);else if(batch)group.dataset.message=String(m.seq)+':'+record.id;
         if(m.kind==='checklist')group.append(checklistCard(record));
-        else {group.dataset.reminderRevision=String(record.revision||0);group.dataset.activityKey=m.kind+':'+record.id;group.classList.add('activity-reminder-message');group.append(reminderReceipt(record,m.kind==='reminder',entry));}
+        else {group.dataset.reminderRevision=String(record.revision||0);group.dataset.activityKey=m.kind+':'+record.id;group.dataset.activityCreated=String(original?.created||m.created||0);group.classList.add('activity-reminder-message');group.append(reminderReceipt(record,m.kind==='reminder',entry));}
         area.append(group);
       }
       previousSender=null;continue;
@@ -8126,7 +8177,7 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
       const target = state.chats.find(c => c.id === m.linked_chat_id);
       if (target) {
         const link = button("", () => chooseChat(target), "collaboration-link");
-        link.dataset.message=String(m.seq);
+        link.dataset.message=String(m.seq);link.dataset.activityCreated=String(m.created||0);
         link.append(icon("network", 18), node("span", "", m.text), icon("chevron", 14));
         area.append(link);
         previousSender=null;
@@ -8600,7 +8651,7 @@ function preserveProgressGroup(previous,next,animate=true){
   const details=previous.querySelector('.summary-progress-disclosure'),body=details.querySelector('.summary-progress-body'),restarting=previous.dataset.progressFinished==='true'&&next.dataset.progressFinished==='false';
   previous.classList.toggle('brief-progress',next.classList.contains('brief-progress'));
   previous.classList.toggle('task-gather',next.classList.contains('task-gather'));
-  previous.dataset.message=next.dataset.message;previous.dataset.scrollMessages=next.dataset.scrollMessages;previous.dataset.progressFinished=next.dataset.progressFinished;
+  previous.dataset.message=next.dataset.message;previous.dataset.scrollMessages=next.dataset.scrollMessages;previous.dataset.progressFinished=next.dataset.progressFinished;previous.dataset.activityCreated=next.dataset.activityCreated;
   if(next.dataset.taskStatus)previous.dataset.taskStatus=next.dataset.taskStatus;else delete previous.dataset.taskStatus;
   const oldStop=previous.querySelector(':scope>.work-stop'),newStop=next.querySelector(':scope>.work-stop'),stopFocused=oldStop===document.activeElement;
   if(oldStop&&newStop){if(!oldStop.isEqualNode(newStop))oldStop.replaceWith(newStop);}
@@ -8658,37 +8709,16 @@ function connectorStackFormation(target,desired){
   return formations;
 }
 function animateConnectorFormation({group,ghosts,height,top,focused}){
-  const summary=group.querySelector('.connector-stack-summary'),current=group.querySelector('.connector-stack-current'),rect=group.getBoundingClientRect(),layer=node('div','connector-collapse-ghosts');
+  const summary=group.querySelector('.connector-stack-summary'),rect=group.getBoundingClientRect(),layer=node('div','connector-collapse-ghosts');
   layer.setAttribute('aria-hidden','true');layer.inert=true;group.classList.add('is-forming');
-  const duration=360,easing='cubic-bezier(.2,.8,.2,1)',motions=[];
-  for(const {copy,top,height} of ghosts){copy.style.top=top+'px';copy.style.height=height+'px';layer.append(copy);motions.push(copy.animate([{opacity:1,transform:'translateY(0)'},{opacity:0,transform:`translateY(${-top}px) scale(.96)`}],{duration:220,easing,fill:'both'}));}
+  const duration=240,easing='cubic-bezier(.2,.8,.2,1)',motions=[];
+  for(const {copy,top,height} of ghosts){copy.style.top=top+'px';copy.style.height=height+'px';layer.append(copy);motions.push(copy.animate([{opacity:1,transform:'translateY(0)'},{opacity:0,transform:`translateY(${-top}px) scale(.98)`}],{duration:160,easing,fill:'both'}));}
   group.append(layer);if(focused)summary.focus({preventScroll:true});
-  motions.push(summary.animate([{opacity:0,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:220,delay:100,easing,fill:'both'}));
-  motions.push(current.animate([{opacity:0,transform:`translateY(${Math.max(8,height-rect.height)}px)`},{opacity:1,transform:'translateY(0)'}],{duration:260,delay:100,easing,fill:'both'}));
+  motions.push(summary.animate([{opacity:0,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:180,delay:60,easing,fill:'both'}));
   let control;
-  const finish=()=>{for(const motion of motions)motion.cancel();layer.remove();group.classList.remove('is-forming');group.removeEventListener('pointerdown',interrupt,true);group.removeEventListener('keydown',interrupt,true);delete group.finishConnectorFormation;};
+  const finish=()=>{for(const motion of motions)motion.cancel();layer.remove();group.classList.remove('is-forming');group.removeEventListener('pointerdown',interrupt,true);group.removeEventListener('keydown',interrupt,true);};
   const interrupt=()=>control?.finish();group.addEventListener('pointerdown',interrupt,true);group.addEventListener('keydown',interrupt,true);
   control=trackMotion(group.animate([{height:height+'px',transform:`translateY(${top-rect.top}px)`},{height:rect.height+'px',transform:'translateY(0)'}],{duration,easing,fill:'both'}),duration,finish);
-  group.finishConnectorFormation=()=>control.finish();
-}
-function connectorAdvance(group,next){
-  const current=group.querySelector('.connector-stack-current'),incoming=next.querySelector('.connector-stack-current');
-  if(!motionAllowed()||group.querySelector('.connector-stack').open||current.querySelector('details[open]')||current.firstElementChild?.dataset.message===incoming.firstElementChild?.dataset.message)return null;
-  // A burst can advance the newest row before the initial collapse has settled.
-  // Finish that layout first so only one set of moving rows owns the group.
-  group.finishConnectorFormation?.();group.finishConnectorAdvance?.();
-  const source=current.querySelector('.connector-call-summary'),rect=source.getBoundingClientRect(),box=group.getBoundingClientRect();
-  if(rect.bottom<0||rect.top>innerHeight)return null;
-  const copy=source.cloneNode(true);copy.className='connector-collapse-row';copy.style.top=(rect.top-box.top)+'px';copy.style.height=rect.height+'px';
-  return ()=>{
-    const layer=node('div','connector-collapse-ghosts');layer.inert=true;layer.setAttribute('aria-hidden','true');layer.append(copy);group.append(layer);group.classList.add('is-advancing');
-    const target=group.querySelector('.connector-stack-summary').getBoundingClientRect(),duration=320,easing='cubic-bezier(.2,.8,.2,1)';
-    const outgoing=copy.animate([{opacity:1,transform:'translateY(0)'},{opacity:0,transform:`translateY(${target.top-rect.top}px) scale(.96)`}],{duration:240,easing,fill:'both'});
-    const arriving=current.animate([{opacity:0,transform:'translateY(12px)'},{opacity:1,transform:'translateY(0)'}],{duration:240,delay:80,easing,fill:'both'});
-    const interrupt=()=>group.finishConnectorAdvance?.();group.addEventListener('pointerdown',interrupt,true);group.addEventListener('keydown',interrupt,true);
-    const finish=()=>{outgoing.cancel();arriving.cancel();layer.remove();group.classList.remove('is-advancing');group.removeEventListener('pointerdown',interrupt,true);group.removeEventListener('keydown',interrupt,true);delete group.finishConnectorAdvance;};
-    const control=trackMotion(group.animate([{opacity:1},{opacity:1}],{duration}),duration,finish);group.finishConnectorAdvance=()=>control.finish();
-  };
 }
 // Keep the outgoing row's space while its receipt moves to the owning task.
 // Only live transitions animate; history loads and reduced motion settle directly.
@@ -8831,6 +8861,7 @@ function reconcileConversation(target,desired,animate=true,priorCommentary=null)
   const transfers=connectorTaskTransfers(target,desired),animateTransfers=animate&&motionAllowed();
   const focusedQuestion=target.contains(document.activeElement)?document.activeElement?.closest('[data-task-question]')?.dataset.taskQuestion:null;
   const formations=animate?connectorStackFormation(target,desired):[];
+  let focusedReceipt=null;
   for(const next of desired.querySelectorAll('.command-progress')){
     const previous=[...target.querySelectorAll('.command-progress')].find(p=>p.dataset.command===next.dataset.command);
     if(previous)next.open=previous.open&&!previous.classList.contains('is-collapsing');
@@ -8875,14 +8906,24 @@ function reconcileConversation(target,desired,animate=true,priorCommentary=null)
     const signature=conversationSignature(next),previous=old.get(next.dataset.message)||[...target.children].find(n=>(next.dataset.progressGroup&&n.dataset.progressGroup===next.dataset.progressGroup)||(next.dataset.recovery&&n.dataset.recovery===next.dataset.recovery)||(next.dataset.failureStack&&n.dataset.failureStack===next.dataset.failureStack));
     if(previous&&(conversationRenderSignatures.get(previous)??conversationSignature(previous))===signature)return previous;
     if(previous?.classList.contains('group-activity')&&next.classList.contains('group-activity')){transitionGroupActivity(previous,next,motionAllowed(),a=>trackMotion(a,280));conversationRenderSignatures.set(previous,signature);return previous;}
+    // The third call can arrive while someone is reading one of the first two.
+    // Keep the actual open receipt, its scroll position and keyboard focus.
+    if(previous?.classList.contains('connector-message')&&next.classList.contains('connector-stack-group')&&next.querySelector('.connector-call[open]')){
+      next.querySelector('.connector-stack').open=true;
+      for(const row of next.querySelectorAll('.connector-message')){
+        const prior=old.get(row.dataset.message);
+        if(!prior||conversationRenderSignatures.get(prior)!==conversationRenderSignatures.get(row))continue;
+        if(prior.contains(document.activeElement))focusedReceipt=document.activeElement;
+        row.replaceWith(prior);
+      }
+    }
     if(previous?.classList.contains('connector-stack-group')&&next.classList.contains('connector-stack-group')){
-      const advance=animate?connectorAdvance(previous,next):null;
       const before=previous.querySelector('.connector-stack'),after=next.querySelector('.connector-stack');
       previous.dataset.scrollMessages=next.dataset.scrollMessages;
       if(before.open)for(const id of previous.dataset.scrollMessages.split(' '))conversationHistory(currentConversationId()).openConnectorStacks.add(id);
-      before.querySelector('summary').replaceChildren(...after.querySelector('summary').childNodes);
+      patchConversationText(before.querySelector('summary'),after.querySelector('summary'));
       reconcileConversation(before.querySelector('.connector-stack-body'),after.querySelector('.connector-stack-body'),animate);
-      reconcileConversation(previous.querySelector('.connector-stack-current'),next.querySelector('.connector-stack-current'),animate);advance?.();
+      before.refreshDisclosure?.();
       conversationRenderSignatures.set(previous,signature);return previous;
     }
     if(previous&&preserveProgressGroup(previous,next,animate)){conversationRenderSignatures.set(previous,signature);return previous;}
@@ -8921,6 +8962,7 @@ function reconcileConversation(target,desired,animate=true,priorCommentary=null)
   }
   progressGather();
   for(const formation of formations)animateConnectorFormation(formation);
+  focusedReceipt?.focus({preventScroll:true});
   for(const transfer of transfers)if(transfer.focused)connectorTransferArrival(target,transfer)?.focus({preventScroll:true});
   if(animateTransfers&&transfers.length)animateConnectorTaskTransfers(target,transfers);
   if(focusedQuestion&&!target.contains(document.activeElement))target.querySelector('[data-task-question="'+CSS.escape(focusedQuestion)+'"]>summary')?.focus({preventScroll:true});
@@ -9002,7 +9044,7 @@ function continueTaskButton(run){
 }
 function chatStatusNotice(label,text) {
   if(text==='Connection issue - 5 retries failed.'){
-    const status=node('div','provider-retry-notice',text);status.setAttribute('role','status');return status;
+    const status=node('div','provider-retry-notice',text);status.prepend(icon('alertCircle',16));status.setAttribute('role','status');return status;
   }
   const notice=node('div','chat-status-notice');
   notice.append(node('span','chat-status-label',label),node('span','chat-status-copy',text));
@@ -10283,18 +10325,31 @@ function routineIdentity(r){return JSON.stringify([state.token,r.bot_id,r.id]);}
 function routinePending(r){return pendingDetailRoutines.has(routineIdentity(r));}
 function routineIncidentCard(incident,run){
   const card=node('div','routine-incident-content'),count=incident.failures||1;
-  const title=incident.name+' · '+(incident.enabled?'Check failed':'Routine paused');
-  const detail=(count>1?count+' consecutive failed checks. ':'')+(incident.auto_paused?'Paused to prevent more failed checks. ':'')+(incident.error||'The check did not complete.');
-  card.append(chatStatusNotice(title,detail));
+  const unclassified='This routine did not classify its result. Review task details and retry the check; no successful all-clear was recorded.';
+  const reason=incident.error===unclassified?'The check ended without a result.':incident.error;
+  const detail=(count>1?count+' consecutive failed checks. ':'')+(incident.auto_paused?'Paused to prevent more failed checks. ':'')+(reason||'The check did not complete.');
+  const notice=chatStatusNotice(incident.name,detail),status=node('span','routine-outcome',incident.enabled?'Failed':'Paused');
+  status.prepend(icon('alertCircle',14));notice.querySelector('.chat-status-label').append(status);
+  const mark=node('span','routine-mark');mark.append(icon('alarm',22));card.append(mark,notice);
   const actions=node('div','routine-incident-actions');
-  const retry=button(incident.enabled?'Retry check':'Resume routine',async()=>{
+  if(run)actions.append(button('Details',()=>{const r=state.routines.find(r=>r.id===incident.routine_id);if(r)routineReview(r);},'subtle-button'));
+  const idle=incident.enabled?'Retry check':'Resume routine';
+  const retry=button(idle,async()=>{
     const current=state.routines.find(r=>r.id===incident.routine_id);
     if(!current)throw new Error('This routine is no longer available.');
     await routineFlights.run({...current,recover:true});await refresh(true);
-  },'outline-button','play');
-  const update=()=>{const r=state.routines.find(r=>r.id===incident.routine_id),flight=r&&routineFlights.view(r);retry.disabled=!r||!!flight?.blocked||routinePending(r);retry.setAttribute('aria-busy',String(!!flight?.blocked));};
+  },'routine-retry',incident.enabled?'refresh':'play');
+  const update=()=>{
+    const r=state.routines.find(r=>r.id===incident.routine_id),flight=r&&routineFlights.view(r);
+    retry.disabled=!r||!!flight?.blocked||routinePending(r);
+    retry.setAttribute('aria-busy',String(!!flight?.blocked));
+    routineText(retry.querySelector('span'),flight?.blocked?flight.label:idle);
+  };
+  // Restore the authoritative flight state after the button helper clears
+  // its transient busy state. A queued retry is still in progress.
+  const submit=retry.onclick;
+  retry.onclick=async()=>{await submit();update();};
   card.updateFlight=update;card.dataset.routineId=incident.routine_id;update();actions.append(retry);
-  if(run)actions.append(button('Details',()=>{const r=state.routines.find(r=>r.id===incident.routine_id);if(r)routineReview(r);},'subtle-button'));
   card.append(actions);return card;
 }
 function routineReview(r){
@@ -11206,7 +11261,7 @@ function taskCards(run) {
     const label=auth?(codeMethod?'Verification code for ':auth.method==='signin'?'Sign in to ':'Verify sign-in to ')+auth.service:t.title||'Help with this step';
     box.setAttribute('aria-label',bot+' · Computer · '+label);
     const header=node('div','human-task-head'),tile=node('span','human-task-icon'),copy=node('div','human-task-copy');
-    tile.append(icon(codeMethod?'lock':'computer',18));
+    tile.classList.add('request-symbol');tile.append(icon(auth?'lock':'computer',20));
     const meta=node('div','human-task-meta'),status=node('span','task-badge',done?(t.outcome==='skipped'?'Skipped':'Done'):t.status==='ready'?'Resuming':'Expired');
     meta.append(node('span','human-task-bot',bot),node('span','','Computer'),status);
     const title=node('div','task-card-title');title.append(node('strong','',label));
@@ -11240,10 +11295,10 @@ function taskCards(run) {
       input.pattern=expected?`[A-Za-z0-9]{${expected}}`:'[A-Za-z0-9]{4,16}';
       input.setAttribute('aria-label',`${expected?expected+'-character ':''}Verification code for ${auth.service}`);
       rememberPrivateField(codeKey,input,'code');
-      const entry=codeSlotEntry(input,expected,true);
+      const entry=codeSlotEntry(input,expected,true,expected===6);
       const submit=document.createElement('button');submit.type='submit';submit.className='notice-primary';submit.textContent='Submit code';
       const feedback=node('p','human-task-feedback');feedback.setAttribute('role','status');
-      form.append(entry,node('p','human-task-note','The code goes directly to the computer. '+bot+' will check the sign-in.'),feedback);
+      form.append(entry,node('p','human-task-note',(expected===6?'Six digits send automatically to the computer. ':'The code goes directly to the computer. ')+bot+' will check the sign-in.'),feedback);
       codeEntry={form,submit};
       form.onsubmit=e=>{e.preventDefault();if(humanControl(t)!=='idle'||submit.disabled||!form.reportValidity())return;
         void perform(()=>privateAction(codeKey,async()=>{
@@ -11324,6 +11379,7 @@ CONNECTOR_ICONS.slack={paths:[
 ]};
 function instructionApprovalCard(a,run){
   const card=node('section','approval-card instruction-review');card.setAttribute('aria-label','Review instruction change');
+  if(a.status==='pending')card.append(requestSymbol('edit'),node('span','request-kicker','Approval needed'));
   const target=a.args.bot_name||state.bots.find(b=>b.id===a.args.bot_id)?.name||'teammate';
   card.append(node('h3','','Update '+target+'’s instructions'),node('p','muted small',a.status==='pending'?'Your one-time approval is required, including with Full access. Applies to future tasks.':a.status==='approved'?'Approved for this change. Updated instructions apply to future tasks.':'This instruction change was not approved.'));
   const changes=compactChanges(a.args.expected_instructions||'',a.args.instructions||'');animateWorkflowDetails(changes);card.append(changes);
@@ -11338,6 +11394,7 @@ function instructionApprovalCard(a,run){
 function chatEditApprovalCard(a,run){
   const card=node('section','approval-card instruction-review chat-edit-review'),before=a.args.before||{},after=a.args.after||{};
   card.setAttribute('aria-label','Review chat changes');
+  if(a.status==='pending')card.append(requestSymbol('edit'),node('span','request-kicker','Approval needed'));
   card.append(node('h3','','Update '+(a.args.chat_name||'chat')));
   for(const[key,label]of[['name','Name'],['description','Description']]){
     if(before[key]===after[key])continue;
@@ -11378,6 +11435,7 @@ function approvalCard(a,run) {
   const box=node('div','task-card approval');box.dataset.approval=a.id;
   const status=a.status||'pending',pending=status==='pending';
   const title=node('div','task-card-title');
+  if(pending)title.append(requestSymbol('lock'));
   title.append(node('strong','',pending?'Permission needed':'Task permission'),node('span','task-badge '+(status==='approved'?'done':''),status==='approved'?'Allowed once':status==='denied'?'Declined':status==='expired'?'Expired':status==='cancelled'?'Cancelled':'Needs your okay'));
   const labels={inbox_monitor_save:'Save an inbox routine',guest_exec:'Run a command',computer_open_url:'Open a page',computer_browser_task:'Use the browser',computer_click:'Click on the computer',computer_type:'Enter text',computer_key:'Press a key',computer_scroll:'Scroll',routine_create:'Create a routine',routine_update:'Update a routine',routine_control:'Manage a routine',share_file:'Share a file in chat'};
   const action=(a.tool==='claude_connector'||a.tool==='codex_connector')?(a.args.tool_name||'Connected app action').split('__').pop():a.tool==='connector_execute'?(a.args.tool_slug||'Connected app action').toLowerCase().replaceAll('_',' '):labels[a.tool]||a.tool.replaceAll('_',' ');
@@ -11444,6 +11502,7 @@ function connectorApprovalCard(a,run) {
   const box=node('div','connector-artifact connector-request approval connector-approval');box.dataset.approval=a.id;box.setAttribute('role','group');box.setAttribute('aria-label','Connector permission request');
   const args=a.args||{},status=a.status||'pending',pending=status==='pending',config=a.tool==='connector_configure',preference=config&&args.request==='source_preference';
   box.classList.toggle('connector-request-pending',pending);
+  if(preference&&pending)box.append(requestSymbol('settings'));
   const title=node('div','task-card-title connector-artifact-header');title.append(node('span','connector-eyebrow',preference?'Connector preference':'Connector approval'),node('span','task-badge '+(status==='approved'?'done':''),status==='approved'?'Approved':status==='denied'?'Denied':status==='expired'?'Expired':status==='cancelled'?'Cancelled':'Needs your okay'));box.append(title);
   const bot=state.bots.find(b=>b.id===run.bot_id)?.name||'This bot';
   let choices=[];
@@ -11469,10 +11528,10 @@ function connectorApprovalCard(a,run) {
     const action=friendly[leaf]||leaf.replace(/([a-z0-9])([A-Z])/g,'$1 $2').replaceAll('_',' ').replace(/\s+/g,' ').trim();
     box.append(node('p','task-description',action.charAt(0).toUpperCase()+action.slice(1)),node('p','muted small',args.forced?`${source} or this connector requires your approval for this specific action.`:`Allow this action once, or always allow ${bot} to use the entire ${connection?.replace(/^claude.ai /,'')||'selected'} connection, including changes.`));
     if(!claude)box.append(node('p','muted small',`Account: ${args.account_name||args.account_id||'Connected account'}`));
-    choices=args.forced?[['Allow',true,''],['Deny',false,'']]:[['Always allow',true,'always_allow'],['Allow',true,''],['Deny',false,'']];
+    choices=args.forced?[['Allow',true,''],['Deny',false,'']]:[['Allow',true,''],['Always allow',true,'always_allow'],['Deny',false,'']];
     const details=node('details','task-details');details.append(node('summary','','Action details'),node('pre','',JSON.stringify(claude?args.input:args.arguments,null,2)));box.append(details);
   }
-  if(pending){const actions=node('div','task-card-actions connector-card-actions');for(const [label,approved,choice] of choices)actions.append(button(label,async()=>{await submitApprovalDecision(a.id,{approved,choice});},approved?'primary small-button connector-request-allow':'outline-button'));box.append(actions);}
+  if(pending){const actions=node('div','task-card-actions connector-card-actions');for(const [label,approved,choice] of choices)actions.append(button(label,async()=>{await submitApprovalDecision(a.id,{approved,choice});},approved?(choice==='always_allow'&&!config?'outline-button':'primary small-button connector-request-allow'):'subtle-button'));box.append(actions);}
   return decisionReceipt(box,{key:'approval:'+a.id,title:box.querySelector('.task-description')?.textContent||'Connector approval',outcome:status==='approved'?'Allowed':status==='denied'?'Declined':status==='cancelled'?'Cancelled':'Expired',terminal:!pending});
 }
 const expandedBotConnectors=new Set();
@@ -12171,8 +12230,8 @@ async function jumpToMessage(chatId,seq,passage=''){
   const recovery=target.closest('.task-recovery-history')||target.querySelector('.task-recovery-history');if(recovery)recovery.open=true;
   const folded=target.closest('.failure-stack-earlier');if(folded)folded.open=true;
   const stack=target.matches('.connector-stack-group')?target.querySelector('.connector-stack'):target.closest('.connector-stack');
-  if(stack){stack.open=true;conversationHistory(chatId).openConnectorStacks?.add(stack.dataset.connectorStack);}
-  const call=target.querySelector('.connector-call');if(call){call.open=true;conversationHistory(chatId).openConnectorCalls?.add(target.querySelector('[data-connector-artifact]')?.dataset.connectorArtifact);}
+  if(stack){stack.revealDisclosure();conversationHistory(chatId).openConnectorStacks?.add(stack.dataset.connectorStack);}
+  const call=target.querySelector('.connector-call');if(call){call.revealDisclosure();conversationHistory(chatId).openConnectorCalls?.add(target.querySelector('[data-connector-artifact]')?.dataset.connectorArtifact);}
   chatScroll.follow=false;target.scrollIntoView({block:'center',behavior:'instant'});target.focus({preventScroll:true});captureChatAnchor();
   // The destination is reader-owned state. Loading the adjacent page can
   // replace its row; retain the cue by message identity until its timer ends.

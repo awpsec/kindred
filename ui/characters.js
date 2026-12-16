@@ -106,6 +106,8 @@ const iconPaths = {
   chevronDown: "m5 9 7 7 7-7",
   "chevrons-right": "m5 5 7 7-7 7m7-14 7 7-7 7",
   back: "m15 5-7 7 7 7",
+  alarm: "M20 13a8 8 0 1 1-16 0 8 8 0 0 1 16 0 M12 9v4l3 2 M2 6l4-4 M18 2l4 4 M7 19l-2 3 M17 19l2 3",
+  alertCircle: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M12 7v6 M12 16.5v.1",
   clock: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 6v6l4 3",
   send: "M12 20V4m-7 7 7-7 7 7",
   queue: "M3 5h18M3 12h11M3 19h8M18 14v8m-4-4h8",

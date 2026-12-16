@@ -15,6 +15,24 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  if(name==='/chats/dm-piper')return send({chat,messages:[{seq:1,sender:'user',kind:'message',text:'Keep an eye on my inbox.',created:now},...Array.from({length:15},(_,i)=>({seq:i+2,kind:'result',sender:'piper',run_id:'fail-'+(i+1),text:'Quota exhausted',created:now+i,status_notice:{label:'Task failed',text:'Quota exhausted'},interruption_hidden:i!==14||recovering,routine_incident:i===14&&!recovering?routine.incident:undefined})),...(completed?[{seq:20,kind:'result',sender:'piper',run_id:'current',text:'Checked the inbox. Two client replies need your attention.',created:now+60}]:[])]});return route.continue();});
  await p.goto(origin);try{await p.locator('.routine-incident').waitFor();}catch(e){console.error(errors,await p.locator('#notice').textContent(),await p.locator('#content').innerHTML());throw e;}assert.equal(await p.locator('.routine-incident').count(),1);assert.equal(await p.getByRole('button',{name:'Continue task',exact:true}).count(),0);assert.match(await p.locator('.routine-incident').innerText(),/15 consecutive/);
  const previewDir=process.env.KINDRED_TEST_ARTIFACTS||path.resolve('test-results');fs.mkdirSync(previewDir,{recursive:true});await p.screenshot({path:path.join(previewDir,engine+'-routine-incident.png')});
+ for(const width of [1200,320]){
+   await p.setViewportSize({width,height:900});
+   for(const layout of ['thread','reader','dock']){
+     await p.evaluate(value=>KindredChatLayout.set(value),layout);
+     const card=p.locator('.routine-incident-content');
+     const shape=await card.evaluate(el=>{
+       const css=getComputedStyle(el),actions=el.querySelector('.routine-incident-actions');
+       return {radius:css.borderRadius,rule:css.borderBottomWidth,rail:getComputedStyle(el,'::before').width,
+         fits:el.scrollWidth<=el.clientWidth+1&&actions.getBoundingClientRect().right<=el.getBoundingClientRect().right+1};
+     });
+     assert(shape.fits,JSON.stringify({width,layout,shape}));
+     assert.equal(shape.radius,layout==='dock'?'17px':'0px');
+     if(layout==='thread')assert.equal(shape.rail,'1px');
+     if(layout==='reader')assert.equal(shape.rule,'1px');
+     assert(await card.getByRole('button',{name:'Resume routine'}).isEnabled());
+   }
+ }
+ await p.setViewportSize({width:1200,height:900});
  await p.locator('#bot-details').click();const row=p.locator('#details-content [data-routine-id=inbox]');await row.getByRole('button',{name:'Review',exact:true}).click();await p.getByRole('dialog',{name:'Inbox review'}).waitFor();assert.match(await p.locator('.routine-review-dialog').innerText(),/Quota exhausted/);await p.locator('.routine-review-dialog').getByRole('button',{name:'Close',exact:true}).click();
  const options=row.getByRole('button',{name:'Options for Inbox review'});await options.focus();await p.keyboard.press('Enter');assert(await p.locator('.chat-context-menu').evaluate(n=>getComputedStyle(n).animationName==='none'));await p.keyboard.press('Escape');assert(await options.evaluate(n=>n===document.activeElement));
  await options.click();await p.locator('.chat-context-menu').getByRole('menuitem',{name:'Edit routine',exact:true}).click();await p.locator('#routine-dialog').waitFor();assert.equal(await p.locator('#routine-form').getByLabel('What should your bot do?').inputValue(),routine.prompt);await p.getByRole('button',{name:'Close routine'}).click();

@@ -1,9 +1,13 @@
 // Version 1 encrypts the entire login list, including account and site names.
-// Keep the returned unlock in the caller's dialog. Only the envelope is portable.
+// Only the encrypted envelope is portable. An unlock stays in the owner dialog.
 const encoder=new TextEncoder();
 const MAX_BYTES=512*1024, VERSION=1;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const binding=Symbol('vault binding');
+// Keep v1 readable on older devices. Older per-bot IDs disambiguate legacy
+// duplicates. New clients select by exact origin inside this profile.
+export const sharedLogin='*';
+export const websiteAccounts=(entries,origin)=>entries.filter(e=>e.origin===origin);
 
 function base64(bytes){
   let raw='';
@@ -45,7 +49,7 @@ function validateEntries(entries){
        !validOrigin(item.origin)||!validText(item.username,512)||!validText(item.password,8192)||!item.password)
       throw Error('Check the website, username and password for this login.');
     const account=JSON.stringify([item.bot,item.origin,item.username]);
-    if(ids.has(item.id.toLowerCase())||accounts.has(account))throw Error('This login is already saved for that bot.');
+    if(ids.has(item.id.toLowerCase())||accounts.has(account))throw Error('This account is already saved for this website.');
     ids.add(item.id.toLowerCase());
     accounts.add(account);
   }
@@ -119,4 +123,35 @@ export async function sealVault(record,unlocked,entries){
       .catch(()=>{throw Error('Couldn’t encrypt saved logins. Unlock the vault and try again.');});
     return {v:VERSION,salt:bound.salt,iv:base64(iv),ciphertext:base64(new Uint8Array(encrypted))};
   }finally{plaintext.fill(0);}
+}
+
+// Only a sole matching account may be approved for reuse. Capture the
+// nonexportable key separately so the grant retains no decrypted entries.
+export function loginGrant(record,unlocked,item,bot){
+  const {scope,revision}=record,{origin,id}=item;
+  const matches=websiteAccounts(unlocked.entries,origin);
+  if(matches.length!==1||matches[0].id!==id||!record.envelope||
+      unlocked[binding]?.scope!==scope||unlocked[binding]?.key!==unlocked.key||
+      record.envelope.salt!==unlocked.salt)return null;
+  return grantForKey(unlocked.key,scope,revision,bot,origin,id);
+}
+
+function grantForKey(key,scope,revision,bot,origin,id){
+  return async (record,botId,site)=>{
+    if(record?.scope!==scope||record.revision!==revision||!record.envelope||
+       botId!==bot||site?.origin!==origin)return null;
+    let plaintext;
+    try{
+      const {iv,ciphertext,v}=record.envelope;
+      if(v!==VERSION)return null;
+      const params=algorithm(scope,revision,decode(iv,12));
+      plaintext=new Uint8Array(await crypto.subtle.decrypt(params,key,decode(ciphertext,16,MAX_BYTES)));
+      const entries=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(plaintext));
+      validateEntries(entries);
+      const matches=websiteAccounts(entries,origin);
+      const entry=matches[0];
+      return matches.length===1&&entry.id===id&&!!entry.username===site.username?entry:null;
+    }catch{return null;}
+    finally{plaintext?.fill(0);}
+  };
 }

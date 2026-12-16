@@ -18,8 +18,9 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),asse
   await update(3);
   const group=document.querySelector('.connector-stack-group');check(group,'Third call was not grouped');
   for(let n=4;n<=24;n++){await update(n);check(document.querySelector('.connector-stack-group')===group,'Group remounted');check(group.querySelectorAll('.connector-collapse-ghosts').length<=1,'Animation layers accumulated');}
-  await sleep(600);check(!document.querySelector('.connector-collapse-ghosts,.is-advancing,.is-forming'),'Animation did not clean up');
-  check(group.querySelector('.connector-stack-current .connector-message').dataset.message==='25','Newest receipt not current');
+  await sleep(600);check(!document.querySelector('.connector-collapse-ghosts,.is-forming'),'Animation did not clean up');
+  check(group.querySelectorAll('.connector-stack-body>.connector-message').length===24&&group.querySelector('.connector-stack-body>.connector-message:last-child').dataset.message==='25','Missing newest receipt');
+  check(!Array.from(group.querySelectorAll('.connector-call-summary')).some(n=>n.getClientRects().length),'Duplicate row under the collapsed summary');
   check(group.querySelector('.connector-stack-summary').textContent.includes('24 tool calls'),'Summary count incorrect');
   group.querySelector('.connector-stack-summary').click();await sleep(400);check(group.querySelector('.connector-stack').open,'Disclosure did not open');
   await update(25);check(group.querySelector('.connector-stack').open,'Incoming receipt closed disclosure');

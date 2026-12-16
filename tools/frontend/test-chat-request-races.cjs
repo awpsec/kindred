@@ -22,7 +22,7 @@ const {server,token}=require('./fixtures/desktop.cjs');const {chromium,webkit}=r
  const capture=async name=>{await p.waitForTimeout(400);await p.screenshot({path:path.join(out,engine+'-'+name+'.png')});};await p.goto(origin);await p.locator('#request-tray').getByText(q.question,{exact:true}).waitFor();assert.equal(await p.locator('#content [data-question-id="choice-1"]').count(),0,'Pending choices appear once in tray');assert.equal(await p.locator('#content [data-approval="one"]').count(),0,'Pending simple approval not duplicated');assert.equal(await p.locator('#request-tray').innerText().then(t=>t.includes('1 / 3')),true);
  // One live task and ten reminders share the same activity carousel.
  await p.locator('#content .summary-progress[data-task-status=live]').waitFor({state:'attached'});
- await p.locator('#content .activity-count:visible').filter({hasText:'11 / 11'}).waitFor();
+ await p.locator('#content .activity-count:visible').filter({hasText:'11 updates'}).waitFor();
  const reminders=p.locator('#content .activity-reminder-message');
  assert.equal(await reminders.count(),records.length,'Each reminder appears once in the carousel');
  assert.equal(await p.locator('#content .activity-reminder-message:visible').count(),1,'Only the selected reminder is displayed');

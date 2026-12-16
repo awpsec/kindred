@@ -64,8 +64,13 @@ export function artifactUpdateRow(value,options={}){
  const link=chatArtifactLink(row,value,options);link.classList.add('artifact-update-link');
  link.setAttribute('aria-label',options.review?'Toggle '+value.title+' beside chat':'Open '+value.title+(value.language==='file'?', '+artifactIdentity(value).split(' · ')[0]:' in Kindred'));
  link.append(el('span','artifact-update-title',value.title));
- row.append(artifactSymbol(artifactDisplayKind(value)),el('span','artifact-update-label',options.label||'Updated artifact'),link);
- if(value.language==='file')row.append(el('small','artifact-update-identity',artifactIdentity(value)));
+ const mark=el('span','artifact-update-mark'),meta=el('div','artifact-update-meta');
+ mark.dataset.kind=artifactDisplayKind(value);mark.setAttribute('aria-hidden','true');
+ mark.append(el('span','chat-artifact-cover'),artifactSymbol(mark.dataset.kind));
+ meta.append(el('span','artifact-update-label',options.label||'Updated artifact'));
+ if(value.language==='file')meta.append(el('small','artifact-update-identity',artifactIdentity(value)));
+ meta.append(el('div','activity-pager-slot'));
+ row.append(mark,link,meta);
  if(options.review)row.append(browserLink(link.href));else link.append(workspaceIcon('external'));
  return row;
 }

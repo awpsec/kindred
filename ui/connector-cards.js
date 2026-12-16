@@ -54,7 +54,7 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
  const header=el('header','connector-artifact-header');const brand=heading(card.connection||card.connector,request?'':card.source,card.tool);
  if(request){const title=el('h3','connector-request-title',actionTitle),logo=brand.querySelector('.connector-logo');if(logo)header.append(logo);header.append(title);}else header.append(brand);
  const status=card.email_send? (card.status==='cancelled'?'Cancelled · Not sent':card.status==='completed'?'Email sent':card.status==='failed'&&card.delivery_state==='not_sent'?'Not sent: the call did not dispatch':['failed','interrupted'].includes(card.status)?'Delivery unknown. Check your Sent folder before sending again.':['approved','ready','executing'].includes(card.status)?'Sending…':'Email draft · Not sent'):card.status==='pending'&&card.email_send?'Draft · not sent':card.status==='completed'&&card.email_send?'Sent · connector confirmed':labels[card.status]||card.status;
- const stateLabel=el('span','connector-card-status status-'+card.status,status);stateLabel.setAttribute('role','status');if(inline){const meta=el('div','connector-inline-meta');stateLabel.prepend(document.createTextNode(card.status==='completed'?'✓ ':card.status==='denied'?'✗ ':''));meta.append(stateLabel,document.createTextNode(' · via '+(card.source||'Connector')+' · By '+(botName||'your bot')));root.append(meta);}else{if(request&&card.status==='pending')stateLabel.classList.add('connector-request-announcement');header.append(stateLabel);root.append(header);}
+ const stateLabel=el('span','connector-card-status status-'+card.status,status);stateLabel.setAttribute('role','status');if(inline){const meta=el('div','connector-inline-meta');stateLabel.prepend(document.createTextNode(card.status==='completed'?'✓ ':card.status==='denied'?'✗ ':''));meta.append(stateLabel,document.createTextNode(' · via '+(card.source||'Connector')+' · By '+(botName||'your bot')));root.append(meta);}else{if(request&&card.status==='pending'){stateLabel.classList.add('connector-request-announcement');stateLabel.textContent=root.classList.contains('connector-request-write')?'Approval needed':'Permission request';}header.append(stateLabel);root.append(header);}
  const operation=el('div','connector-operation');operation.append(el('span','connector-call-name',card.tool.split('__').at(-1)),el('span','',`By ${botName||'your bot'}`));if(card.kind!=='email'&&!inline&&!request)root.append(operation);
  const proposed=!slackReply&&!card.records?.length&&card.preview_records?.length&&card.status!=='completed';const shown=card.records?.length?card.records:(proposed?card.preview_records:[]);
  const content=el('div','connector-artifact-content');content.tabIndex=0;content.setAttribute('role','region');content.setAttribute('aria-label','Connector contents');root.append(content);const email=card.email||{},pending=card.status==='pending',retry=card.email_send&&['failed','interrupted'].includes(card.status);
@@ -169,7 +169,7 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
  if(emailNotice){
   if(card.review_requested){for(const b of footer.querySelectorAll('button'))if(b.textContent==='Review to send again'){b.disabled=true;b.dataset.reviewRequested='true';}content.append(el('p','muted small','A new review was requested. The earlier email is unchanged.'));}
   const model=emailReviewStates.get(card.id)||{open:false,revision:card.revision,requestId:card.id,status:card.status};emailReviewStates.set(card.id,model);
-  if(model.status!=='completed'&&card.status==='completed')model.open=false;model.status=card.status;
+  if(model.status!=='completed'&&card.status==='completed'){model.open=false;model.pinned=false;}model.status=card.status;
   root.classList.add('email-notice');header.firstChild?.remove();header.prepend(el('strong','email-notice-title',email.subject?.text||card.title));
   content.querySelector('.connector-email-subject')?.remove();
   const preview=el('div','email-notice-preview');header.after(preview);
@@ -177,8 +177,14 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
   const attachmentCount=content.querySelectorAll('.connector-attachment-chip').length;
   const terminal=card.status==='completed',mounted=document.querySelector('[data-connector-artifact="'+CSS.escape(card.id)+'"]'),settling=terminal&&mounted?.dataset.emailStatus&&mounted.dataset.emailStatus!=='completed';root.classList.toggle('email-terminal',terminal);root.dataset.emailStatus=card.status;
   const glyph=name=>button('',()=>{},'',name).querySelector('svg')||document.createDocumentFragment();
-  if(card.email_send&&!terminal)stateLabel.prepend(glyph('envelope'));
-  const toggle=el('button','icon-button email-review-toggle');toggle.type='button';toggle.onclick=event=>{if(model.open&&!model.pinned){model.pinned=true;return;}model.open=!model.open;model.pinned=model.open;model.hoverOff=!model.open;paint(event.detail!==0);if(model.open&&event.detail===0)content.focus({preventScroll:true});};
+  if(!terminal){
+   const logo=brand.querySelector('.connector-logo')||el('span','connector-logo');
+   if(!logo.childNodes.length)logo.append(glyph('envelope'));
+   header.prepend(logo);
+  }
+  const pinned=el('span','email-pinned');pinned.append(glyph('pin'),el('span','','Pinned'));header.append(pinned);
+  function reflectPin(){pinned.hidden=!model.open||!model.pinned||terminal;}
+  const toggle=el('button','icon-button email-review-toggle');toggle.type='button';toggle.onclick=event=>{if(model.open&&!model.pinned){model.pinned=true;reflectPin();return;}model.open=!model.open;model.pinned=model.open;model.hoverOff=!model.open;paint(event.detail!==0);if(model.open&&event.detail===0)content.focus({preventScroll:true});};
   const send=[...footer.children].find(b=>b.classList.contains('primary'));
   // A held draft is one card: read it, edit it, discard it or send it here.
   const quick=el('span','email-quick-actions'),draftActions=card.email_send&&pending;
@@ -186,9 +192,9 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
    const byText=text=>[...footer.children].find(b=>b.textContent===text);
    const iconize=(b,name,label)=>{if(!b)return;b.replaceChildren(glyph(name));b.className='icon-button email-icon-action email-action-'+name;b.setAttribute('aria-label',label);b.title=label;quick.append(b);};
    const edit=byText('Edit draft');
-   iconize(edit,'edit','Edit draft');edit?.append(el('span','','Edit'));iconize(byText('Decline'),'close','Discard draft');
+   iconize(edit,'edit','Edit draft');edit?.append(el('span','','Edit'));const discard=byText('Decline');iconize(discard,'close','Discard draft');discard?.append(el('span','','Discard'));
    if(edit){const openEditor=edit.onclick;edit.onclick=event=>{model.open=true;model.pinned=true;paint(false);return openEditor(event);};}
-   if(send){send.replaceChildren(glyph('send'),el('span','','Send'));send.classList.add('email-send-icon');send.setAttribute('aria-label','Send email');send.title='Send email';quick.append(send);}
+   if(send){send.replaceChildren(glyph('send'),el('span','','Send'));send.classList.add('email-send-icon');send.setAttribute('aria-label','Send email');send.title='Send email';quick.prepend(send);}
   }
   let hoverTimer=0;
   const options=el('div','email-options-panel');options.popover='auto';options.id='email-options-'+card.id;options.setAttribute('role','group');options.setAttribute('aria-label','Email options');
@@ -213,6 +219,12 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
   const final=el('div','email-review-final');if(options.children.length)final.append(more);root.append(options);
   if(pending&&previewMissing)final.append(button('Load preview',()=>act('changes',{feedback:'Load the full email draft using this same connection, then present it for my review again. Do not send it yet.'}),'outline-button email-load-preview'));
   if(send&&!quick.contains(send))quick.append(send);if(quick.children.length)final.append(quick);footer.replaceChildren(final);footer.classList.add('email-review-footer');
+  // Keep visual and keyboard order identical, with Discard away from Send.
+  if(draftActions){
+   const discard=quick.querySelector('.email-action-close');
+   if(final.contains(more))final.append(more);
+   if(discard)final.append(discard);
+  }
   header.append(toggle);
   // Pointer users expand by hovering; touch users tap the summary. Opening on
   // purpose (tap, chevron, edit) pins it until closed the same way.
@@ -227,7 +239,7 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
    if(event.composedPath().some(n=>n instanceof Element&&n.matches('button,a,input,textarea,select,summary')))return;
    clearTimeout(hoverTimer);
    if(area===footer&&!model.open)return;
-   if(model.open&&(!model.pinned||area!==header)){model.pinned=true;return;}
+   if(model.open&&(!model.pinned||area!==header)){model.pinned=true;reflectPin();return;}
    model.pinned=!model.open;model.hoverOff=model.open;setOpen(!model.open);
   });
   if(card.retry_unknown){const warning=el('p','connector-outcome-warning','This may already have been sent. Check your Sent folder before sending again.');footer.before(warning);}
@@ -237,7 +249,7 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
    const opening=model.open&&content.hidden;
    if(!model.open){content.style.removeProperty('max-height');content.classList.remove('email-review-bounded');}
    if(options.matches(':popover-open'))options.hidePopover();
-   content.hidden=!model.open;footer.hidden=terminal&&!model.open;
+   reflectPin();content.hidden=!model.open;footer.hidden=terminal&&!model.open;
    if(send)send.hidden=!card.email_send&&!model.open;
    root.classList.toggle('email-review-open',model.open);toggle.replaceChildren(glyph(model.open?'chevronUp':'chevronDown'));toggle.setAttribute('aria-label',model.open?'Hide full email':'Show full email');toggle.title=model.open?'Hide full email':'Show full email';toggle.setAttribute('aria-expanded',String(model.open));
    preview.replaceChildren();preview.hidden=model.open||terminal;

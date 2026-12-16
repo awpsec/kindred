@@ -11,13 +11,13 @@ try{
  await page.route('**/api/runs/approved-run',r=>r.fulfill({json:{run,events:[],approvals:[approval]}}));
  await page.route('**/api/chats/dm-piper*',r=>r.fulfill({json:{chat:{id:'dm-piper',name:'Piper',members:['piper']},messages:[{seq:1,sender:'user',kind:'message',text:run.prompt,created:now},{seq:2,sender:'piper',kind:'result',text:run.output,run_id:run.id,created:now+1}],page:{has_before:false,has_after:false}}}));
  await page.goto('http://127.0.0.1:'+server.address().port);
- const group=page.locator('[data-message="2"]'),receipt=group.locator('.instruction-review');
+ const group=page.locator('[data-message="2"]'),receipt=page.locator('.instruction-review');
  await receipt.waitFor();assert.equal(await page.locator('.instruction-review').count(),1);
- assert(await group.evaluate(n=>Boolean(n.querySelector('.instruction-review').compareDocumentPosition(n.querySelector('.message-row'))&Node.DOCUMENT_POSITION_FOLLOWING)));
+ assert(await group.evaluate(n=>Boolean(document.querySelector('.instruction-review').compareDocumentPosition(n.querySelector('.message-row'))&Node.DOCUMENT_POSITION_FOLLOWING)));
  assert.equal(await receipt.locator('.instruction-decision.approved svg').count(),1);
  assert.equal(await receipt.getByRole('button',{name:'Allow',exact:true}).count(),0);
  const out=process.env.KINDRED_TEST_ARTIFACTS||'/tmp/kindred-instruction-receipt';fs.mkdirSync(out,{recursive:true});
- for(const theme of ['dark','light']){await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);await group.screenshot({path:out+'/'+theme+'.png'});}
+ for(const theme of ['dark','light']){await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);await receipt.screenshot({path:out+'/'+theme+'.png'});}
 
  run.status='running';run.output='';
  await page.route('**/api/activity',r=>r.fulfill({json:{piper:{run_id:run.id,status:'running',shape:'read',label:'Reviewing results',started_at:now,run_created_at:now,server_time:Math.floor(Date.now()/1000)}}}));

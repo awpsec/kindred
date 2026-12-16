@@ -4248,7 +4248,7 @@ details.bot-connector-preferences>.bot-connectors-heading::before{top:50%;margin
 .connector-stack-summary>.icon,.connector-call-summary>.icon{flex:none;transition:transform .2s cubic-bezier(.2,.8,.2,1)}
 .connector-stack[open]:not(.is-collapsing)>.connector-stack-summary>.icon,.connector-call[open]:not(.is-collapsing)>.connector-call-summary>.icon{transform:rotate(90deg)}
 .connector-stack-body{padding:2px 0 2px 12px;margin-left:14px;border-left:1px solid var(--line);display:grid;gap:2px;max-height:55vh;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
-.connector-stack-body>.connector-message,.connector-stack-current>.connector-message{margin:0;max-width:none}
+.connector-stack-body>.connector-message{margin:0;max-width:none}
 .connector-call>.chat-disclosure-body>.connector-artifact{margin:5px 0 8px 25px;width:calc(100% - 25px)}
 .connector-call-dots{display:inline-flex;flex:none;font-weight:600;letter-spacing:1px}
 .connector-call-dots>span{animation:connector-call-dot 1.2s ease-in-out infinite}
@@ -4980,7 +4980,7 @@ details.bot-chat-section>summary::before{top:calc(50% - 7px)}
 @media(pointer:coarse){.shard-actions button{min-height:44px;min-width:44px}}
 
 
-.connector-stack-group.is-forming,.connector-stack-group.is-advancing{position:relative;overflow:hidden;transform-origin:top left}
+.connector-stack-group.is-forming{position:relative;overflow:hidden;transform-origin:top left}
 .connector-collapse-ghosts{position:absolute;inset:0;pointer-events:none}
 .connector-collapse-row{position:absolute;left:0;right:0;display:flex;align-items:center;gap:7px;padding:5px 6px;color:var(--muted);font-size:calc(12px * var(--text-scale,1));line-height:1.5;transform-origin:left center}
 .connector-collapse-row>.connector-logo{width:18px;height:18px;flex:none;border-radius:4px;font-size:9px;background:var(--panel);border:1px solid var(--line)}
@@ -6226,12 +6226,12 @@ html .shell>:is(.details-panel,.computer-panel).pane-layout-frame{
 .connection-section>p{line-height:1.5}
 .connection-section>label{display:grid;gap:7px}.connection-section>label>input{margin-top:0}
 .connection-section>.row-actions{padding-top:2px}
-.ai-account-body .connection-section .account-connector-row{padding:5px 0;border:0;min-height:30px;box-sizing:border-box}
+.ai-account-body .account-connectors .account-connector-row{padding:5px 0;border:0;min-height:30px;box-sizing:border-box}
 .account-connector-row .connector-heading{gap:8px}
 .account-connector-row .connector-heading strong{font-size:calc(13px * var(--text-scale,1));font-weight:500;line-height:20px}
 .account-connector-row .connector-logo{width:20px;height:20px;flex:0 0 20px;border-radius:4px;background:transparent;color:var(--muted);box-shadow:none}
 .account-connector-row .connector-logo svg{width:16px;height:16px}
-.ai-account-body .connection-section .account-connector-row p{margin:3px 0 0 28px;font-size:calc(12px * var(--text-scale,1));line-height:1.5}
+.ai-account-body .account-connectors .account-connector-row p{margin:3px 0 0 28px;font-size:calc(12px * var(--text-scale,1));line-height:1.5}
 @media(max-width:480px){.reminder-dismissed-time{max-width:40%;overflow:hidden;text-overflow:ellipsis}.connection-section-heading{gap:8px}.connection-section-heading>button{min-height:36px}}
 /* A reminder is a note with a schedule, rather than a generic settings form. */
 .reminder-edit-dialog{width:min(480px,calc(100vw - 28px));padding:22px;max-height:calc(100dvh - 32px);border-radius:16px}

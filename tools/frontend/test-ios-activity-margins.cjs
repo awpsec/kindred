@@ -36,24 +36,32 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   },{width,css:fs.readFileSync(path.resolve(__dirname,'../../mobile/ios/KindredCompanion/Web/MobileLayout.css'),'utf8'),js:fs.readFileSync(path.resolve(__dirname,'../../mobile/ios/KindredCompanion/Web/MobileLayout.js'),'utf8')});
   await page.goto(origin);await page.getByText('The attachments match.',{exact:false}).waitFor();assert.equal(await page.locator('.summary-progress').count(),0);await page.locator('#prompt').fill('Keep my unsent draft');
   notes=4;await page.evaluate(()=>carouselRefresh());const job=page.locator('[data-progress-group="review"]'),heading=job.locator('summary').first();await job.waitFor();assert.equal(await page.locator('.activity-pager:visible').count(),0);cases++;
-  receipts=true;await page.evaluate(()=>carouselRefresh());await page.locator('.activity-count').filter({hasText:'4 / 4'}).waitFor();assert.equal(await page.locator('.activity-receipt:visible').count(),1);assert(await page.locator('.activity-reminder-heading:visible').isVisible());assert.equal(await page.locator('.activity-dot').count(),4);cases++;
+  receipts=true;await page.evaluate(()=>carouselRefresh());await page.locator('.activity-count').filter({hasText:'4 updates'}).waitFor();assert.equal(await page.locator('.activity-receipt:visible').count(),1);assert(await page.locator('.activity-reminder-heading:visible').isVisible());assert.equal(await page.locator('.activity-option,.activity-dot').count(),0);cases++;
 
   const check=async label=>{
    await page.waitForTimeout(280);
-   const rects=await page.locator('#content>.activity-receipt:visible,#content>.activity-pager:visible,#content>.task-commentary-block:visible').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {class:n.className,left:r.left,right:r.right,width:r.width,overflow:n.scrollWidth-n.clientWidth};}));
+   const rects=await page.locator('#content>.activity-receipt:visible,#content .activity-pager:visible,#content .activity-history:visible,#content>.task-commentary-block:visible').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {class:n.className,left:r.left,right:r.right,width:r.width,overflow:n.scrollWidth-n.clientWidth};}));
    assert(rects.length>=2,label+': active item and navigation are present');
    for(const r of rects){assert(r.right<=width-(width===390?0:90)+1,label+': activity clears rail with breathing room '+JSON.stringify(r));assert(r.left>=0,label+': left stays on screen');assert(r.overflow<=1,label+': no horizontal content overflow '+JSON.stringify(r));}
    return rects;
   };
+  const pick=async i=>{
+   const toggle=page.locator('.activity-toggle:visible');
+   assert((await toggle.boundingBox()).height>=40,'Touch target for update history');
+   await toggle.click();await check('expanded update history');
+   const option=page.locator('.activity-option:visible').nth(4-i);
+   assert((await option.boundingBox()).height>=40,'Touch target for each named update');
+   await option.click();
+  };
   const widths=[];
   for(let i=1;i<=4;i++){
-   await page.getByRole('button',{name:`Show update ${i} of 4`,exact:true}).click();
+   await pick(i);
    const rects=await check('page '+i);widths.push(rects.find(r=>r.class.includes('activity-receipt')).width);
   }
   assert(Math.max(...widths)-Math.min(...widths)<1,'all activity types use the same mobile width');
-  await page.getByRole('button',{name:'Show update 1 of 4',exact:true}).click();await heading.click();await check('expanded running job');
+  await pick(1);await heading.click();await check('expanded running job');
   completed=true;await page.evaluate(()=>carouselRefresh());await check('expanded completed job');
-  await page.getByRole('button',{name:'Show update 4 of 4',exact:true}).click();await page.locator('.activity-reminder-heading:visible').click();await check('expanded reminder');
+  await pick(4);await page.locator('.activity-reminder-heading:visible').click();await check('expanded reminder');
   await page.evaluate(()=>{const a=document.querySelector('#content');a.scrollTop=0;});await check('scrolled');
   assert.equal(await page.locator('#prompt').evaluate(n=>n.value??n.innerText),'Keep my unsent draft');assert.deepEqual(errors,[]);await context.close();
  }console.log(JSON.stringify({passed:true,engine,cases,railSafeReceipts:true,expandedJob:true,expandedReminder:true}));}finally{await browser.close();server.closeAllConnections();server.close();}

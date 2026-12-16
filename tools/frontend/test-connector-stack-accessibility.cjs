@@ -35,7 +35,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   });
   if(process.env.KINDRED_TEST_CONNECTOR_BASELINE)for(const name of ['app.js','connector-cards.js'])await page.route(origin+'/'+name,r=>r.fulfill({contentType:'text/javascript',body:require('node:child_process').execFileSync('git',['show',process.env.KINDRED_TEST_CONNECTOR_BASELINE+':ui/'+name])}));
   await page.goto(origin);const stack=page.locator('.connector-stack');await stack.waitFor();
-  assert.equal(await stack.count(),1);assert.equal(await stack.locator('.connector-message').count(),3);
+  assert.equal(await stack.count(),1);assert.equal(await stack.locator('.connector-message').count(),4);
   // Keyboard interaction must expand the stack and expose every receipt.
   await stack.locator(':scope > summary').focus();await page.keyboard.press('Enter');await stack.locator('.connector-call > summary').first().click();await page.locator('[data-connector-artifact="receipt-1"]').waitFor({state:'visible'});
   assert.notEqual(await stack.getAttribute('open'),null);

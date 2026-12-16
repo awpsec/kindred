@@ -80,11 +80,18 @@ try{for(const [name,spec] of Object.entries(CASES)){
     const e=new Event('paste',{bubbles:true,cancelable:true});
     Object.defineProperty(e,'clipboardData',{value:{getData:()=> ' 2-9 99 '}});input.dispatchEvent(e);
   });
-  assert.equal(await input.inputValue(),'482913','Paste respects the code length and existing suffix');
+  assert.equal(await input.inputValue(),'4813','An overlong paste never submits a truncated code');
   task.instructions='Check the code on your device.';
   await card.getByText(task.instructions).waitFor();
-  assert.equal(await input.inputValue(),'482913','Code survives an instruction update');
-  await submit.click();
+  assert.equal(await input.inputValue(),'4813','Partial code survives an instruction update');
+  await input.fill('48AB13');assert.equal(await input.inputValue(),'48AB13','Letters require explicit submission');
+  await input.fill('4813');
+  await input.evaluate(input=>{
+    input.setSelectionRange(2,2);
+    const e=new Event('paste',{bubbles:true,cancelable:true});
+    Object.defineProperty(e,'clipboardData',{value:{getData:()=> ' 2-9 '}});input.dispatchEvent(e);
+  });
+  await page.waitForFunction(()=>document.querySelector('[data-user-task="human-step"] .verification-code-entry input').disabled);
   assert(await card.getByRole('button',{name:'Take over',exact:true}).isDisabled());
   assert(await card.getByRole('button',{name:'Skip this step',exact:true}).isDisabled());
   assert(await input.isDisabled());assert.equal(await input.inputValue(),'');
@@ -93,7 +100,7 @@ try{for(const [name,spec] of Object.entries(CASES)){
   assert.equal(await input.inputValue(),'','A rejected one-time code is not kept on screen');assert(!await submit.isDisabled(),'Submit is available again after a failure');
   assert(await card.getByRole('button',{name:'Take over',exact:true}).isVisible(),'Takeover remains available after a failed code');
   await card.screenshot({path:path.join(out,engine+'-code-rejected-light-1000.png')});
-  await input.fill('482914');await submit.click();await card.getByText('Code submitted. Verifying sign-in…').waitFor();assert.equal(codes.length,2);assert.equal(codes[1].code,'482914');}
+  await input.fill('482914');await card.getByText('Code submitted. Verifying sign-in…').waitFor();assert.equal(codes.length,2);assert.equal(codes[1].code,'482914');}
  if(name==='long'){
   const summary=card.locator('.human-task-details summary');
   await summary.click();await page.waitForTimeout(40);await summary.click();await page.waitForTimeout(40);await summary.click();await page.waitForTimeout(350);
@@ -102,7 +109,7 @@ try{for(const [name,spec] of Object.entries(CASES)){
   assert(await card.locator('.task-instructions').evaluate(n=>n.getAnimations().length===0),'Reduced motion opens instructions without animation');
  }
  if(name==='pending'){await card.getByRole('button',{name:'Take over',exact:true}).click();for(let i=0;!writes.length&&i<100;i++)await page.waitForTimeout(50);assert(writes.some(w=>w.enabled===true&&w.bot_id==='piper'),'Take over still enables takeover');}
- if(!pending){const line=card.locator('.decision-receipt-summary');assert(await line.isVisible());assert((await line.boundingBox()).height<=40,'Finished steps collapse to one line');}
+ if(!pending){const line=card.locator('.decision-receipt-summary');assert(await line.isVisible());assert((await line.boundingBox()).height<=58,'Finished steps collapse to one tappable row');}
  assert.deepEqual(errors,[]);await page.close();
 }
 console.log('Takeover request notices render in every state, theme and width; actions keep their semantics.');

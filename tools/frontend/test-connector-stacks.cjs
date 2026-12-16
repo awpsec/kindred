@@ -30,10 +30,11 @@ assert.equal(context.connectorBatches([...routineCalls.slice(0,2),{seq:4.5,sende
    return route.continue();
   });
   await page.goto(origin);const stack=page.locator('.connector-stack');await stack.waitFor();assert.equal(await stack.count(),1);
-  assert.equal(await stack.getAttribute('open'),null);assert.equal(await stack.locator('.connector-message').count(),11);
+  assert.equal(await stack.getAttribute('open'),null);assert.equal(await stack.locator('.connector-message').count(),12);
+  assert.equal(await stack.locator('.connector-call-summary:visible').count(),0);
   assert.match(await stack.locator(':scope > summary').innerText(),/12 tool calls/);
   assert.equal(await page.locator('[data-connector-artifact="card-2"]').isVisible(),false);
-  for(const seq of [14])assert(await page.locator('[data-connector-artifact="card-'+seq+'"]').isVisible());for(const seq of [13,15,16,18,19,20])assert(await page.locator('.connector-message[data-message="'+seq+'"] > .connector-call > summary').isVisible());
+  for(const seq of [14])assert(await page.locator('[data-connector-artifact="card-'+seq+'"]').isVisible());for(const seq of [15,16,18,19,20])assert(await page.locator('.connector-message[data-message="'+seq+'"] > .connector-call > summary').isVisible());
   assert.match(await page.locator('.connector-message[data-message="16"] > .connector-call > summary').innerText(),/Interrupted/);assert.equal(await page.locator('[data-connector-artifact="card-16"]').isVisible(),false);
   const failed=page.locator('.connector-message[data-message="15"] > .connector-call > summary');assert.match(await failed.innerText(),/Failed/);assert.equal(await page.locator('[data-connector-artifact="card-15"]').isVisible(),false);await failed.click();assert(await page.locator('[data-connector-artifact="card-15"] .connector-outcome-warning').isVisible());await failed.click();
   const interrupted=page.locator('.connector-message[data-message="16"] > .connector-call > summary');await interrupted.click();await page.locator('[data-connector-artifact="card-16"] .connector-outcome-warning').scrollIntoViewIfNeeded();await page.waitForFunction(()=>document.querySelector('[data-connector-artifact="card-16"] .connector-outcome-warning')?.innerText==='This lookup did not finish.');assert.equal(await page.locator('[data-connector-artifact="card-16"] .connector-outcome-warning').innerText(),'This lookup did not finish.');await interrupted.click();
@@ -42,7 +43,7 @@ assert.equal(context.connectorBatches([...routineCalls.slice(0,2),{seq:4.5,sende
   // A live update must retain nested reading state, focus and scroll position.
   const reading=await stack.evaluate(s=>{const card=s.querySelector('.connector-message'),record=card.querySelector('.connector-record');record.open=false;window.fixtureReceipt=card;const body=s.querySelector('.connector-stack-body');body.scrollTop=120;s.querySelector('summary').focus();return body.scrollTop;});
   const appended=card(22);appended.created=now+13;messages.splice(13,0,appended);await page.waitForFunction(()=>document.querySelector('.connector-stack summary')?.textContent.includes('13 tool calls'));
-  assert.notEqual(await stack.getAttribute('open'),null);assert.equal(await stack.locator('.connector-message').count(),12);
+  assert.notEqual(await stack.getAttribute('open'),null);assert.equal(await stack.locator('.connector-message').count(),13);
   assert(await stack.evaluate(s=>s.querySelector('.connector-message')===window.fixtureReceipt&&!s.querySelector('.connector-record').open&&document.activeElement===s.querySelector('summary')));
   assert.equal(await stack.locator('.connector-stack-body').evaluate(b=>b.scrollTop),reading);
   await stack.locator(':scope > summary').click();

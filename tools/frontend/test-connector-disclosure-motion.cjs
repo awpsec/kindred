@@ -10,10 +10,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await p.route(origin+'/app.js',r=>r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.resolve(__dirname,'../../ui/app.js'),'utf8')+'\nexport {renderChat,followChatLatest};'}));
   const now=Math.floor(Date.now()/1000),chat={id:'dm-piper',name:'Piper',members:['piper'],archived:false};
   const messages=[...Array.from({length:8},(_,i)=>({seq:i+7,sender:'piper',kind:'message',text:'Earlier conversation context. '.repeat(4),created:now-60+i})),{seq:1,sender:'user',kind:'message',text:'Review my files.\n\n'+'Background information.\n\n'.repeat(30),created:now},...[2,3,4,5].map(seq=>({seq,sender:'piper',kind:'connector_artifact',text:'File reviewed',run_id:'review',created:now,connector_artifact:{id:'receipt-'+seq,bot_id:'piper',kind:'task',connection:'Google Drive',connector:'googledrive',source:'Kindred',tool:'read_record',title:'File reviewed',status:'completed',revision:1,records:[{title:'Report',fields:{Result:'Reviewed the supplied report. '.repeat(20)}}]}})),{seq:6,sender:'piper',kind:'assistant',text:'Both files have been reviewed.',created:now}];
+  const sample=messages.at(-2);messages.push({...sample,seq:15,created:now+1,connector_artifact:{...sample.connector_artifact,id:'receipt-15'}});
+  messages.push({seq:16,sender:'piper',kind:'assistant',text:'Checking the final notes.',created:now+2});
   await p.route(origin+'/api/runs',r=>r.fulfill({json:[]}));
   await p.route(url=>url.pathname==='/api/chats/dm-piper',r=>r.fulfill({json:{chat,messages,page:{has_before:false,has_after:false}}}));
   await p.goto(origin);await p.locator('.connector-stack').waitFor();
-  for(const selector of ['.connector-stack','.connector-stack-current .connector-call'])for(const width of [1200,390]){
+  for(const selector of ['.connector-stack','#content>.connector-message>.connector-call'])for(const width of [1200,390]){
    await p.setViewportSize({width,height:900});
    await p.evaluate(async()=>{const app=await import('/app.js');app.followChatLatest();await app.renderChat(true,'cached');});
    await p.locator(selector+'>summary').scrollIntoViewIfNeeded();
@@ -21,7 +23,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    await p.locator('#content').evaluate(n=>{n.dispatchEvent(new WheelEvent('wheel',{deltaY:-120,bubbles:true}));n.scrollTop-=120;});await p.waitForTimeout(100);
    for(const opening of [true,false]){
     const frames=await p.evaluate(async selector=>{
-     const app=await import('/app.js'),details=document.querySelector(selector),summary=details.querySelector('summary'),next=document.querySelector('#content>[data-message="6"]');
+     const app=await import('/app.js'),details=document.querySelector(selector),summary=details.querySelector('summary'),next=details.closest('#content>article').nextElementSibling;
      const sample=()=>({top:summary.getBoundingClientRect().top,next:next.getBoundingClientRect().top,height:details.getBoundingClientRect().height});
      const frames=[sample()];summary.click();
      // Inspect the actual animation at fixed offsets; overloaded headless
@@ -50,7 +52,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   for(const width of [1200,390]){
    await p.setViewportSize({width,height:900});
    await p.evaluate(async()=>{const app=await import('/app.js');app.followChatLatest();});await p.waitForTimeout(100);
-   const latest=p.locator('.connector-stack-current .connector-call');
+   const latest=p.locator('#content>.connector-message>.connector-call');
    for(const opening of [true,false]){
     await latest.locator('summary').click();await p.waitForTimeout(400);
     assert.equal(await latest.evaluate(n=>n.open),opening);

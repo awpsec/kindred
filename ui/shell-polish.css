@@ -291,21 +291,6 @@ html:not([data-kindred-ios]) #content>:is(.activity-receipt,.task-commentary-blo
   width:min(560px,100%);margin-inline:0 auto;
 }
 html:not([data-kindred-ios]) #content>.task-activity.task-gather.activity-receipt {margin-inline:0 auto}
-#content>.task-activity.task-gather.activity-receipt .summary-progress-heading {
-  border-radius:15px;box-shadow:0 2px 5px #0000000f;background:color-mix(in srgb,var(--surface) 48%,transparent);
-}
-#content>.task-activity.task-gather.activity-receipt .summary-progress-chevron {
-  opacity:1;transform:rotate(180deg);color:var(--muted);
-}
-#content>.task-activity.task-gather.activity-receipt:has(>.summary-progress-disclosure[open]) .summary-progress-chevron {transform:none}
-#content>.task-activity.task-gather.activity-receipt[data-task-status=live] .summary-progress-live-status {
-  display:block;
-}
-#content>.task-activity.task-gather.activity-receipt[data-task-status=live] .summary-progress-live-status::before {
-  content:"";display:inline-block;vertical-align:-1px;width:10px;height:10px;
-  border-radius:50%;border:2px solid var(--every-live);border-left-color:var(--line);margin-inline-end:7px;
-}
-
 /* A local illustration shared with the Appearance sample. No artifact
    content needs to load or execute to show a cover in the transcript. */
 .chat-artifact-cover,
@@ -793,4 +778,514 @@ html[data-motion=off] :is(.composer-menu,.message-action-menu,.command-options,.
   .appearance-settings .appearance-preview {padding:12px}
   .appearance-time {display:none}
   .appearance-report>.icon {display:none}
+}
+
+
+/* Chat cards follow the same device layout, text size and theme as messages.
+   Dock stacks panels, Thread keeps a timeline, Reader uses inline rows. */
+:root{
+  --kc-surface:color-mix(in srgb,var(--fg) 4.5%,var(--bg));
+  --kc-line:color-mix(in srgb,var(--fg) 11%,var(--bg));
+  --kc-muted:color-mix(in srgb,var(--fg) 13%,var(--muted));
+  --kc-title:var(--every-name);--kc-detail:var(--every-preview);--kc-label:var(--every-label);
+  --kc-accent:var(--every-unread);--kc-amber:var(--every-review);--kc-green:var(--every-live);
+  --kc-pad:15px;--kc-gap:13px;--kc-rail:18px;--kc-radius:17px;--kc-tap:var(--every-target);
+  --kc-ease:cubic-bezier(.2,.8,.2,1);
+}
+:root[data-theme=light]{--kc-surface:#fff}
+@media(pointer:coarse){:root{--kc-tap:44px}}
+@media(max-width:600px){:root{--kc-pad:12px;--kc-gap:10px;--kc-rail:16px}}
+
+
+/* The whole row stays clickable, except the independent history and
+   browser controls. File names can wrap without moving either control. */
+#content :is(.artifact-update-row,.activity-reminder-heading,.activity-receipt.collaboration-link,.task-gather .summary-progress-heading,.routine-incident-content){
+  box-sizing:border-box;position:relative;display:flex;align-items:center;gap:var(--kc-gap);
+  border:1px solid var(--kc-line);border-radius:var(--kc-radius);padding:var(--kc-pad);
+  min-width:0;min-height:60px;width:100%;text-align:start;
+  background:var(--kc-surface);color:var(--fg);font-size:var(--kc-title);line-height:1.42;
+}
+#content .artifact-update-message .artifact-update-row{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto auto;
+  gap:1px var(--kc-gap);padding-block:11px;
+}
+#content .artifact-update-mark{grid-row:1/3;display:grid;place-items:center}
+.artifact-update-mark .chat-artifact-cover{width:62px;height:50px;border-radius:10px}
+.artifact-update-mark:is([data-kind=app],[data-kind=sheet]) .chat-artifact-cover{filter:hue-rotate(156deg)}
+#content .artifact-update-mark>.artifact-kind-icon{display:none}
+#content .artifact-update-link{grid-area:1/2;align-self:end;color:inherit;font-weight:590;line-height:1.34;min-width:0}
+#content .artifact-update-title{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#content .artifact-update-link::after{content:'';position:absolute;inset:0;border-radius:var(--kc-radius)}
+#content .artifact-update-link:focus-visible{outline:none}
+#content .artifact-update-link:focus-visible::after{outline:2px solid var(--kc-accent);outline-offset:2px}
+#content .artifact-update-link>svg{display:none}
+#content .artifact-update-meta{grid-area:2/2;align-self:start;display:flex;align-items:center;gap:2px 8px;flex-wrap:wrap;min-width:0;color:var(--kc-muted);font-size:var(--kc-label)}
+#content .artifact-update-identity{font:inherit;max-width:100%}
+#content .artifact-update-meta:has(.activity-toggle) .artifact-update-label{display:none}
+#content .artifact-update-row>.artifact-browser-link{grid-area:1/3/3;position:relative;min-width:var(--kc-tap);min-height:var(--kc-tap)}
+#content .activity-reminder-heading,#content .activity-receipt.collaboration-link{font-weight:560;overflow-wrap:anywhere}
+#content .activity-reminder-when{font-size:var(--kc-label);font-weight:400;color:var(--kc-muted)}
+#content .activity-reminder-back{left:var(--kc-pad)}
+#content .activity-receipt.collaboration-link>svg:last-child{flex:none;margin-inline-start:auto;color:var(--kc-muted)}
+#content .activity-receipt.collaboration-link>svg:first-child,#content .activity-reminder-heading>svg{flex:none;color:var(--kc-accent)}
+
+/* Job controls share the heading in every state. The Stop target stays
+   separate from the disclosure and doesn't need hover on a touch screen. */
+#content .task-gather .summary-progress-heading{
+  display:grid;grid-template-columns:38px minmax(0,1fr) auto 12px;grid-template-rows:auto auto;
+  gap:2px var(--kc-gap);filter:none;box-shadow:0 2px 5px #0000000f;min-height:70px;
+}
+#content .task-gather[data-task-status] .summary-progress-heading{padding-inline-end:calc(var(--kc-tap) + var(--kc-pad) + 10px)}
+#content .task-gather .summary-progress-avatar{grid-area:1/1/3;justify-self:center;align-self:center}
+#content .task-gather[data-task-status] .summary-progress-avatar{outline:2px solid var(--kc-green);outline-offset:2px;border-radius:50%}
+#content .task-gather .summary-progress-task{grid-area:1/2;min-width:0;font-weight:590;line-height:1.38;overflow-wrap:anywhere;white-space:normal}
+#content .task-gather .summary-progress-live-status{
+  grid-area:2/2;display:block;min-width:0;font-size:var(--kc-label);margin:0;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--kc-muted);
+}
+#content .task-gather .summary-progress-live-status::before,#content .task-gather .summary-progress-time::before{display:none}
+#content .task-gather .summary-progress-time{grid-area:1/3/3;align-self:center;font-size:var(--kc-label);margin:0;font-variant-numeric:tabular-nums}
+#content .task-gather .summary-progress-chevron{grid-area:1/4/3;display:flex;justify-content:center;align-items:center;transform:none;position:static;color:var(--kc-muted)}
+#content .task-gather .summary-progress-disclosure:not([open]) .summary-progress-chevron{transform:rotate(-90deg)}
+#content .task-gather>.work-stop{
+  display:grid;place-items:center;width:var(--kc-tap);height:var(--kc-tap);opacity:1;pointer-events:auto;
+  right:var(--kc-pad);top:calc(24px + var(--kc-pad) - var(--kc-tap)/2);border-radius:50%;background:var(--hover);color:var(--fg);
+}
+#content .task-gather>.work-stop>svg{fill:currentColor;width:17px;height:17px}
+#content .task-gather>.work-stop:is(:hover,:focus-visible){background:var(--selected)}
+#content .task-gather>.work-stop:disabled{opacity:.55}
+.summary-progress-stages{
+  grid-area:3/2;appearance:none;-webkit-appearance:none;display:block;overflow:hidden;
+  width:min(100%,330px);min-width:0;height:3px;border:0;border-radius:6px;background:var(--kc-line);
+  color:var(--kc-green);accent-color:var(--kc-green);margin:5px 0 0;
+}
+.summary-progress-stages::-webkit-progress-bar{background:transparent}
+.summary-progress-stages::-webkit-progress-value{background:var(--kc-green);border-radius:6px}
+.summary-progress-stages::-moz-progress-bar{background:var(--kc-green);border-radius:6px}
+
+/* A failed routine keeps its own reason and retry state. Older attempts
+   are still accessible from the grouped history above it. */
+#content .routine-incident{container-type:inline-size}
+#content .routine-incident .routine-incident-content{flex-wrap:wrap}
+#content .routine-mark{flex:none;width:46px;height:46px;display:grid;place-items:center;border-radius:13px;background:color-mix(in srgb,var(--kc-amber) 11%,transparent);color:var(--kc-amber)}
+#content .chat-status-notice{min-width:0;font-size:var(--kc-detail);color:var(--kc-muted);overflow-wrap:anywhere}
+#content .chat-status-label{display:flex;gap:4px 10px;flex-wrap:wrap;align-items:center;color:var(--fg);font-size:var(--kc-title);font-weight:590;letter-spacing:normal}
+#content .routine-incident-content>.chat-status-notice{border:0;padding:0;flex:1 1 13em;gap:3px}
+#content .routine-incident-content .chat-status-copy{font-size:var(--kc-label)}
+#content .routine-outcome{display:inline-flex;align-items:center;gap:4px;font-size:var(--kc-label);color:var(--kc-amber);font-weight:500}
+#content .routine-incident-actions{margin:0;align-items:center;gap:6px}
+#content :is(.routine-incident-actions button,.provider-retry-button,.continue-task-trigger){
+  min-height:var(--kc-tap);gap:6px;font-size:var(--kc-label);padding:6px 11px;border-radius:10px;font-weight:520;
+}
+#content .routine-retry{display:inline-flex;align-items:center;justify-content:center;border:none;background:var(--fg);color:var(--bg);cursor:pointer}
+#content .routine-retry:disabled{opacity:.72;cursor:default}
+#content .routine-retry>svg{width:15px;height:15px;flex:none}
+#content .routine-retry:not(:disabled):hover{filter:brightness(.92)}
+#content :is(.failure-stack-earlier,.past-interruption)>summary{min-height:var(--kc-tap);font-size:var(--kc-label);color:var(--kc-muted)}
+#content .failure-stack-item.same-reason .routine-incident-content{min-height:0;gap:8px}
+#content .failure-stack-item.same-reason .routine-mark{display:none}
+#content :is(.failure-stack-item,.past-interruption-body) .routine-incident-content{padding:6px 0;border:0;background:none}
+#content .provider-retry-notice{font-size:var(--kc-detail);color:var(--kc-muted)}
+#content .chat-status-group[data-failure=task]:has(>.chat-status-notice,>.provider-retry-notice){
+  box-sizing:border-box;max-width:min(100%,560px);padding:var(--kc-pad);
+  background:var(--kc-surface);border:1px solid var(--kc-line);border-radius:var(--kc-radius);
+}
+[data-chat-layout=thread] #content .chat-status-group[data-failure=task]:has(>.chat-status-notice,>.provider-retry-notice){
+  background:none;border:0;border-radius:0;border-inline-start:1px solid var(--kc-line);padding-block:6px;
+}
+[data-chat-layout=reader] #content .chat-status-group[data-failure=task]:has(>.chat-status-notice,>.provider-retry-notice){
+  background:none;border:0;border-radius:0;border-bottom:1px solid var(--kc-line);padding:10px 0;
+}
+#content .provider-retry-notice .icon{color:var(--kc-amber);vertical-align:-3px;margin-inline-end:7px}
+#content .chat-status-group[data-failure=task]>.chat-status-notice{border-color:var(--kc-amber)}
+#content :is(.chat-connection-card,.bot-draft-card,.planning-card:not(.reminder-card),.visual-panel){
+  border-radius:var(--kc-radius);border:1px solid var(--kc-line);background:var(--kc-surface);font-size:var(--kc-detail);
+}
+html:not([data-kindred-ios]) #content :is(.routine-incident-content,.chat-connection-card,.bot-draft-card,.planning-card:not(.reminder-card)){
+  max-width:560px;
+}
+@container (max-width:490px){
+  #content .routine-incident-content>.chat-status-notice{flex-basis:55%}
+  #content .routine-incident-actions{width:100%;justify-content:flex-end}
+  #content .routine-mark{width:34px;height:34px;border-radius:10px}
+}
+
+/* Timeline and inline share the reading surface with the transcript. */
+:is([data-chat-layout=thread],[data-chat-layout=reader]) #content :is(.artifact-update-row,.activity-reminder-heading,.activity-receipt.collaboration-link,.task-gather .summary-progress-heading,.routine-incident-content,.chat-connection-card,.bot-draft-card,.planning-card:not(.reminder-card),.visual-panel){
+  padding-inline:0;background:transparent;border:none;border-radius:0;box-shadow:none;
+}
+:is([data-chat-layout=thread],[data-chat-layout=reader]) #content .routine-retry{background:color-mix(in srgb,var(--kc-amber) 11%,transparent);color:var(--kc-amber)}
+:is([data-chat-layout=thread],[data-chat-layout=reader]) #content .task-gather>.work-stop{right:0}
+:is([data-chat-layout=thread],[data-chat-layout=reader]) #content .activity-reminder-back{left:0}
+[data-chat-layout=thread] #content :is(.routine-incident-content,.activity-reminder-heading,.activity-receipt.collaboration-link,.task-gather .summary-progress-heading,.artifact-update-row){
+  --mark:calc(var(--kc-rail)*2 + 1px);column-gap:var(--kc-gap);
+}
+[data-chat-layout=thread] #content :is(.routine-incident-content,.artifact-update-row,.task-gather .summary-progress-heading)::before{
+  content:'';display:block;pointer-events:none;position:absolute;left:var(--kc-rail);top:calc(50% + 24px);bottom:-13px;width:1px;background:var(--kc-line);
+}
+[data-chat-layout=thread] #content .routine-incident-content{align-items:flex-start}
+[data-chat-layout=thread] #content .routine-incident-content::before{top:calc(var(--kc-pad) + var(--mark) + 6px)}
+[data-chat-layout=thread] #content .routine-mark{width:var(--mark);height:var(--mark);border-radius:50%}
+[data-chat-layout=thread] #content .routine-incident-actions{width:100%;justify-content:start;padding-inline-start:calc(var(--mark) + var(--kc-gap))}
+[data-chat-layout=thread] #content .artifact-update-mark .chat-artifact-cover{width:var(--mark);height:var(--mark)}
+[data-chat-layout=thread] #content .task-gather .summary-progress-heading{grid-template-columns:var(--mark) minmax(0,1fr) auto 12px}
+[data-chat-layout=thread] #content :is(.activity-reminder-heading>svg,.activity-reminder-back,.collaboration-link>svg:first-child){width:var(--mark);justify-content:center}
+[data-chat-layout=thread] #content :is(.chat-connection-card,.bot-draft-card,.planning-card:not(.reminder-card),.visual-panel){border-inline-start:1px solid var(--kc-line);padding-inline-start:var(--kc-pad)}
+[data-chat-layout=reader] #content :is(.artifact-update-row,.activity-reminder-heading,.activity-receipt.collaboration-link,.routine-incident-content,.chat-connection-card,.bot-draft-card,.planning-card:not(.reminder-card),.visual-panel){
+  min-height:52px;padding-block:10px;border-bottom:1px solid var(--kc-line);column-gap:10px;
+}
+[data-chat-layout=reader] #content :is(.routine-mark,.artifact-update-mark){background:none;width:22px;height:22px}
+[data-chat-layout=reader] #content .artifact-update-mark .chat-artifact-cover{display:none}
+[data-chat-layout=reader] #content .artifact-update-mark .artifact-kind-icon{display:block;width:19px;height:19px;color:var(--fg)}
+[data-chat-layout=reader] #content .task-gather .summary-progress-heading{grid-template-columns:22px minmax(0,1fr) auto 12px;column-gap:10px}
+[data-chat-layout=reader] #content .task-gather .summary-progress-avatar{transform:scale(.51)}
+[data-chat-layout=reader] #content :is(.artifact-update-link,.routine-incident-content .chat-status-label){font-size:var(--every-preview)}
+#content .artifact-update-message{container-type:inline-size}
+@container (min-width:445px){
+  [data-chat-layout=reader] #content .artifact-update-row{grid-template-columns:auto minmax(0,1fr) auto auto;grid-template-rows:auto}
+  [data-chat-layout=reader] #content .artifact-update-mark{grid-row:1}
+  [data-chat-layout=reader] #content .artifact-update-link{align-self:center}
+  [data-chat-layout=reader] #content .artifact-update-meta{grid-area:1/3;align-self:center}
+  [data-chat-layout=reader] #content .artifact-update-row>.artifact-browser-link{grid-area:1/4}
+}
+@container (max-width:380px){
+  #content .artifact-update-mark .chat-artifact-cover{width:40px;height:40px}
+  #content .task-gather .summary-progress-heading{column-gap:6px}
+  #content .task-gather .summary-progress-time{grid-row:1}
+  #content .task-gather .summary-progress-live-status{grid-column:2/4}
+}
+@media(prefers-reduced-motion:no-preference){
+  :root:not([data-motion=off],[data-page-hidden]) #content .routine-retry[aria-busy=true]>svg{animation:kc-spin 1.2s linear infinite}
+}
+@keyframes kc-spin{to{transform:rotate(360deg)}}
+
+/* Browser credentials stay in the private, lockable owner dialog. */
+.vault-dialog{border-radius:var(--kc-radius);border:1px solid var(--kc-line)}
+.vault-dialog .vault-intro:has(.vault-site-icon){border:0;background:none;padding:0 0 3px}
+.vault-site-icon{color:var(--kc-accent);background:color-mix(in srgb,var(--kc-accent) 12%,transparent)}
+.vault-site-icon img{display:block;width:23px;height:23px;object-fit:contain}
+.vault-dialog .vault-choice{width:100%;min-height:var(--kc-tap);text-align:start;color:var(--fg);font-size:var(--kc-detail)}
+.vault-choice>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.vault-dialog .vault-choice svg{flex:none;color:var(--kc-muted)}
+.vault-dialog .vault-check{padding:4px 0;border:none;background:none;min-height:var(--kc-tap);line-height:1.42}
+.vault-dialog .vault-form>div:has(>.vault-passphrase){display:grid;gap:10px}
+.vault-signing{display:flex;align-items:center;gap:10px;padding-block:8px;color:var(--kc-muted);font-size:var(--kc-detail)}
+.vault-signing svg{color:var(--kc-accent)}
+@media(prefers-reduced-motion:no-preference){
+  :root:not([data-motion=off],[data-page-hidden]) .vault-signing svg{animation:kc-spin 950ms linear infinite}
+}
+
+/* A single disclosure replaces the arrows and dots. Artifact updates keep
+   this in the metadata line. Other receipts have their own full-width lane. */
+#content .activity-pager-slot:empty {display:none}
+#content .activity-pager-slot {position:relative;z-index:1;min-width:0}
+#content .activity-pager {
+  display:flex;align-items:center;gap:0 10px;flex-wrap:wrap;min-width:0;
+  color:var(--kc-muted);font-size:var(--kc-label);line-height:1.4;
+}
+#content>.activity-pager {margin-block:-8px 14px}
+#content .activity-pager[hidden],#content .activity-new[hidden],#content .activity-history[hidden] {display:none}
+#content :is(.activity-toggle,.activity-new,.activity-option) {
+  display:flex;align-items:center;justify-content:flex-start;gap:4px;
+  min-height:var(--kc-tap);min-width:0;max-width:100%;margin:0;border:0;
+  padding:3px 6px;border-radius:8px;background:transparent;color:inherit;
+  font:inherit;font-weight:500;text-align:start;cursor:pointer;
+  transition:background-color 140ms var(--kc-ease),color 140ms var(--kc-ease);
+}
+#content .activity-toggle {margin-inline-start:-6px;max-width:calc(100% + 6px);white-space:nowrap}
+#content .activity-toggle svg {flex:none;transform:rotate(90deg);transition:transform 180ms var(--kc-ease)}
+#content .activity-toggle[aria-expanded=true] svg {transform:rotate(-90deg)}
+#content .activity-toggle[aria-expanded=true] {color:var(--fg)}
+#content .activity-new {color:var(--kc-accent);background:color-mix(in srgb,currentColor 9%,transparent)}
+#content :is(.activity-toggle,.activity-new,.activity-option):focus-visible {outline:2px solid var(--kc-accent);outline-offset:-2px}
+#content .activity-history {
+  display:block;flex:1 0 100%;box-sizing:border-box;width:100%;min-width:0;max-width:100%;
+  margin-top:5px;padding-block:8px 2px;border-top:1px solid var(--kc-line);
+  color:var(--kc-muted);font-size:var(--kc-label);line-height:1.4;
+}
+/* Keep the disclosure inside the Dock surface and alongside the Thread rail. */
+[data-chat-layout=dock] #content .artifact-update-row:has(+.activity-history:not([hidden])) {
+  border-end-start-radius:0;border-end-end-radius:0;
+}
+[data-chat-layout=dock] #content .artifact-update-message>.activity-history {
+  margin:0;padding:8px var(--kc-pad) 10px;background:var(--kc-surface);
+  border:1px solid var(--kc-line);border-top:none;border-radius:0 0 var(--kc-radius) var(--kc-radius);
+}
+[data-chat-layout=thread] #content>.activity-pager {box-sizing:border-box;padding-inline-start:calc(var(--kc-rail)*2 + 1px + var(--kc-gap))}
+[data-chat-layout=thread] #content .artifact-update-message>.activity-history {
+  width:auto;margin-inline-start:calc(var(--kc-rail)*2 + 1px + var(--kc-gap));position:relative;
+}
+[data-chat-layout=thread] #content .artifact-update-message>.activity-history::before {
+  content:'';position:absolute;inset-inline-start:calc(-1 * var(--kc-rail) - var(--kc-gap) - 1px);
+  top:-6px;bottom:-8px;width:1px;background:var(--kc-line);
+}
+[data-chat-layout=reader] #content .artifact-update-message>.activity-history {margin-top:0;border-top:none}
+#content .activity-history-head {
+  display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:2px 8px;
+  padding:2px 8px 7px;font-weight:500;font-variant-numeric:tabular-nums;
+}
+#content .activity-options {max-height:min(36vh,256px);overflow:auto;scroll-padding-block:3px}
+#content .activity-option {width:100%;gap:9px;padding:6px 8px;font-weight:400}
+#content .activity-option>svg {flex:none}
+#content .activity-option-name {flex:1;min-width:0;overflow-wrap:anywhere;color:var(--fg)}
+#content .activity-option time {font-size:.94em;font-variant-numeric:tabular-nums;white-space:nowrap}
+#content .activity-option[aria-current=true] {background:color-mix(in srgb,var(--fg) 6%,transparent)}
+#content .activity-option[aria-current=true]>svg:last-child {color:var(--kc-green)}
+#content .activity-option[aria-current=false]>svg:last-child {visibility:hidden}
+@media (hover:hover) {
+  #content :is(.activity-toggle,.activity-new,.activity-option):hover {color:var(--fg);background:color-mix(in srgb,var(--fg) 8%,transparent)}
+}
+@media (prefers-reduced-motion:reduce) {
+  #content :is(.activity-toggle,.activity-toggle svg,.activity-option,.activity-new) {transition:none}
+}
+:root[data-motion=off] #content :is(.activity-toggle,.activity-toggle svg,.activity-option,.activity-new) {transition:none}
+
+/* A batch owns all of its receipts. Keep the latest status in the header
+   even when another service finishes first. */
+#content :is(.connector-stack-summary,.task-connector-heading,.connector-call-summary,.connector-collapse-row) {
+  width:fit-content;max-width:100%;min-height:var(--kc-tap);gap:7px;
+  padding:4px 6px;border-radius:9px;color:var(--kc-muted);font-size:var(--kc-label);
+  line-height:1.42;transition:background-color 140ms var(--kc-ease),color 140ms var(--kc-ease);
+}
+#content :is(.connector-stack-summary,.task-connector-heading,.connector-call-summary)>.icon {
+  width:14px;height:14px;color:var(--kc-muted);transition:transform 180ms var(--kc-ease);
+}
+#content :is(.connector-stack-summary,.task-connector-heading) {font-weight:500}
+#content .connector-stack-logos {align-items:center}
+#content :is(.connector-stack-logos,.connector-call-summary,.connector-collapse-row)>.connector-logo {
+  width:17px;height:17px;background:transparent;border:0;color:var(--kc-muted);
+}
+#content :is(.connector-stack-logos,.connector-call-summary,.connector-collapse-row)>.connector-logo svg {width:16px;height:16px}
+#content .connector-stack-copy {overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#content .connector-stack-copy>span {display:inline-block;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
+@media (max-width:520px) {
+  #content .connector-stack-failures+.connector-stack-active {display:block}
+  #content .connector-stack-failures+.connector-stack-active>.connector-stack-separator {display:none}
+}
+#content .connector-call-tool {color:var(--muted)}
+#content :is(.connector-stack-failures,.connector-call-summary.has-issue) {color:var(--kc-amber)}
+#content .connector-stack-body {border-color:var(--kc-line);padding-block:3px;grid-template-columns:minmax(0,1fr)}
+#content .connector-call>.chat-disclosure-body>.connector-inline {font-size:var(--kc-label)}
+#content .connector-stack-body .connector-call-summary {width:100%}
+#content .connector-stack-body .connector-call-summary>.icon {margin-inline-start:auto}
+:where([data-chat-layout=dock]) #content :is(.connector-stack-summary,.connector-message>.connector-call>.connector-call-summary,.connector-collapse-row) {
+  padding-inline:9px;border-radius:12px;
+}
+:where([data-chat-layout=dock]) #content>.connector-stack-group .connector-stack-summary,
+:where([data-chat-layout=dock]) #content>:where(.connector-message)>.connector-call>.connector-call-summary,
+:where([data-chat-layout=dock]) #content .connector-collapse-row {
+  background:var(--kc-surface);box-shadow:inset 0 0 0 1px var(--kc-line);
+}
+[data-chat-layout=reader] #content :is(.connector-stack-summary,.connector-collapse-row),
+[data-chat-layout=reader] #content>.connector-message>.connector-call>.connector-call-summary {padding-inline-start:0}
+[data-chat-layout=thread] #content :is(.connector-stack-summary,.connector-collapse-row),
+[data-chat-layout=thread] #content>.connector-message>.connector-call>.connector-call-summary {
+  padding-inline-start:0;column-gap:calc(2 * var(--kc-rail) - 22px);
+}
+[data-chat-layout=thread] #content .connector-stack-summary>.connector-stack-logos,
+[data-chat-layout=thread] #content>.connector-message>.connector-call>.connector-call-summary>.connector-logo,
+[data-chat-layout=thread] #content .connector-collapse-row>.connector-logo {
+  width:calc(2 * var(--kc-rail));justify-content:center;gap:0;
+}
+[data-chat-layout=thread] #content .connector-stack-summary .connector-logo+.connector-logo {
+  margin-inline-start:-7px;border-radius:50%;background:var(--bg);
+}
+[data-chat-layout=thread] #content .connector-stack-body {margin-inline-start:var(--kc-rail)}
+#content :is(.connector-call-summary,.task-connector-heading,.connector-stack-summary):focus-visible {outline:2px solid var(--kc-accent);outline-offset:1px}
+@media (hover:hover) {
+  #content :is(.connector-stack-summary,.task-connector-heading,.connector-call-summary):hover {background-color:var(--hover);color:var(--fg)}
+  #content .connector-call-summary.has-issue:hover {color:var(--kc-amber)}
+}
+:root[data-motion=off] #content :is(.connector-stack-summary,.task-connector-heading,.connector-call-summary,.connector-collapse-row),
+:root[data-motion=off] #content :is(.connector-stack-summary,.task-connector-heading,.connector-call-summary)>.icon {transition:none}
+@media (prefers-reduced-motion:reduce) {
+  #content :is(.connector-stack-summary,.task-connector-heading,.connector-call-summary,.connector-collapse-row),
+  #content :is(.connector-stack-summary,.task-connector-heading,.connector-call-summary)>.icon {transition:none}
+}
+
+/* Shared request cards, including the owner-only inputs. Keep the request
+   tray in the composer, and the full task and rich previews in the chat. */
+#content :is(.secret-card,.human-task,.approval-card,.task-card:where(.approval),.connector-request,.email-notice,.decision-receipt),#request-tray{
+  --request-tone:var(--kc-accent);
+  --request-size:42px;--request-pad:var(--kc-pad);--request-top:var(--kc-pad);
+  --request-indent:calc(var(--request-size) + var(--kc-gap));
+  --request-back:color-mix(in srgb,var(--fg) 5%,transparent);
+  --request-tap:var(--kc-tap);
+  box-sizing:border-box;border:1px solid var(--kc-line);background:var(--kc-surface);border-radius:var(--kc-radius);box-shadow:none;
+  color:var(--fg);font-size:var(--kc-label);line-height:1.5;overflow-wrap:anywhere;text-align:start;
+}
+#content :is(.secret-card,.human-task,.approval-card,.task-card:where(.approval),.connector-request,.email-notice,.decision-receipt){
+  position:relative;width:100%;max-width:100%;min-width:0;margin:0;
+  padding:var(--request-top) var(--request-pad) var(--request-top) calc(var(--request-pad) + var(--request-indent));
+}
+#content :is(.connector-request-write,.email-notice,.instruction-review){--request-tone:var(--kc-amber)}
+#content .human-task[data-control=local]{--request-tone:var(--kc-green)}
+#content .email-notice{padding-inline-start:var(--request-pad);container:request-email / inline-size}
+#content .email-notice:not(.email-terminal)>.connector-artifact-header{padding-inline-start:var(--request-indent)}
+#content :is(.request-symbol,.connector-request>.connector-heading>.connector-logo,.connector-request>.connector-artifact-header>.connector-logo,.email-notice>.connector-artifact-header>.connector-logo),#request-tray .request-symbol{
+  display:grid;place-items:center;position:absolute;left:var(--request-pad);top:var(--request-top);width:var(--request-size);height:var(--request-size);
+  flex:none;color:var(--request-tone);border-radius:13px;background:color-mix(in srgb,var(--request-tone) 11%,transparent);box-shadow:none;font-size:var(--kc-label);
+}
+#content :is(.connector-request>.connector-heading,.connector-request>.connector-artifact-header,.email-notice>.connector-artifact-header)>.connector-logo{
+  background:var(--request-back);color:var(--soft);box-shadow:inset 0 0 0 1px var(--kc-line);
+}
+#content :is(.connector-request,.email-notice) .connector-logo svg{width:21px;height:21px}
+#content :is(.secret-card-head,.human-task-head,.connector-request>.connector-artifact-header,.task-card:where(.approval)>.task-card-title){
+  display:flex;flex-direction:column;align-items:stretch;gap:2px;margin:0;min-height:var(--request-size);
+}
+#content .task-card:where(.approval)>.task-card-title>.task-badge{order:-1}
+#content :is(.request-kicker,.secret-card-badge,.connector-request>.connector-artifact-header>.connector-card-status,.task-card:where(.approval)>.task-card-title>.task-badge,.connector-approval .connector-eyebrow,.human-task .human-task-meta .task-badge){
+  display:block;position:static;clip-path:none;width:auto;height:auto;margin:0;padding:0;border:0;background:none;
+  color:var(--request-tone);font-size:var(--kc-label);line-height:1.4;white-space:normal;text-transform:none;letter-spacing:normal;font-weight:520;
+}
+#content :is(.secret-card-title,.task-card-title>strong,.approval-card>h3,.connector-request .connector-request-title,.connector-approval>.task-description,.email-notice-title){
+  margin:0;font-size:var(--kc-title);font-weight:600;line-height:1.4;text-wrap:pretty;
+}
+#content .human-task-meta{flex-wrap:wrap;gap:1px 6px}
+#content .human-task .human-task-meta .task-badge{order:-1;margin-inline-end:auto}
+#content :is(.secret-card-reason,.task-instructions,.human-task-destination,.secret-card-note,.secret-field-label,.human-task-note,.approval-card>.muted,.connector-request>.muted){
+  font-size:var(--kc-label);color:var(--soft);line-height:1.52;
+}
+#content :is(.secret-card-reason,.task-instructions){margin:4px 0 0}
+#content :is(.secret-card-form,.human-task .verification-code-form,.task-card-actions,.connector-request>.connector-card-actions,.approval-card>.row-actions){
+  margin-top:12px;
+}
+#content .secret-card-actions{flex-wrap:wrap}
+#content .connector-request:not(.connector-approval)>.connector-artifact-header>.connector-card-status{order:-1}
+#content .connector-request>.connector-artifact-content{margin-top:5px}
+#content .connector-request .connector-proposed-content{background:var(--request-back);border:0;border-radius:11px;padding:11px 13px}
+#content .connector-request :is(dd,pre){min-width:0;overflow-wrap:anywhere}
+#content .connector-approval>.task-card-title{min-height:0}
+#content .connector-approval>.task-card-title .task-badge{display:none}
+#content .connector-approval>.connector-heading{margin:4px 0}
+#content .connector-approval>.connector-heading strong{font-size:var(--kc-label);font-weight:500;color:var(--soft)}
+#content .connector-approval>.task-description{margin:4px 0}
+#content .connector-approval .connector-duplicates .connector-logo{width:28px;height:28px;flex-basis:28px}
+#content .secret-card.is-resolved{
+  display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;padding:9px var(--request-pad);
+}
+#content .secret-card.is-resolved .secret-card-head{flex:1 1 165px;flex-direction:row;align-items:center;min-height:28px;gap:9px}
+#content .secret-card.is-resolved .secret-card-badge>span:last-child{display:none}
+#content .secret-card.is-resolved .request-symbol{position:static;width:28px;height:28px;border-radius:50%}
+#content .secret-card.is-resolved .request-symbol svg{width:16px;height:16px}
+#content .secret-card.is-resolved .secret-card-title{font-size:var(--kc-label);font-weight:550}
+#content .secret-card.is-resolved .secret-card-receipt{margin:0 0 0 auto;color:var(--soft);font-size:var(--kc-label)}
+#request-tray:not(.is-answering) .request-tray-header{gap:2px 10px;align-items:center}
+/* A large title can fill the entire tray at accessibility text sizes. Give
+   the title and the choices one scroll area so the buttons remain reachable. */
+#request-tray:not(.is-answering):has(>.question-card){overflow-y:auto}
+#request-tray:not(.is-answering)>.question-card{flex:none;overflow:visible}
+@media(max-width:359px) and (min-height:540px){
+  #request-tray:not(.is-answering):has(>.question-card){max-height:min(62dvh,460px)}
+}
+#request-tray .request-symbol{position:static;--request-size:34px;border-radius:10px}
+#request-tray .instruction-review>:is(.request-symbol,.request-kicker){display:none}
+:root:not([data-system-text-size]) #request-tray:not(.is-answering) .request-tray-heading{font-size:var(--kc-title)}
+#request-tray .question-option{border-radius:10px}
+#request-tray .question-context{font-size:var(--kc-label);color:var(--soft)}
+/* Prefer the one-time decision. Leave descriptions, scope and provenance visible. */
+:is(#content,#request-tray) :is(.task-card-actions,.secret-card-actions,.approval-card>.row-actions,.connector-card-actions,.email-quick-actions)>button:not(.email-options-toggle,.email-review-toggle),
+#content .email-review-final>.email-action-close{
+  width:auto;max-width:100%;min-height:var(--request-tap);height:auto;margin:0;line-height:1.35;padding:6px 12px;
+  font-size:var(--kc-label);border-radius:10px;font-weight:540;white-space:normal;overflow-wrap:anywhere;
+}
+:is(#content,#request-tray) :is(.task-card-actions,.secret-card-actions,.approval-card>.row-actions,.connector-card-actions,.email-quick-actions)>:is(.notice-primary,.primary){
+  border:0;background:var(--button);color:var(--button-fg);
+}
+:is(#content,#request-tray) :is(.task-card-actions,.secret-card-actions,.approval-card>.row-actions,.connector-card-actions,.email-quick-actions)>:is(.outline-button,.email-action-edit){
+  border:0;background:var(--request-back);color:var(--fg);
+}
+:is(#content,#request-tray) :is(.task-card-actions,.secret-card-actions,.approval-card>.row-actions,.connector-card-actions)>.subtle-button{
+  color:var(--soft);background:transparent;
+}
+#content .email-notice:not(.email-terminal)>.connector-artifact-header{
+  grid-template-columns:minmax(0,1fr) auto auto;gap:2px 6px;min-height:var(--request-size);padding-block:0;padding-right:0;border:0;
+}
+#content .email-notice:not(.email-terminal)>.connector-artifact-header>.email-review-toggle{grid-column:3;grid-row:1/3}
+#content .email-notice .email-pinned:not([hidden]){grid-column:2;grid-row:1/3;display:flex;gap:4px;align-items:center;color:var(--kc-muted);font-size:var(--kc-label)}
+#content .email-pinned svg{width:14px;height:14px;transform:rotate(35deg)}
+#content .email-notice .connector-card-status{font-size:var(--kc-label);color:var(--request-tone);padding:0;background:transparent}
+#content .email-notice .connector-card-status:is(.status-completed,.status-approved){color:var(--kc-green)}
+#content .email-notice>.email-notice-preview{padding:7px 0 0 var(--request-indent)}
+#content .email-notice>.connector-artifact-content{padding:14px 0 0;border-top:1px solid var(--kc-line);margin-top:14px}
+#content .email-notice>.email-review-footer{padding:0;border:0;margin-top:12px}
+#content .email-review-final{gap:6px;justify-content:flex-start}
+#content .email-quick-actions{margin:0;max-width:100%;flex-wrap:wrap}
+#content .email-review-final>.email-action-close{margin-left:auto;color:var(--soft);min-width:var(--request-tap)}
+#content .email-review-final>.email-action-close svg{display:none}
+#content .email-review-final .email-action-edit svg{display:none}
+@container request-email (max-width:380px){
+  #content .email-pinned span{display:none}
+  #content .email-review-final>.email-action-close{padding-inline:6px}
+  #content .email-review-final .email-quick-actions>button{padding-inline:7px}
+}
+@container request-email (max-width:258px){
+  #content .email-review-final :is(.email-action-edit,.email-action-close,.email-send-icon) span{display:none}
+  #content .email-review-final :is(.email-action-edit,.email-action-close,.email-send-icon) svg{display:block}
+}
+/* Completed work stays inspectable without leaving a full form behind. */
+#content .decision-receipt{
+  --receipt-tone:var(--kc-muted);--receipt-radius:var(--kc-radius);padding:0!important;
+}
+#content .decision-receipt.receipt-collapsed{width:min(640px,100%)}
+#content .receipt-collapsed .decision-receipt-title{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#content .decision-receipt[data-receipt-tone=success]{--receipt-tone:var(--kc-green)}
+#content .decision-receipt[data-receipt-tone=denied]{--receipt-tone:var(--kc-amber)}
+#content .decision-receipt details.decision-receipt-disclosure>summary.decision-receipt-summary{
+  display:flex;gap:9px;align-items:center;flex-wrap:nowrap;margin:0;min-height:max(48px,var(--request-tap));padding:9px var(--kc-pad);
+  color:var(--fg);border-radius:var(--receipt-radius);font-size:var(--kc-label);
+}
+#content .decision-receipt-summary:focus-visible{outline:2px solid var(--kc-accent);outline-offset:-2px}
+#content .decision-receipt-summary::before{
+  content:"–";mask:none;line-height:1;display:grid;place-items:center;flex:none;width:28px;height:28px;position:static;transform:none;
+  background:color-mix(in srgb,var(--receipt-tone) 10%,transparent);border:0;border-radius:50%;color:var(--receipt-tone);font-size:15px;
+}
+#content [data-receipt-tone=success] .decision-receipt-summary::before{content:"✓"}
+#content [data-receipt-tone=denied] .decision-receipt-summary::before{content:"×"}
+#content .decision-receipt-copy{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;font-size:var(--kc-label);line-height:1.43}
+#content .decision-receipt-title{font-size:inherit;white-space:normal;font-weight:550;overflow-wrap:anywhere}
+#content .decision-receipt .decision-receipt-outcome{order:1;margin-inline-start:auto;color:var(--receipt-tone);font-size:inherit}
+#content :is(.compact-receipt-divider,.compact-receipt-mark){display:none}
+#content .decision-receipt-outcome::before{display:none}
+#content .decision-receipt-toggle{display:flex;font-size:0;gap:0;color:var(--kc-muted);padding-right:2px}
+#content .decision-receipt-body{border:0;border-top:1px solid var(--kc-line);margin:0;padding:var(--kc-pad);border-radius:0;background:none}
+#content .decision-receipt-body .request-symbol{position:static}
+#content .decision-receipt-body .connector-artifact-header>.connector-logo{position:static;width:24px;height:24px;flex-basis:24px}
+/* Thread and Reader keep actions aligned under the title. */
+:root:is([data-chat-layout=thread],[data-chat-layout=reader]) #content :is(.secret-card,.human-task,.approval-card,.task-card:where(.approval),.connector-request,.email-notice,.decision-receipt),
+:root:is([data-chat-layout=thread],[data-chat-layout=reader]) #request-tray{
+  --request-size:37px;--request-top:11px;--request-pad:0px;--request-indent:50px;
+  border:0;border-radius:0;background:transparent;--receipt-radius:0px;
+}
+:root:is([data-chat-layout=thread],[data-chat-layout=reader]) #request-tray{border-top:1px solid var(--kc-line)}
+:root:is([data-chat-layout=thread],[data-chat-layout=reader]) #content .email-notice{padding-inline-start:var(--request-indent)}
+:root:is([data-chat-layout=thread],[data-chat-layout=reader]) #content .email-notice>:is(.connector-artifact-header,.email-notice-preview){padding-inline-start:0}
+:root:is([data-chat-layout=thread],[data-chat-layout=reader]) #content .decision-receipt details.decision-receipt-disclosure>summary.decision-receipt-summary{padding-inline:0}
+:root:is([data-chat-layout=thread],[data-chat-layout=reader]) :is(#content,#request-tray) :is(.task-card-actions,.secret-card-actions,.approval-card>.row-actions,.connector-card-actions,.email-quick-actions)>:is(.notice-primary,.primary){
+  background:color-mix(in srgb,var(--request-tone) 10%,var(--bg));color:var(--request-tone);
+}
+:root[data-chat-layout=thread] #content :is(.request-symbol,.connector-request>.connector-heading>.connector-logo,.connector-request>.connector-artifact-header>.connector-logo,.email-notice>.connector-artifact-header>.connector-logo),
+:root[data-chat-layout=thread] #request-tray .request-symbol{border-radius:50%}
+:root[data-chat-layout=thread] #content :is(.secret-card,.human-task,.approval-card,.task-card:where(.approval),.connector-request,.email-notice):not(.decision-receipt,.is-resolved)::before{
+  position:absolute;content:"";left:18px;top:calc(var(--request-top) + var(--request-size) + 5px);bottom:var(--request-top);width:1px;background:var(--kc-line);pointer-events:none;
+}
+:root[data-chat-layout=thread] #content .decision-receipt-summary::before{width:37px;height:37px}
+:root[data-chat-layout=reader] #content :is(.secret-card,.human-task,.approval-card,.task-card:where(.approval),.connector-request,.email-notice,.decision-receipt){
+  --request-size:24px;--request-indent:33px;border-top:1px solid var(--kc-line);
+}
+:root[data-chat-layout=reader] #content :is(.request-symbol,.connector-request>.connector-heading>.connector-logo,.connector-request>.connector-artifact-header>.connector-logo,.email-notice>.connector-artifact-header>.connector-logo),
+:root[data-chat-layout=reader] #request-tray .request-symbol,:root[data-chat-layout=reader] #content .decision-receipt-summary::before{
+  background:none;box-shadow:none;width:24px;height:24px;
+}
+@media (pointer:coarse),(max-width:620px){
+  #content :is(.secret-card,.human-task,.approval-card,.task-card:where(.approval),.connector-request,.email-notice,.decision-receipt),#request-tray{--request-tap:max(44px,var(--kc-tap))}
+}
+@media (max-width:620px){
+  :root[data-chat-layout=dock] #content :is(.secret-card,.human-task,.approval-card,.task-card:where(.approval),.connector-request,.email-notice){--request-size:35px;--request-indent:44px}
+  #content .human-task-meta>.human-task-bot,#content .human-task-meta>.human-task-bot+span{display:none}
+  #request-tray .request-tray-header .request-symbol{display:none}
+}
+@media (hover:hover){
+  :is(#content,#request-tray) :is(.task-card-actions,.secret-card-actions,.approval-card>.row-actions,.connector-card-actions,.email-quick-actions)>button:hover:not(:disabled){filter:brightness(.93);box-shadow:inset 0 0 0 1px var(--kc-line)}
+  #content .decision-receipt summary.decision-receipt-summary:hover{background:var(--hover)}
 }

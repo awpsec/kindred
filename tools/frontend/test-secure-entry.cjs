@@ -10,7 +10,7 @@ const browser=await(process.env.WEBKIT?webkit:chromium).launch({headless:true});
  const now=Math.floor(Date.now()/1000),chat={id:'dm-piper',name:'Piper',members:['piper']};
  const requests={
   login:{id:'login',run_id:'r1',bot_id:'piper',chat_id:chat.id,title:'Sign in to Fastmail',reason:'Your session expired while checking the invoices. I will type these into the sign-in page.',fields:[{name:'email',label:'Email',kind:'text'},{name:'password',label:'Password',kind:'password'}],status:'pending',created:now-20},
-  code:{id:'code',run_id:'r1',bot_id:'piper',chat_id:chat.id,title:'Fastmail verification code',reason:'Fastmail sent a code to your phone ending 90.',fields:[{name:'code',label:'6-digit code',kind:'code'}],status:'pending',created:now-10},
+  code:{id:'code',run_id:'r1',bot_id:'piper',chat_id:chat.id,title:'Fastmail verification code',reason:'Fastmail sent a code to your phone ending 90.',fields:[{name:'code',label:'Verification digits',kind:'code'}],status:'pending',created:now-10},
   key:{id:'key',run_id:'r1',bot_id:'piper',chat_id:chat.id,title:'OpenWeather API key',reason:'For the forecast script. Used once as an environment variable.',url:'https://home.openweathermap.org/api_keys',fields:[{name:'api_key',label:'API key',kind:'api_key'}],status:'pending',created:now-5},
  };
  const posts=[];
@@ -65,7 +65,7 @@ const browser=await(process.env.WEBKIT?webkit:chromium).launch({headless:true});
  });
  assert.equal(await password.getAttribute('type'),'password');
  // Code field uses one-time-code entry slots.
- const codeInput=code.getByLabel('6-digit code');assert.equal(await codeInput.getAttribute('autocomplete'),'one-time-code');
+ const codeInput=code.getByLabel('Verification digits');assert.equal(await codeInput.getAttribute('autocomplete'),'one-time-code');
  assert.equal(await codeInput.getAttribute('inputmode'),'numeric');
  await codeInput.focus();await paste(codeInput,' 482-913 ');
  const digits=()=>code.locator('.verification-code-slot').evaluateAll(slots=>slots.map(n=>n.textContent).join(''));
@@ -99,7 +99,7 @@ const browser=await(process.env.WEBKIT?webkit:chromium).launch({headless:true});
  release();await key.getByText('Declined').waitFor();
  assert.deepEqual(posts[1],{id:'key',body:{action:'decline'}});
  // Empty values are not sent.
- await code.getByLabel('6-digit code').fill('');await code.getByRole('button',{name:'Send securely'}).click();await p.waitForTimeout(150);
+ await code.getByLabel('Verification digits').fill('');await code.getByRole('button',{name:'Send securely'}).click();await p.waitForTimeout(150);
  assert.equal(posts.length,2,'Required fields block an empty send');
  await p.locator('.message-group.secret-message').first().evaluate(n=>n.scrollIntoView({block:'start'}));
  await p.screenshot({path:path.join(out,`${engine}-receipts-dark.png`)});
@@ -122,6 +122,50 @@ const browser=await(process.env.WEBKIT?webkit:chromium).launch({headless:true});
  await code.getByText('Sent securely',{exact:true}).waitFor();
  assert.deepEqual(posts[2],{id:'code',body:{action:'submit',values:{code:'123456'}}});
  assert.equal(await p.evaluate(()=>secureTest.privateDrafts.size),0);
+ // Explicit six-digit requests use the same protected endpoint, without
+ // requiring another click. Entering a code must never submit a second field.
+ for(const [id,fields] of Object.entries({
+  multi:[{name:'name',label:'Name',kind:'text'},{name:'code',label:'Six-digit code',kind:'code'}],
+  typed:[{name:'code',label:'6-digit code',kind:'code'}],pasted:[{name:'code',label:'Six digits',kind:'code'}],autofill:[{name:'otp',label:'Enter 6‑digit code',kind:'code'}]
+ })) requests[id]={...requests.code,id,fields,status:'pending',created:now};
+ await p.evaluate(()=>secureTest.refresh(true));
+ const field=id=>p.locator('[data-secret-request="'+id+'"] .verification-code-entry input');
+ await field('multi').waitFor();
+ await p.locator('[data-secret-request="multi"]').getByLabel('Name',{exact:true}).fill('User');
+ await field('multi').fill('123456');
+ await field('typed').fill('01234');
+ assert.equal(posts.length,3);
+ assert.equal(await field('typed').getAttribute('maxlength'),'6');
+ assert.equal(await p.locator('[data-secret-request="typed"] .verification-code-slot').count(),6);
+ holdPost();
+ await field('typed').press('5');
+ await p.waitForFunction(()=>document.querySelector('[data-secret-request="typed"] input').disabled);
+ assert.equal(await field('typed').inputValue(),'');
+ await field('typed').evaluate(input=>input.dispatchEvent(new Event('change')));
+ release();
+ await p.locator('[data-secret-request="typed"].is-resolved').waitFor();
+ assert.deepEqual(posts.slice(3),[{id:'typed',body:{action:'submit',values:{code:'012345'}}}]);
+ await paste(field('pasted'),'1234567');
+ assert.equal(await field('pasted').inputValue(),'','Overlong paste never submits a truncated code');
+ await paste(field('pasted'),' 123-456 ');
+ await p.locator('[data-secret-request="pasted"].is-resolved').waitFor();
+ assert.deepEqual(posts[4],{id:'pasted',body:{action:'submit',values:{code:'123456'}}});
+ await field('autofill').evaluate(input=>{
+  input.dispatchEvent(new CompositionEvent('compositionstart'));
+  input.value='135790';input.dispatchEvent(new InputEvent('input',{isComposing:true}));
+  input.dispatchEvent(new Event('change'));
+ });
+ assert.equal(await field('autofill').inputValue(),'135790');
+ assert.equal(posts.length,5);
+ await field('autofill').evaluate(input=>{
+  input.dispatchEvent(new CompositionEvent('compositionend'));
+  input.dispatchEvent(new InputEvent('input',{inputType:'insertReplacementText'}));
+  input.dispatchEvent(new Event('change'));
+ });
+ await p.locator('[data-secret-request="autofill"].is-resolved').waitFor();
+ assert.deepEqual(posts.slice(5),[{id:'autofill',body:{action:'submit',values:{otp:'135790'}}}]);
+ assert.equal(await field('multi').inputValue(),'123456');
+ await p.evaluate(()=>secureTest.clearPrivateEntries());
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({passed:true,engine,out}));
 }finally{await browser.close();server.closeAllConnections();server.close();}})().catch(e=>{console.error(e);process.exit(1);});

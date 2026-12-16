@@ -19,14 +19,25 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await page.route(origin+'/app.js',r=>r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.resolve(__dirname,'../../ui/app.js'),'utf8')+'\nwindow.designRefresh=()=>refresh(true);'}));
   await page.route(origin+'/api/**',r=>{const p=new URL(r.request().url()).pathname,send=json=>r.fulfill({json});if(p==='/api/settings')return send({name:'You',theme,reduced_motion:false,approval_mode:'auto'});if(p==='/api/runs/gather-work/cancel'){cancels++;status='cancelled';return send({});}if(p==='/api/runs')return send([run()]);if(p==='/api/runs/gather-work')return send({run:run(),events:[],attachments:[],approvals:[]});if(p==='/api/chats')return send([chat]);if(p==='/api/chats/'+chat.id)return send({chat,messages:messages(),page:{has_before:false,has_after:false}});if(['/api/approvals','/api/questions','/api/user-tasks'].includes(p))return send([]);if(p==='/api/activity')return send({});return r.continue();});
   await page.emulateMedia({reducedMotion:touch?'reduce':'no-preference'});await page.goto(origin);const card=page.locator('.task-gather'),summary=card.locator('summary'),stop=card.locator(':scope>.work-stop');await card.waitFor();
-  assert.equal(await stop.evaluate(n=>getComputedStyle(n).opacity),'0','Stop is hidden at rest');
+  assert.equal(await stop.evaluate(n=>getComputedStyle(n).opacity),'1','Stop is available at rest');
   assert.equal(await card.locator('.summary-progress-live-status').textContent(),updates[3]);passed++;
-  if(!touch){await summary.hover();await page.waitForTimeout(180);assert.equal(await stop.evaluate(n=>getComputedStyle(n).opacity),'1');await page.mouse.move(0,0);await page.waitForTimeout(180);assert.equal(await stop.evaluate(n=>getComputedStyle(n).opacity),'0');await page.keyboard.press('Tab');await stop.focus();await page.waitForTimeout(180);assert.equal(await stop.evaluate(n=>getComputedStyle(n).opacity),'1','Keyboard focus reveals Stop');await stop.press('Shift+Tab');await page.locator('#prompt').focus();passed++;}
+  if(!touch){await summary.hover();await page.waitForTimeout(180);assert.equal(await stop.evaluate(n=>getComputedStyle(n).opacity),'1');await page.mouse.move(0,0);await page.waitForTimeout(180);assert.equal(await stop.evaluate(n=>getComputedStyle(n).opacity),'1');await page.keyboard.press('Tab');await stop.focus();await page.waitForTimeout(180);assert.equal(await stop.evaluate(n=>getComputedStyle(n).opacity),'1','Keyboard focus keeps Stop available');await stop.press('Shift+Tab');await page.locator('#prompt').focus();passed++;}
   await summary.click();await page.locator('[data-task-commentary="gather-design"]').first().waitFor();await page.waitForTimeout(260);
-  if(touch)assert.equal(await stop.evaluate(n=>getComputedStyle(n).opacity),'1','Touch reveals Stop after expansion');
+  if(touch)assert.equal(await stop.evaluate(n=>getComputedStyle(n).opacity),'1','Touch keeps Stop after expansion');
+  for(const layout of ['reader','thread','dock']){
+    await page.evaluate(value=>KindredChatLayout.set(value),layout);
+    const style=await summary.evaluate(el=>{
+      const box=el.getBoundingClientRect(),button=el.closest('article').querySelector('.work-stop').getBoundingClientRect();
+      return {open:el.parentNode.open,radius:getComputedStyle(el).borderRadius,
+        fits:box.left>=0&&box.right<=innerWidth+1&&button.right<=box.right+1&&button.left>=el.querySelector('.summary-progress-task').getBoundingClientRect().right};
+    });
+    assert(style.open&&style.fits,JSON.stringify({width,layout,style}));
+    assert.equal(style.radius,layout==='dock'?'17px':'0px');
+    assert.equal(await card.locator('.summary-progress-stages').count(),0,'Unstaged jobs never invent progress');
+  }
   const bubble=page.locator('.task-commentary .message-bubble').first();assert.equal(await bubble.evaluate(n=>getComputedStyle(n).borderRadius),'0px');passed++;
   await page.mouse.move(0,0);await page.waitForTimeout(180);if(out)await page.screenshot({path:path.join(out,`${engine}-${width}-${theme}-expanded.png`)});
-  await summary.click();await page.waitForTimeout(350);await page.mouse.move(0,0);await page.waitForTimeout(180);assert.equal(await stop.evaluate(n=>getComputedStyle(n).opacity),'0','Pointer focus must not leave Stop visible');passed++;
+  await summary.click();await page.waitForTimeout(350);await page.mouse.move(0,0);await page.waitForTimeout(180);assert.equal(await stop.evaluate(n=>getComputedStyle(n).opacity),'1','Stop stays visible when collapsed');passed++;
   if(out)await page.screenshot({path:path.join(out,`${engine}-${width}-${theme}-collapsed.png`)});
   long=true;await page.evaluate(()=>designRefresh());
   const fits=await card.evaluate(n=>{const h=n.querySelector('summary'),t=n.querySelector('.summary-progress-task'),s=n.querySelector('.summary-progress-live-status'),r=h.getBoundingClientRect(),tr=t.getBoundingClientRect(),sr=s.getBoundingClientRect();return {fits:r.right<=innerWidth&&tr.right<=r.right&&sr.right<=r.right,rows:sr.top>=tr.bottom-1,overflow:document.documentElement.scrollWidth<=innerWidth};});assert(fits.fits&&fits.rows&&fits.overflow,JSON.stringify(fits));passed++;
@@ -40,7 +51,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   assert.equal(await page.locator('.gather-settlement-ghost').count(),0,'Transient chrome is removed');
   const frames=await page.evaluate(()=>window.settlementFrames);if(touch)assert.equal(frames.length,0,'Reduced motion skips the completion effect');else for(const sequence of frames)assert(sequence.every(frame=>Object.keys(frame).every(k=>['opacity','transform'].includes(k))),'Completion cannot animate layout properties');passed++;
   const answer=page.locator('[data-message="10"] .message-bubble');assert.equal(await answer.evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)','Desktop outcome is readable prose');
-  await page.evaluate(()=>document.documentElement.dataset.mobile='ios');assert.notEqual(await answer.evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)','Native mobile keeps its message surface');await page.evaluate(()=>delete document.documentElement.dataset.mobile);
+  await page.evaluate(()=>{document.documentElement.dataset.mobile='ios';KindredBotMessageStyle.set('bubbles');});assert.notEqual(await answer.evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)','Mobile Dock respects the bubble setting');await page.evaluate(()=>{delete document.documentElement.dataset.mobile;KindredBotMessageStyle.set('prose');});
   await page.evaluate(()=>designRefresh());assert.equal(await page.locator('.gather-settlement-ghost').count(),0,'Refresh cannot replay completion');
   await summary.click();await page.waitForTimeout(300);assert(await page.locator('.task-commentary').first().isVisible(),'Finished history remains accessible');await summary.click();await page.waitForTimeout(300);passed+=4;
   if(out)await page.screenshot({path:path.join(out,`${engine}-${width}-${theme}-finished.png`)});

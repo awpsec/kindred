@@ -13,7 +13,8 @@ let browser;
  const q1={id:'q1',bot_id:'piper',run_id:'r2',question:'Which calendar should I use for the review meeting next Tuesday?',context:'You have two calendars connected. The work calendar already has a hold at 3 PM.\n\n'+'Details about each calendar and the people who can see events on it. '.repeat(7),options:['Work calendar (shared with the team)','Personal calendar','Ask me again closer to the date'],status:'pending',selected:null,created:now-30};
  const q2={id:'q2',bot_id:'piper',run_id:'r2',question:'Send the summary now?',context:'Short context.',options:['Yes','Later'],status:'pending',selected:null,created:now-20};
  const messages=[{seq:1,sender:'user',kind:'message',text:run.prompt,created:now-305},
-  ...[2,3,4].map((seq,i)=>({seq,sender:'piper',kind:'assistant',run_id:run.id,created:now-290+i*40,text:['Comparing the report with the source.','First findings match.','Two items need a closer check.'][i],progress:{mode:'summaries',phase:'commentary',run_id:run.id,group_id:'g1'}})),
+  {seq:2,sender:'piper',kind:'task_progress',run_id:run.id,created:now-300,text:'',progress:{mode:'summaries',phase:'commentary',run_id:run.id,group_id:'g1'}},
+  ...[3,4].map((seq,i)=>({seq,sender:'piper',kind:'assistant',run_id:run.id,created:now-290+i*40,text:['Comparing the report with the source.','First findings match.','Two items need a closer check.'][i],progress:{mode:'summaries',phase:'commentary',run_id:run.id,group_id:'g1'}})),
   {seq:5,sender:'piper',kind:'result',run_id:run.id,created:now-150,text:long},
   {seq:6,sender:'user',kind:'message',text:'Great, book the review with the team please.',created:now-70},
   {seq:7,sender:'piper',kind:'question',question:q1,run_id:'r2',text:q1.question,created:now-30},
@@ -42,16 +43,25 @@ let browser;
     const brokenWords=[];const walk=document.createTreeWalker(heading,NodeFilter.SHOW_TEXT);
     for(let node;node=walk.nextNode();){for(const match of node.textContent.matchAll(/\p{L}+/gu)){const range=document.createRange();range.setStart(node,match.index);range.setEnd(node,match.index+match[0].length);const tops=[...range.getClientRects()].filter(x=>x.width>0).map(x=>Math.round(x.top));if(new Set(tops).size>1)brokenWords.push(match[0]);}}
     const bubble=document.querySelector('.message-row:not(.summary-progress-update)>.message-bubble');
-    return {title:bounds,lines:Math.round(bounds.height/lineHeight),brokenWords,option:r(option),tray:r(tray),bar:r(tray.querySelector('.request-tray-bar')),headingFont:parseFloat(cs.fontSize),optionFont:parseFloat(getComputedStyle(option).fontSize),messageFont:parseFloat(getComputedStyle(bubble).fontSize),promptFont:parseFloat(getComputedStyle(document.querySelector('#prompt')).fontSize),progressFont:parseFloat(getComputedStyle(document.querySelector('.summary-progress-heading')).fontSize),draft:document.querySelector('#prompt').value||document.querySelector('#prompt').innerText,overflow:document.documentElement.scrollWidth>innerWidth};
+    return {title:bounds,lines:Math.round(bounds.height/lineHeight),brokenWords,option:r(option),tray:r(tray),bar:r(tray.querySelector('.request-tray-bar')),headingFont:parseFloat(cs.fontSize),optionFont:parseFloat(getComputedStyle(option).fontSize),messageFont:parseFloat(getComputedStyle(bubble).fontSize),promptFont:parseFloat(getComputedStyle(document.querySelector('#prompt')).fontSize),progressFont:parseFloat(getComputedStyle(document.querySelector('.summary-progress-live-status')).fontSize),draft:document.querySelector('#prompt').value||document.querySelector('#prompt').innerText,overflow:document.documentElement.scrollWidth>innerWidth};
    });
    results.push({engine,w,h,theme,cat,scale,...m});
    fs.writeFileSync(path.join(out,`${LABEL}-${engine}-results.json`),JSON.stringify(results,null,2));
    await p.screenshot({path:path.join(out,`${LABEL}-${engine}-${w}-${theme}-${cat}.png`)});
    assert.equal(m.overflow,false);assert.deepEqual(m.brokenWords,[],`${w}/${cat}: title breaks inside a word`);
    assert.ok(Math.abs(m.headingFont-16*scale)<.03);assert.ok(Math.abs(m.optionFont-16*scale)<.03);assert.ok(Math.abs(m.promptFont-16*scale)<.03);
-   assert.ok(Math.abs(m.progressFont-13*scale)<.03);
+   assert.ok(Math.abs(m.progressFont-14*scale)<.03);
    assert.equal(m.draft,'Draft reply that stays put while text size changes.');
-   if(cat==='L'){if(w>=375){assert.ok(m.lines<=3,`${w}: title takes ${m.lines} lines`);assert.ok(m.option.bottom<=m.tray.bottom-10,`${w}: first option clipped`);}else assert.ok(m.option.top<m.tray.bottom-10,'320: no option starts in view');}
+   if(cat==='L'){if(w>=375)assert.ok(m.lines<=3,`${w}: title takes ${m.lines} lines`);assert.ok(m.option.bottom<=m.tray.bottom-10,`${w}: first option clipped`);}
+   if(cat==='AX5'){
+    const reachable=await p.evaluate(()=>{
+     const tray=document.querySelector('#request-tray'),option=tray.querySelector('.question-option'),bounds=tray.getBoundingClientRect();
+     tray.scrollTop=option.getBoundingClientRect().top-bounds.top+tray.scrollTop-12;
+     const rect=option.getBoundingClientRect();tray.scrollTop=0;
+     return rect.top<bounds.bottom-40&&rect.bottom>bounds.top+40;
+    });
+    assert(reachable,'The choices remain reachable even when the heading is taller than the tray');
+   }
   }
   await p.evaluate(()=>window.dispatchEvent(new CustomEvent('kindred-system-text-size',{detail:{scale:1}})));
   phase='response';await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));

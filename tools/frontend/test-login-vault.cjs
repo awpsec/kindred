@@ -21,7 +21,7 @@ function fixture(plaintext){
 
 (async()=>{
   const source=fs.readFileSync(path.join(__dirname,'../../ui/login-vault.js'),'base64');
-  const {unlockVault,sealVault}=await import('data:text/javascript;base64,'+source);
+  const {unlockVault,sealVault,loginGrant,websiteAccounts,sharedLogin}=await import('data:text/javascript;base64,'+source);
   for(const bad of ['x'.repeat(13),'🌈'.repeat(7),' '.repeat(14),'x'.repeat(1025),'x'.repeat(14)+'\uD800'])
     await assert.rejects(unlockVault(empty,bad),/passphrase/);
 
@@ -39,6 +39,19 @@ function fixture(plaintext){
   const record={scope,revision:1,envelope};
   const reopened=await unlockVault(record,passphrase);
   assert.deepEqual(reopened.entries,entries);
+  assert.equal(websiteAccounts(reopened.entries,item.origin).length,3,'Legacy accounts remain available across bots');
+  assert.equal(websiteAccounts(reopened.entries,'https://example.test').length,0,'A different port is a different website');
+  assert.equal(loginGrant(record,reopened,item,'bravo'),null,'No automatic grant for an ambiguous site');
+  const shared={...item,bot:sharedLogin};
+  const single={scope,revision:1,envelope:await sealVault(empty,unlocked,[shared])};
+  const owner=await unlockVault(single,passphrase);
+  const grant=loginGrant(single,owner,shared,'bravo'),site={origin:item.origin,username:true};
+  assert.deepEqual(await grant(single,'bravo',site),shared);
+  assert.equal(await grant(single,'alpha',site),null,'A temporary authorization names one bot');
+  assert.equal(await grant({...single,revision:2},'bravo',site),null);
+  assert.equal(await grant({...single,scope:randomUUID()},'bravo',site),null);
+  assert.equal(await grant(single,'bravo',{...site,username:false}),null);
+  assert.equal(await grant(single,'bravo',{...site,origin:'https://elsewhere.test'}),null);
   assert.deepEqual((await unlockVault(fixture(JSON.stringify(entries)),passphrase)).entries,entries);
   const denied=e=>e.message==='Couldn’t unlock saved logins. Check your vault passphrase or reload the vault.'&&!e.cause;
   await assert.rejects(unlockVault(record,'totally wrong secret'),denied);

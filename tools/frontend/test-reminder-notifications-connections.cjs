@@ -47,12 +47,30 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   assert(await p.locator('.reminder-dismissed').evaluate(n=>n.getBoundingClientRect().height<40));
   await p.screenshot({path:path.join(out,engine+'-reminder-dismissed.png')});
   console.log('dismissal checked');await p.reload();await p.locator('.activity-reminder-heading').click();await p.locator('.reminder-dismissed').waitFor();console.log('reload checked');await p.screenshot({path:path.join(out,engine+'-reminder-dismissed.png')});assert.equal(await p.getByRole('button',{name:'Dismiss',exact:true}).count(),0);
+  await p.emulateMedia({reducedMotion:'reduce'});
+  const batchProof=await p.evaluate(async reminder=>{
+    const {reminderReceipt}=await import('/app.js'),{syncActivityCarousels}=await import('/activity-carousel.js');
+    const area=document.createElement('div'),entry={};document.getElementById('content').append(area);
+    for(const [i,r] of [reminder,{...reminder,id:'second',dismissed_at:null}].entries()){
+      const row=document.createElement('article');row.className='activity-reminder-message';row.dataset.message='batch-'+i;row.append(reminderReceipt(r,false,entry));area.append(row);
+    }
+    syncActivityCarousels(area,entry);
+    const first=area.querySelector('.activity-count').textContent;
+    area.querySelector('.activity-toggle').click();
+    area.querySelectorAll('.activity-option')[1].click();
+    const previous=area.querySelector('[data-activity-hidden="false"] [data-reminder]').dataset.reminder;
+    area.querySelector('.activity-toggle').click();
+    area.querySelectorAll('.activity-option')[0].click();
+    const back=area.querySelector('.activity-count').textContent;area.remove();return {first,previous,back};
+  },reminder);
+  assert.equal(batchProof.first,'2 updates');assert.equal(batchProof.previous,reminder.id);assert.equal(batchProof.back,'2 updates');
+  await p.emulateMedia({reducedMotion:'no-preference'});
   await p.locator('#identity-button').click();await p.locator('#identity-menu').getByRole('menuitem',{name:'Settings',exact:true}).click();await p.getByText('Notch notifications',{exact:true}).waitFor();assert.equal(await p.getByText('Replaces system banners and appears even during macOS Focus.',{exact:true}).count(),0);
   console.log('notch checked');await p.getByRole('button',{name:'Connections',exact:true}).click();
   for(const provider of ['codex','claude-code']){
-   const account=p.locator('.ai-account[data-provider="'+provider+'"]');await account.locator('summary').click();await account.getByText('you@example.com',{exact:true}).waitFor();
-   const section=account.locator('.connection-section').first();assert.equal(await section.locator('.catalog-model-list').evaluate(n=>getComputedStyle(n).display),'none');
-   await section.getByRole('button',{name:/Refresh .* connectors/}).click();await section.getByText('Calendar',{exact:false}).first().waitFor();
+   const account=p.locator('.ai-account[data-provider="'+provider+'"]');await account.locator('.ai-account-summary').click();await account.getByText('you@example.com',{exact:true}).waitFor();
+   const section=account.locator('.account-connectors');assert.equal(await section.locator('.catalog-model-list').evaluate(n=>getComputedStyle(n).display),'none');
+   await section.locator('summary').click();await section.getByRole('button',{name:/Refresh .* connectors/}).click();await section.getByText('Calendar',{exact:false}).first().waitFor();
    const rows=section.locator('.account-connector-row');assert.equal(await rows.count(),4);
    const copy=await rows.allTextContents();assert.deepEqual(copy.slice(0,3),['Gmail','Google Calendar','Calendar']);assert(!copy.join(' ').includes('(via '));assert(copy[3].includes('Reconnect in '+(provider==='codex'?'Codex':'Claude')));
    assert.equal(await rows.locator('.connector-logo svg').count(),4);
@@ -64,24 +82,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    await p.setViewportSize({width:1180,height:850});
    await p.evaluate(()=>document.documentElement.dataset.theme='dark');await p.waitForTimeout(250);await p.screenshot({path:path.join(out,engine+'-'+provider+'-connections-dark.png')});
    await p.evaluate(()=>document.documentElement.dataset.theme='light');await p.waitForTimeout(250);await p.screenshot({path:path.join(out,engine+'-'+provider+'-connections-light.png')});
-   await account.locator('summary').click();
+   await account.locator('.ai-account-summary').click();
   }
   await p.locator('#settings-close').click();await p.setViewportSize({width:390,height:844});await p.screenshot({path:path.join(out,engine+'-dismissed-mobile.png')});
-  await p.emulateMedia({reducedMotion:'reduce'});
-  const batchProof=await p.evaluate(async reminder=>{
-    const {reminderReceipt}=await import('/app.js'),{syncActivityCarousels}=await import('/activity-carousel.js');
-    const area=document.createElement('div'),entry={};document.getElementById('content').append(area);
-    for(const [i,r] of [reminder,{...reminder,id:'second',dismissed_at:null}].entries()){
-      const row=document.createElement('article');row.className='activity-reminder-message';row.dataset.message='batch-'+i;row.append(reminderReceipt(r,false,entry));area.append(row);
-    }
-    syncActivityCarousels(area,entry);
-    const first=area.querySelector('.activity-count').textContent;
-    area.querySelector('[aria-label="Previous update"]').click();
-    const previous=area.querySelector('[data-activity-hidden="false"] [data-reminder]').dataset.reminder;
-    area.querySelector('[aria-label="Next update"]').click();
-    return {first,previous,back:area.querySelector('.activity-count').textContent};
-  },reminder);
-  assert.equal(batchProof.first,'2 / 2');assert.equal(batchProof.previous,reminder.id);assert.equal(batchProof.back,'2 / 2');
   assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,engine,dismissalPersists:true,failedSavePreservesReminder:true,collapseClipped:true,connectionsLightDarkAndMobile:true,notchHelperRemoved:true}));
  }finally{await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});
