@@ -70,6 +70,58 @@ final class NativeGlassControlsTests: XCTestCase {
         XCTAssertNil(button.accessibilityValue)
     }
 
+    func testComposerShowsProviderMarkAndPreservesItAtIconWidth() throws {
+        let host = UIView(frame: CGRect(x: 0, y: 0, width: 951, height: 669))
+        let web = WKWebView(frame: host.bounds), composer = NativeComposer(frame: host.bounds)
+        host.addSubview(web)
+        host.addSubview(composer)
+        let document = UUID().uuidString
+        func show(_ provider: String, _ title: String, width: Double = 160) throws -> UIButton {
+            let row: [String: Any] = [
+                "id": "same-button", "kind": "button", "rect": [72.0, 580, width, 44],
+                "text": "Model settings · " + title, "font": 14.0,
+                "symbol": "chevron.down", "provider": provider, "detail": title
+            ]
+            let model = try XCTUnwrap(NativeComposer.Model([
+                "context": "bots:piper|message", "text": "", "placeholder": "Message",
+                "rect": [10.0, 510, 500, 130], "editor": [22.0, 525, 450, 40],
+                "scroller": [0.0, 0, 520, 669], "radius": 24.0, "font": 16.0, "line": 22.0,
+                "inset": [0.0, 0, 0, 0], "dark": provider == "claude-code", "ack": 0, "items": [row]
+            ]))
+            XCTAssertEqual(model.items.first?.provider, provider)
+            composer.prepare(model, document: document, in: web)
+            composer.reveal(document: document)
+            let button = try XCTUnwrap(composer.material.contentView.subviews.compactMap { $0 as? UIButton }.first)
+            button.layoutIfNeeded()
+            XCTAssertEqual(button.accessibilityLabel, "Model settings · " + title)
+            return button
+        }
+
+        let button = try show("claude-code", "Claude Code")
+        let mark = try XCTUnwrap(button.subviews.first { $0.accessibilityIdentifier == "kindred-provider-mark" } as? UIImageView)
+        let title = try XCTUnwrap(button.subviews.first { $0.accessibilityIdentifier == "kindred-provider-name" } as? UILabel)
+        let arrow = try XCTUnwrap(button.subviews.first { $0.accessibilityIdentifier == "kindred-provider-chevron" } as? UIImageView)
+        for (id, name, asset) in [("claude-code", "Claude Code", "ComposerClaude"), ("codex", "Codex", "ComposerOpenAI"),
+                                  ("kimi-code", "Kimi Code", "ComposerKimi"), ("openrouter", "OpenRouter", "ComposerOpenRouter")] {
+            let updated = try show(id, name)
+            XCTAssertTrue(updated === button)
+            XCTAssertEqual(mark.image, try XCTUnwrap(UIImage(named: asset)))
+            XCTAssertEqual(title.text, name)
+            XCTAssertNotNil(arrow.image)
+            for view: UIView in [mark, title, arrow] {
+                XCTAssertFalse(view.isHidden || view.frame.isEmpty)
+                XCTAssertTrue(button.bounds.contains(view.frame))
+            }
+            XCTAssertLessThan(mark.frame.maxX, title.frame.minX)
+            XCTAssertLessThan(title.frame.maxX, arrow.frame.minX)
+        }
+        _ = try show("claude-code", "Claude Code", width: 44)
+        XCTAssertEqual(mark.image, try XCTUnwrap(UIImage(named: "ComposerClaude")))
+        XCTAssertEqual(mark.center.x, button.bounds.midX, accuracy: 0.5)
+        XCTAssertTrue(title.isHidden && arrow.isHidden)
+        XCTAssertFalse(mark.isHidden)
+    }
+
     func testLatestBadgeStaysSeparateFromTheIconAndClears() throws {
         guard #available(iOS 26.0, *) else { throw XCTSkip("Liquid Glass requires iOS 26") }
         var row=control("latest");row["rect"]=[100.0,200,44,44];row["title"]="";row["shape"]=nil;row["symbol"]="arrow.down";row["badge"]="3"

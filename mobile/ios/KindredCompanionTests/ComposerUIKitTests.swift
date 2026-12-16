@@ -1371,7 +1371,7 @@ final class ComposerUIKitTests: XCTestCase, WebSessionHost {
         const primarySurface={selector:send.id==='send'?'#send':'.dictation-button',controlKind:send.id==='send'?'send':'microphone',capability:window.__KINDRED_IOS_DICTATION};
         const target=rect(send),edgeHits=[[20,0],[-20,0],[0,20],[0,-20]].map(([dx,dy])=>{const h=document.elementFromPoint(target.x+target.width/2+dx,target.y+target.height/2+dy);return h===send||send.contains(h)});
         return {topFrost:(()=>{const f=document.querySelector('.chat-top-frost');return f?{rect:rect(f),parent:rect(f.parentElement),safe:parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ios-safe-top'))||0,depth:document.documentElement.dataset.iosDuo==='true'&&document.documentElement.dataset.iosDuoInner!=='true'?28:44,layers:f.children.length}:null})(),focusTrace:window.__composerFocusTrace??[],firstPromptFocus:window.__composerFirstPromptFocus??null,windowScroll:{x:scrollX,y:scrollY,top:document.scrollingElement?.scrollTop??0,left:document.scrollingElement?.scrollLeft??0,height:document.scrollingElement?.scrollHeight??0},dictationState:{draftPresent:!!p.textContent.trim(),transientSpan:!!p.querySelector('.dictation-transcript'),dictating:c.classList.contains('is-dictating'),lastEvent:window.__composerDictationEvents.at(-1)??null,sendCount:window.__composerSends.length,reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches},primarySurface:{...primarySurface,edgeHits,target,arrow:rect(arrow),paint:{width:parseFloat(surface.width),height:parseFloat(surface.height),left:parseFloat(surface.left),top:parseFloat(surface.top),rgba},opacity:parseFloat(style.opacity),appearance:style.appearance,theme:document.documentElement.dataset.theme,hidden:send.hidden,disabled:send.disabled,fixture:window.__sendSurfaceFixture},layout:{shell:rect(document.querySelector('#app')),resizing:document.querySelector('#app').dataset.mobileResizing==='true',mode:document.documentElement.dataset.iosLayout??'',textScale:parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--text-scale'))||1},composer:rect(c),prompt:rect(p),reply:reply?.getClientRects().length?rect(reply):null,files:files?.getClientRects().length?rect(files):null,viewport:{width:innerWidth,height:innerHeight},native:window.__KINDRED_NATIVE_GEOMETRY,
-        controls:[...c.querySelectorAll('#composer-actions,#send,.dictation-button,.dictation-cancel')].filter(b=>b.getClientRects().length).map(b=>{const r=rect(b),h=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {...r,enabled:!b.disabled,hit:h===b||b.contains(h)}})}})()
+        controls:[...c.querySelectorAll('#composer-actions,#send,.dictation-button,.dictation-cancel,.composer-provider')].filter(b=>b.getClientRects().length).map(b=>{const r=rect(b),h=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {...r,enabled:!b.disabled,hit:h===b||b.contains(h)}})}})()
         """
         var measured: [String: Any]?
         var previousStamp: String?
@@ -1446,8 +1446,11 @@ final class ComposerUIKitTests: XCTestCase, WebSessionHost {
                            (c["y"] ?? 0) + (c["height"] ?? 0) / 2, accuracy: 1,
                            "Idle text must be centered in the composer pill")
         }
-        let providerHidden = try await boolean("!document.querySelector('#composer-hint').getClientRects().length")
-        XCTAssertTrue(providerHidden, "Native composer omits the provider in every state")
+        let modelButtonVisible = try await boolean("!!document.querySelector('#composer-hint .composer-provider')?.getClientRects().length")
+        if !session.glassControls.composer.isHidden, let model = session.glassControls.composer.model {
+            XCTAssertEqual(model.items.contains { $0.provider != nil }, modelButtonVisible,
+                           "The native composer mirrors the hosted model button when available")
+        }
         if let reply = metrics["reply"] as? [String: Double], let files = metrics["files"] as? [String: Double] {
             XCTAssertLessThanOrEqual(reply["bottom"] ?? .infinity, (files["y"] ?? 0) + 1)
             XCTAssertLessThanOrEqual(files["bottom"] ?? .infinity, (p["y"] ?? 0) + 1)

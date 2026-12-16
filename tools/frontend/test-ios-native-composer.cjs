@@ -30,6 +30,7 @@ const {server,token,profileID}=require('./fixtures/duo.cjs');
   const plus=state.composer.items.find(i=>i.symbol==='plus');assert(plus);
   const provider=state.composer.items.find(i=>i.symbol==='chevron.down');
   assert.equal(provider?.detail,'Codex','native button uses the compact provider name');
+  assert.equal(provider.provider,'codex','the UIKit composer receives the provider mark');
   assert.match(provider.text,/model settings.*codex/i,'VoiceOver describes what the provider button opens');
   assert(provider.rect[2]>=44&&provider.rect[3]>=44&&provider.rect[0]>=plus.rect[0]+plus.rect[2]);
   assert(!state.composer.items.some(item=>item.kind==='image'),'the brand mark is not an attachment');

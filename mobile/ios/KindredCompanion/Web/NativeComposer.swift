@@ -13,6 +13,7 @@ final class NativeComposer: UIView, UITextViewDelegate {
             var dimmed = false
             let background: UIColor?, foreground: UIColor?
             let image: Data?
+            let provider: String?
             let title: String?, detail: String, badge: String
             let selected: Bool
             var inPopup: Bool { kind == "suggestion" || kind == "suggestion-label" }
@@ -54,8 +55,9 @@ final class NativeComposer: UIView, UITextViewDelegate {
                       let text=row["text"] as? String,text.count<=4000,let symbol=row["symbol"] as? String,symbol.count<=64,
                       let r=rect(row["rect"]),let size=row["font"] as? Double,size.isFinite,(8...64).contains(size) else { return nil }
                 let title=row["title"] as? String,detail=row["detail"] as? String ?? "",badge=row["badge"] as? String ?? ""
-                guard (title?.count ?? 0)<=128,detail.count<=2000,badge.count<=128 else { return nil }
-                items.append(Item(id:id,kind:kind,text:text,symbol:symbol,frame:r,font:size,enabled:row["enabled"] as? Bool != false,primary:row["primary"] as? Bool == true,background:color(row["background"]),foreground:color(row["foreground"]),image:(row["image"] as? String).flatMap { $0.count<=180000 ? Data(base64Encoded:$0) : nil },title:title,detail:detail,badge:badge,selected:row["selected"] as? Bool == true));items[items.count-1].dimmed=row["dimmed"] as? Bool == true
+                let provider = kind == "button" ? row["provider"] as? String : nil
+                guard (title?.count ?? 0)<=128,detail.count<=2000,badge.count<=128,(provider?.count ?? 0)<=128 else { return nil }
+                items.append(Item(id:id,kind:kind,text:text,symbol:symbol,frame:r,font:size,enabled:row["enabled"] as? Bool != false,primary:row["primary"] as? Bool == true,background:color(row["background"]),foreground:color(row["foreground"]),image:(row["image"] as? String).flatMap { $0.count<=180000 ? Data(base64Encoded:$0) : nil },provider:provider,title:title,detail:detail,badge:badge,selected:row["selected"] as? Bool == true));items[items.count-1].dimmed=row["dimmed"] as? Bool == true
             }
             guard Set(items.map(\.id)).count==items.count else { return nil }
             if let range=value["selection"] as? [Int] {
@@ -83,6 +85,72 @@ final class NativeComposer: UIView, UITextViewDelegate {
             bounds.insetBy(dx:-max(0,44-bounds.width)/2,dy:-max(0,44-bounds.height)/2).contains(point)
         }
     }
+    /// UIKit replaces all web ink on the composer. Keep the brand and the
+    /// disclosure indicator separate so only the name needs to truncate.
+    private final class ProviderButton: Button {
+        private let mark = UIImageView(), name = UILabel()
+        private let chevron = UIImageView(image: UIImage(systemName: "chevron.down",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .medium)))
+        private var provider: String?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            mark.contentMode = .scaleAspectFit
+            chevron.contentMode = .center
+            tintColor = .secondaryLabel
+            name.textColor = .secondaryLabel
+            name.lineBreakMode = .byTruncatingTail
+            mark.accessibilityIdentifier = "kindred-provider-mark"
+            name.accessibilityIdentifier = "kindred-provider-name"
+            chevron.accessibilityIdentifier = "kindred-provider-chevron"
+            for view: UIView in [mark, name, chevron] {
+                view.isUserInteractionEnabled = false
+                view.isAccessibilityElement = false
+                addSubview(view)
+            }
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+        func apply(_ item: Model.Item) {
+            if provider != item.provider {
+                provider = item.provider
+                switch provider {
+                case "claude-code": mark.image = UIImage(named: "ComposerClaude")
+                case "codex": mark.image = UIImage(named: "ComposerOpenAI")
+                case "openrouter": mark.image = UIImage(named: "ComposerOpenRouter")
+                case "kimi-code": mark.image = UIImage(named: "ComposerKimi")
+                default: mark.image = UIImage(systemName: "network")
+                }
+            }
+            name.text = item.detail
+            name.font = .systemFont(ofSize: item.font, weight: .medium)
+            accessibilityLabel = item.text
+            accessibilityIdentifier = "kindred-native-composer-" + item.id
+            isEnabled = item.enabled
+            setNeedsLayout()
+        }
+
+        override var isHighlighted: Bool { didSet { alpha = isHighlighted ? 0.55 : 1 } }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // The OpenAI SVG has built-in whitespace around the 18pt mark.
+            let size: CGFloat = min(provider == "codex" ? 27 : 18, bounds.width, bounds.height)
+            let gap: CGFloat = 5, arrow: CGFloat = 13
+            let available = bounds.width - size - 2 * gap - arrow - 8
+            let compact = (name.text ?? "").isEmpty || available < name.font.pointSize * 1.5
+            name.isHidden = compact
+            chevron.isHidden = compact
+            let width = compact ? 0 : min(available, ceil(name.intrinsicContentSize.width))
+            let content = compact ? size : size + 2 * gap + width + arrow
+            let x = bounds.midX - content / 2
+            mark.frame = CGRect(x: x, y: bounds.midY - size / 2, width: size, height: size)
+            name.frame = CGRect(x: mark.frame.maxX + gap, y: 0, width: width, height: bounds.height)
+            chevron.frame = CGRect(x: name.frame.maxX + gap, y: 0, width: arrow, height: bounds.height)
+        }
+    }
+
     private final class CommandButton: Button {
         let nameLabel=UILabel(),detailLabel=UILabel(),badgeLabel=UILabel()
         private let badgeBackground=UIView()
@@ -260,14 +328,19 @@ final class NativeComposer: UIView, UITextViewDelegate {
             let node:UIView
             if let old=nodes[item.id] { node=old }
             else if item.kind=="button" || item.kind=="suggestion" {
-                let button:Button=item.title==nil ? Button(type:.system) : CommandButton(frame:.zero);let id=item.id
+                let button: Button
+                if item.provider != nil { button = ProviderButton(frame: .zero) }
+                else if item.title != nil { button = CommandButton(frame: .zero) }
+                else { button = Button(type: .system) }
+                let id = item.id
                 button.addAction(UIAction { [weak self] _ in self?.emit("action",extra:["id":id]) },for:.primaryActionTriggered)
                 nodes[id]=button;node=button
             } else if item.kind=="image" { let image=UIImageView();image.contentMode = .scaleAspectFill;image.clipsToBounds=true;nodes[item.id]=image;node=image
             } else { let label=UILabel();label.numberOfLines=0;label.textColor = .secondaryLabel;nodes[item.id]=label;node=label }
             let parent=item.inPopup ? suggestionScroll : material.contentView
             if node.superview !== parent { node.removeFromSuperview();parent.addSubview(node) }
-            if let button=node as? CommandButton { button.apply(item) }
+            if let button=node as? ProviderButton { button.apply(item) }
+            else if let button=node as? CommandButton { button.apply(item) }
             else if let button=node as? UIButton {
                 let key=[item.symbol,item.text,item.detail,String(item.primary),String(Double(item.font)),String(next.dark),item.background?.description ?? "",item.foreground?.description ?? ""]
                 if contentKeys[item.id] != key {
@@ -277,14 +350,8 @@ final class NativeComposer: UIView, UITextViewDelegate {
                 config.cornerStyle = .capsule;config.contentInsets = .zero
                 if item.kind=="suggestion" { config.titleAlignment = .leading }
                 if item.primary { config.background.backgroundInsets = NSDirectionalEdgeInsets(top:7,leading:7,bottom:7,trailing:7) }
-                let modelButton = item.kind=="button" && item.symbol=="chevron.down"
-                if item.symbol.isEmpty || modelButton {
-                    if modelButton {
-                        config.image=UIImage(systemName:item.symbol,withConfiguration:UIImage.SymbolConfiguration(pointSize:10,weight:.medium))
-                        config.imagePlacement = .trailing;config.imagePadding=5
-                        config.baseForegroundColor = .secondaryLabel
-                    }
-                    config.title=modelButton ? item.detail : item.text;config.titleLineBreakMode = item.kind=="suggestion" ? .byWordWrapping : .byTruncatingTail
+                if item.symbol.isEmpty {
+                    config.title=item.text;config.titleLineBreakMode = item.kind=="suggestion" ? .byWordWrapping : .byTruncatingTail
                     config.titleTextAttributesTransformer=UIConfigurationTextAttributesTransformer { attributes in
                         var attributes=attributes;attributes.font = .systemFont(ofSize:item.font);return attributes
                     }
