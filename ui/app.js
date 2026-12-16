@@ -5724,23 +5724,24 @@ function finishComposerReadingMotion(settle=true){
   // Shrinking may clamp the scroll offset; include that in anchor correction.
   const clamped=content.scrollTop-before;
   if(chatScroll.anchor)for(const anchor of [chatScroll.anchor,...(chatScroll.anchor.backups||[])])anchor.offset-=clamped;
+  if(settle&&chatScroll.follow)return restoreChatPosition();
   moveComposerReadingEdge(settle?motion.target:content.scrollTop);
   updateJumpLatest();
 }
-function animateComposerReadingEdge(animation,from,target,padding){
-  const motion={animation,from,target,padding,frame:0,chat:chatScroll.view};
+function animateComposerReadingEdge(animation,from,target,padding,reserved,startPadding){
+  const motion={target,padding,visiblePadding:startPadding,reserved,frame:0,chat:chatScroll.view};
   composerReadingMotion=motion;
   const step=()=>{
     if(composerReadingMotion!==motion)return;
     if(chatScroll.view!==motion.chat)return finishComposerReadingMotion(false);
     if(!motionAllowed()||document.hidden||animation.playState==='idle')return finishComposerReadingMotion();
-    if(chatScroll.follow){
-      const content=$('content'),reserved=parseFloat(content.style.paddingBottom)||0;
-      motion.target=Math.max(0,content.scrollHeight-content.clientHeight-reserved+padding);
-    }
     const timing=animation.effect.getComputedTiming();
     const progress=animation.playState==='finished'||animation.currentTime>=timing.endTime?1:timing.progress??0;
-    moveComposerReadingEdge(from+(motion.target-from)*progress);
+    // Interpolate only the composer. Transcript changes (including a whole
+    // new reply) must move the reading edge in full on their first frame.
+    motion.visiblePadding=startPadding+(padding-startPadding)*progress;
+    if(chatScroll.follow)restoreChatPosition();
+    else moveComposerReadingEdge(from+(target-from)*progress);
     if(progress>=1)return finishComposerReadingMotion();
     motion.frame=requestAnimationFrame(step);
   };
@@ -5772,10 +5773,11 @@ function setComposerClearance(height,moveReadingEdge=false){
     if(animation&&motionAllowed()&&!chatScroll.disclosureSummary){
       // Keep the old space during shrink so the browser cannot clamp to the
       // final offset before the surface has moved. Release it on completion.
-      const reserved=Math.max(padding,parseFloat(content.style.paddingBottom)||0);
+      const startPadding=previousMotion?.visiblePadding??(previousHeight??height)+10;
+      const reserved=Math.max(padding,startPadding);
       content.style.paddingBottom=reserved+'px';
       const maximum=Math.max(0,content.scrollHeight-content.clientHeight-reserved+padding);
-      animateComposerReadingEdge(animation,previousTop,chatScroll.follow?maximum:Math.min(maximum,Math.max(0,target)),padding);
+      animateComposerReadingEdge(animation,previousTop,chatScroll.follow?maximum:Math.min(maximum,Math.max(0,target)),padding,reserved,startPadding);
       return;
     }
     content.style.paddingBottom=padding+'px';
@@ -6039,7 +6041,9 @@ function runLiveRefresh(){
   void perform(()=>refreshActivityPoll());
 }
 setInterval(() => {
-  if (state.token && !document.hidden && (!liveConnected || Date.now()-(state.activityReadAt||0)>15000)) perform(() => refreshActivityPoll());
+  // On a quiet live stream allow a poll interval and network latency before
+  // the 15s stale warning. Only a successful read resets the snapshot age.
+  if (state.token && !document.hidden && (!liveConnected || Date.now()-(state.activityReadAt||0)>=10000)) perform(() => refreshActivityPoll());
 }, 2500);
 setInterval(() => {
   if (state.token && !document.hidden) updateReactions();
@@ -6658,6 +6662,9 @@ function taskQuestions(items,entry){
 }
 // Review ownership requires a persisted task identity or an explicit activity anchor.
 function taskReviewGroup(message,groups,chatId,messages=[]){
+  // Delivery is part of the conversation. Keep the same email row visible
+  // through approval, dispatch and outcome, even when its job is collapsed.
+  if(message.connector_artifact?.email_send)return null;
   const review=message.connector_artifact||message.approval;
   if(!review)return null;
   if(review.chat_id&&review.chat_id!==chatId)return null;
@@ -7797,7 +7804,13 @@ function connectorBatches(messages,_boundary,runs=[],owner=()=>null){
 }
 function connectorMessage(m,id){
   const group=node('article','message-group connector-message');group.dataset.message=String(m.seq);group.tabIndex=-1;
-  const receipt=connectorCard(m.connector_artifact,{inline:true,onEmailOpen:revealChatEmail,heading:connectorHeading,button,api,onChange:async()=>{await refresh(true);},onDiscuss:()=>startMessageReply(id,m),botName:state.bots.find(b=>b.id===m.connector_artifact.bot_id)?.name,
+  const receipt=connectorCard(m.connector_artifact,{inline:true,onEmailOpen:revealChatEmail,onEmailSend:()=>{
+    // Sending ends draft review, even if fitting a tall email had anchored
+    // the reader. As with a chat send, a new gesture cancels the follow.
+    if(id!==currentConversationId()||!group.isConnected)return;
+    followChatLatest();
+    return beginChatLayoutChange('send');
+  },heading:connectorHeading,button,api,onChange:async()=>{await refresh(true);},onDiscuss:()=>startMessageReply(id,m),botName:state.bots.find(b=>b.id===m.connector_artifact.bot_id)?.name,
     sanitizeHtml:text=>{const fragment=DOMPurify.sanitize(text,{RETURN_DOM_FRAGMENT:true,ALLOWED_TAGS:['p','br','div','span','strong','em','b','i','u','ul','ol','li','blockquote','table','thead','tbody','tr','td','th','a'],ALLOWED_ATTR:['href','title']});for(const a of fragment.querySelectorAll('a')){try{const url=new URL(a.getAttribute('href'));if(!['https:','http:','mailto:'].includes(url.protocol)||url.username||url.password)a.removeAttribute('href');else{a.target='_blank';a.rel='noopener noreferrer';}}catch{a.removeAttribute('href');}}return fragment;}});
   const card=m.connector_artifact;
   // Only requests for a user decision expand automatically; execution receipts
@@ -8333,7 +8346,7 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
       if(files.children.length)area.append(files);
       continue;
     }
-    if(stacked.has(m.seq)||m.kind==='continuation'||(!m.text?.trim()&&!m.secret_request&&m.kind!=='task_progress')){
+    if(stacked.has(m.seq)||m.kind==='continuation'||(!m.text?.trim()&&!m.secret_request&&!m.connector_artifact&&m.kind!=='task_progress')){
       if(anchoredTracker){appendTranscriptTimestamp(m.created);area.append(anchoredTracker);}
       continue;
     }
@@ -10853,7 +10866,7 @@ function saveAvatarChoice(bot,patch){
 }
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.avatar-menu'))closeAvatarMenus();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeAvatarMenus();$('new-menu').hidden=true;}});
-const chatScroll={view:null,follow:true,direction:0,touchY:null,gestureUntil:0,anchor:null,top:0,rendering:false,frame:0,layout:null,send:null,disclosure:null,disclosureSummary:null,disclosureFrame:0};
+const chatScroll={view:null,follow:true,direction:0,touch:null,gestureUntil:0,anchor:null,top:0,rendering:false,frame:0,layout:null,send:null,disclosure:null,disclosureSummary:null,disclosureFrame:0};
 // Width changes can clamp scrollTop and dispatch a scroll event before the
 // resize observer runs. Preserve reading intent through the entire pane motion;
 // browser layout corrections must never be mistaken for a person's scroll.
@@ -10878,8 +10891,13 @@ function captureChatAnchor(){
   const anchors=visible.map(n=>({key:n.dataset.message,run:n.dataset.run,members:n.dataset.scrollMessages?.split(' '),offset:n.getBoundingClientRect().top-top}));
   chatScroll.anchor=anchors.length?{...anchors[0],backups:anchors.slice(1)}:null;
 }
+function chatLatestTop(area){
+  const motion=composerReadingMotion;
+  const spare=motion?motion.reserved-motion.visiblePadding:0;
+  return Math.max(0,area.scrollHeight-area.clientHeight-spare);
+}
 function restoreChatPosition(){
-  if(composerReadingMotion)return;
+  if(composerReadingMotion&&!chatScroll.follow)return;
   const area=$('content');
   // Let native wheel/touch scrolling finish. Writing scrollTop during WebKit's
   // eased gesture cancels it, even when a resize just wants the old anchor.
@@ -10887,7 +10905,7 @@ function restoreChatPosition(){
   if(chatScroll.follow){
     const summary=chatScroll.disclosureSummary;
     const ceiling=summary?.isConnected?area.scrollTop+summary.getBoundingClientRect().top-area.getBoundingClientRect().top-8:Infinity;
-    const top=Math.min(area.scrollHeight-area.clientHeight,ceiling);
+    const top=Math.min(chatLatestTop(area),ceiling);
     const glide=pendingLatestGlide&&performance.now()<pendingLatestGlide.until&&top-area.scrollTop>8?pendingLatestGlide:null;
     if(Math.abs(area.scrollTop-top)>.5)area.scrollTop=top;
     if(glide){pendingLatestGlide=null;glideToLatest(glide.distance);}
@@ -10935,7 +10953,7 @@ function scheduleChatEmailFit(){
     const {id,view,tail}=email;
     // A following chat moves on with new replies, leaving the review open.
     if(view!==chatScroll.view||chatScroll.follow&&tail!==chatEmailTail()){openChatEmail=null;return;}
-    const card=$('content').querySelector('.email-review-open[data-connector-artifact="'+CSS.escape(id)+'"]');
+    const card=$('content').querySelector(':is(.email-review-open,.email-notice.connector-feedback-open)[data-connector-artifact="'+CSS.escape(id)+'"]');
     if(!card||card.classList.contains('connector-editing')||!card.getClientRects().length){openChatEmail=null;return;}
     fitChatEmail(card,card.querySelector('.connector-artifact-content'));
   });
@@ -10953,7 +10971,7 @@ function fitChatEmail(card,content){
   // the controls and scroll only the contents of an oversized email.
   const fixed=chatScroll.follow&&area.scrollTop>0&&before.top>=top;
   const available=(fixed?Math.min(edge,box.bottom-gap()):edge)-top;
-  if(box.height>available||content.style.maxHeight){
+  if(!content.hidden&&(box.height>available||content.style.maxHeight)){
     const surrounding=box.height-content.getBoundingClientRect().height;
     const maxHeight=Math.max(80,Math.floor(available-surrounding))+'px';
     if(content.style.maxHeight!==maxHeight){
@@ -10961,7 +10979,10 @@ function fitChatEmail(card,content){
       box=card.getBoundingClientRect();
     }
   }
-  const limit=box.top-top,remaining=gap();
+  // When a keyboard leaves too little space for the full review, keep
+  // the feedback field and its actions reachable above the composer.
+  const feedback=card.querySelector('.connector-feedback-form');
+  const limit=(feedback||card).getBoundingClientRect().top-top,remaining=gap();
   if(chatScroll.follow&&remaining<=limit+1&&box.bottom-remaining<=edge+1){
     area.scrollTop+=remaining;chatScroll.top=area.scrollTop;
   }else{
@@ -11018,7 +11039,7 @@ function beginChatRender(view){
     composerResizeMotion.resetForChat();composerSpace.untrackedGrowth=0;
     const composer=$('composer-area');
     if(composerSpace.height===(composer.hidden?0:composer.getBoundingClientRect().height+24))composerSpace.chat=composerChatId();
-    chatScroll.direction=0;chatScroll.touchY=null;chatScroll.gestureUntil=0;
+    chatScroll.direction=0;chatScroll.touch=null;chatScroll.gestureUntil=0;
     chatScroll.layout=null;chatScroll.send=null;chatScroll.disclosure=null;chatScroll.disclosureSummary=null;
     const saved=chatHistory.get(view)?.scroll;
     chatScroll.view=view;chatScroll.follow=saved?.follow??true;chatScroll.anchor=saved?.anchor??null;chatScroll.top=saved?.top??0;
@@ -11089,20 +11110,55 @@ $('content').addEventListener('scroll',()=>{
     else if(area.scrollHeight-area.scrollTop-area.clientHeight<180 && entry.hasAfter)void perform(()=>loadHistoryPage('newer',true));
   }
 },{passive:true});
-// A wheel/touch/key gesture takes precedence over a pending image/layout correction.
+// A tap (including one to dismiss the keyboard) is not a scroll. Nor is
+// scrolling within an email or a feedback field a move into chat history.
+function scrollsInsideMessage(target,area,direction){
+  for(let n=target;n&&n!==area;n=n.parentElement){
+    if(!n.clientHeight||n.scrollHeight<=n.clientHeight)continue;
+    const style=getComputedStyle(n);
+    if(!['auto','scroll'].includes(style.overflowY))continue;
+    if(style.overscrollBehaviorY==='contain'||style.overscrollBehaviorY==='none')return true;
+    if(direction<0?n.scrollTop>0:n.scrollTop+n.clientHeight<n.scrollHeight)return true;
+  }
+  return false;
+}
 function readingGesture(e){
-  if(chatOpening)return;
-  if(e.type==='wheel'&&e.deltaY===0)return;
-  // A click in the transcript doesn't move the reading position. Let the
-  // click handler handle disclosures, but release follow for scrollbar drags.
-  if(e.type==='pointerdown'&&chatScroll.follow){
-    const area=e.currentTarget;
-    if(e.target!==area)return;
+  if(chatOpening||e.defaultPrevented)return;
+  const area=e.currentTarget;
+  let direction=0;
+  if(e.type==='touchstart'){
+    chatScroll.touch=e.touches?.length===1?e.touches[0]:null;
+    return;
+  }
+  if(e.type==='touchmove'){
+    const last=chatScroll.touch,point=e.touches?.length===1?e.touches[0]:null;
+    if(!last||!point||point.identifier!==last.identifier){chatScroll.touch=null;return;}
+    const dy=last.clientY-point.clientY;
+    if(Math.abs(dy)<4)return;
+    chatScroll.touch=point;
+    if(Math.abs(dy)<Math.abs(last.clientX-point.clientX))return;
+    direction=Math.sign(dy);
+  }else if(e.type==='wheel'){
+    if(!e.deltaY||e.ctrlKey||e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY))return;
+    direction=Math.sign(e.deltaY);
+  }else if(e.type==='keydown'){
+    if(!['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key)||e.target.closest('input,textarea,select,[contenteditable=true]'))return;
+    if(e.key===' '&&e.target.closest('summary,button'))return;
+    direction=['ArrowUp','PageUp','Home'].includes(e.key)||e.key===' '&&e.shiftKey?-1:1;
+  }else{
+    // Only a scrollbar press is a possible drag of the transcript.
+    if(e.pointerType==='touch'||e.target!==area)return;
     const x=e.clientX-area.getBoundingClientRect().left-area.clientLeft;
     if(x>=0&&x<area.clientWidth)return;
   }
-  if(e.type==='keydown'&&e.key===' '&&chatScroll.follow&&chatScroll.disclosureSummary&&e.target.closest('summary,button[aria-expanded]')===chatScroll.disclosureSummary)return;
-  if(e.type==='keydown'&&(!['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key)||e.target.closest('input,textarea,[contenteditable=true]')))return;
+  if(direction){
+    if(scrollsInsideMessage(e.target,area,direction))return;
+    if(chatScroll.follow&&!chatScroll.disclosureSummary&&
+      (direction<0?area.scrollTop<=0:chatLatestTop(area)-area.scrollTop<1)){
+      requestAnimationFrame(loadVisibleHistoryEdge);
+      return;
+    }
+  }
   if(e.type!=='pointerdown'||!e.target.closest('.email-review-open'))openChatEmail=null;
   finishComposerReadingMotion(false);
   // At a clamped edge a wheel/key gesture may produce no scroll event.
@@ -11116,19 +11172,13 @@ function readingGesture(e){
   // ScrollTop can also increase when a narrowing pane reflows text. Preserve
   // the gesture's direction rather than mistaking that layout shift for a
   // deliberate return to latest. Pointer dragging still uses scroll deltas.
-  if(e.type==='wheel')chatScroll.direction=Math.sign(e.deltaY);
-  else if(e.type==='keydown')chatScroll.direction=['ArrowUp','PageUp','Home'].includes(e.key)||e.key===' '&&e.shiftKey?-1:1;
-  else if(e.type==='touchstart'){chatScroll.direction=0;chatScroll.touchY=e.touches?.[0]?.clientY??null;}
-  else if(e.type==='touchmove'){
-    const y=e.touches?.[0]?.clientY;
-    if(y!==undefined&&chatScroll.touchY!==null&&y!==chatScroll.touchY)chatScroll.direction=Math.sign(chatScroll.touchY-y);
-    chatScroll.touchY=y??null;
-  }else if(e.type==='pointerdown')chatScroll.direction=0;
-  chatScroll.gestureUntil=['wheel','touchmove','keydown'].includes(e.type)?performance.now()+150:0;
+  chatScroll.direction=direction;
+  chatScroll.gestureUntil=direction?performance.now()+150:0;
   chatScroll.layout=null;chatScroll.send=null;chatScroll.disclosure=null;chatScroll.disclosureSummary=null;chatScroll.follow=false;chatScroll.rendering=false;captureChatAnchor();
   cancelAnimationFrame(chatScroll.frame);chatScroll.frame=0;
 }
 for(const name of ['wheel','touchstart','touchmove','pointerdown','keydown'])$('content').addEventListener(name,readingGesture,{passive:true});
+for(const name of ['touchend','touchcancel'])$('content').addEventListener(name,()=>{chatScroll.touch=null;},{passive:true});
 // Capture the position before a disclosure changes layout. Pointer/keyboard
 // focus is a reading gesture above, but expanding at the bottom should keep
 // following. ResizeObserver then moves the viewport with each animation frame;
@@ -11175,7 +11225,7 @@ jumpLatest.className='jump-latest';jumpLatest.hidden=true;
 jumpLatest.addEventListener('pointerdown',event=>{if(event.button===0)event.preventDefault();});
 const jumpLatestCount=node('span','jump-latest-count');jumpLatestCount.hidden=true;jumpLatestCount.setAttribute('aria-hidden','true');jumpLatest.append(jumpLatestCount);$('composer-area').append(jumpLatest);
 function updateJumpLatest(){
-  const area=$('content'),entry=chatHistory.get(currentConversationId()),gap=area.scrollHeight-area.scrollTop-area.clientHeight;
+  const area=$('content'),entry=chatHistory.get(currentConversationId()),gap=chatLatestTop(area)-area.scrollTop;
   if(!entry?.hasAfter&&gap<6&&!chatOpening&&!document.hidden)entry?.latestUnread?.clear();
   const count=entry?.latestUnread?.size||0,label=count?`${count} new ${count===1?'message':'messages'}. Go to latest messages`:'Latest messages';
   const hidden=!entry?.hasAfter&&gap<40&&!count;
@@ -11723,7 +11773,9 @@ function connectorApprovalCard(a,run) {
   const args=a.args||{},status=a.status||'pending',pending=status==='pending',config=a.tool==='connector_configure',preference=config&&args.request==='source_preference';
   box.classList.toggle('connector-request-pending',pending);
   if(preference&&pending)box.append(requestSymbol('settings'));
-  const title=node('div','task-card-title connector-artifact-header');title.append(node('span','connector-eyebrow',preference?'Connector preference':'Connector approval'),node('span','task-badge '+(status==='approved'?'done':''),status==='approved'?'Approved':status==='denied'?'Denied':status==='expired'?'Expired':status==='cancelled'?'Cancelled':'Needs your okay'));box.append(title);
+  const service=connectorBrand(args.toolkit||args.connection||'',args.tool_slug||args.tool_name||'').name;
+  const heading=preference?'Connector preference':config&&args.connector_key==='*'?'Connector permissions':service+(config?' permissions':' approval');
+  const title=node('div','task-card-title connector-artifact-header');title.append(node('span','connector-eyebrow',heading),node('span','task-badge '+(status==='approved'?'done':''),status==='approved'?'Approved':status==='denied'?'Denied':status==='expired'?'Expired':status==='cancelled'?'Cancelled':'Needs your okay'));box.append(title);
   const bot=state.bots.find(b=>b.id===run.bot_id)?.name||'This bot';
   let choices=[];
   if(preference){
@@ -11752,7 +11804,7 @@ function connectorApprovalCard(a,run) {
     const details=node('details','task-details');details.append(node('summary','','Action details'),node('pre','',JSON.stringify(claude?args.input:args.arguments,null,2)));box.append(details);
   }
   if(pending){const actions=node('div','task-card-actions connector-card-actions');for(const [label,approved,choice] of choices)actions.append(button(label,async()=>{await submitApprovalDecision(a.id,{approved,choice});},approved?(choice==='always_allow'&&!config?'outline-button':'primary small-button connector-request-allow'):'subtle-button'));box.append(actions);}
-  return decisionReceipt(box,{key:'approval:'+a.id,title:box.querySelector('.task-description')?.textContent||'Connector approval',outcome:status==='approved'?'Allowed':status==='denied'?'Declined':status==='cancelled'?'Cancelled':'Expired',terminal:!pending});
+  return decisionReceipt(box,{key:'approval:'+a.id,title:box.querySelector('.task-description')?.textContent||heading,outcome:status==='approved'?'Allowed':status==='denied'?'Declined':status==='cancelled'?'Cancelled':'Expired',terminal:!pending});
 }
 const expandedBotConnectors=new Set();
 function botConnectorPreferences(bot) {

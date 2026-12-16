@@ -75,6 +75,7 @@ const avatars={ochrane:{name:'Ochrane',shape:'capsule',color:'#7960ff',eyes:'cur
   // untrusted text rendered as text on at most two lines.
   for(const [kind,preview,phrase,shown] of [
    ['question','Should I reply to the venue now?','asked you something','Should I reply to the venue now?'],
+   ['approval','Gmail draft ready for review.','needs your approval','Gmail draft ready for review.'],
    ['approval','Approval requested: gmail_send','needs your approval','Wants to use gmail_send'],
    ['run_finished','Needs help: The server timed out.','needs help','The server timed out.'],
    ['reminder','Reminder: Call Sam','reminder','Call Sam'],

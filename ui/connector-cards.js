@@ -107,7 +107,7 @@ const emailReviewStates=new Map();
 // Keep local editors mounted without exposing receipt payloads in DOM attributes.
 const cardSignatures=new WeakMap();
 export function connectorCardSignature(root){return cardSignatures.get(root)??root.outerHTML;}
-export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botName,sanitizeHtml,onEmailOpen,inline=false}){
+export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botName,sanitizeHtml,onEmailOpen,onEmailSend,inline=false}){
  inline=inline&&!card.email_send&&!['pending','changes_requested'].includes(card.status);
  // Presentation follows the email content; sending authority stays on email_send.
  const emailNotice=card.email_send||(!inline&&card.kind==='email'&&(card.email?.body||card.email?.subject));
@@ -118,7 +118,17 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
  const previewMissing=card.email_send&&(card.draft_contract_changed===true||!(['to','cc','bcc'].some(k=>card.email?.[k]?.text?.trim())&&card.email?.body));
  const header=el('header','connector-artifact-header');const brand=heading(card.connection||card.connector,request?'':card.source,card.tool);
  if(request){const title=el('h3','connector-request-title',actionTitle),logo=brand.querySelector('.connector-logo');if(logo)header.append(logo);header.append(title);}else header.append(brand);
- const status=card.email_send? (card.status==='cancelled'?'Cancelled · Not sent':card.status==='completed'?'Email sent':card.status==='failed'&&card.delivery_state==='not_sent'?'Not sent: the call did not dispatch':['failed','interrupted'].includes(card.status)?'Delivery unknown. Check your Sent folder before sending again.':['approved','ready','executing'].includes(card.status)?'Sending…':'Email draft · Not sent'):card.status==='pending'&&card.email_send?'Draft · not sent':card.status==='completed'&&card.email_send?'Sent · connector confirmed':labels[card.status]||card.status;
+ // Older successful receipts predate delivery_state. Never turn a draft,
+ // approval, or explicit delivery uncertainty into a sent confirmation.
+ const delivered=card.email_send&&card.status==='completed'&&(!card.delivery_state||card.delivery_state==='sent');
+ let status=labels[card.status]||card.status;
+ if(card.email_send){
+  if(delivered)status='Email sent';
+  else if(card.status==='cancelled')status='Cancelled · Not sent';
+  else if(['failed','interrupted','completed'].includes(card.status))status=card.delivery_state==='not_sent'?'Not sent: the call did not dispatch':'Delivery unknown. Check your Sent folder before sending again.';
+  else if(['approved','ready','executing'].includes(card.status))status='Sending…';
+  else status='Email draft · Not sent';
+ }
  const stateLabel=el('span','connector-card-status status-'+card.status,status);stateLabel.setAttribute('role','status');if(inline){const meta=el('div','connector-inline-meta');stateLabel.prepend(document.createTextNode(card.status==='completed'?'✓ ':card.status==='denied'?'✗ ':''));meta.append(stateLabel,document.createTextNode(' · via '+(card.source||'Connector')+' · By '+(botName||'your bot')));root.append(meta);}else{if(request&&card.status==='pending'){stateLabel.classList.add('connector-request-announcement');stateLabel.textContent=root.classList.contains('connector-request-write')?'Approval needed':'Permission request';}header.append(stateLabel);root.append(header);}
  const operation=el('div','connector-operation');operation.append(el('span','connector-call-name',card.tool.split('__').at(-1)),el('span','',`By ${botName||'your bot'}`));if(card.kind!=='email'&&!inline&&!request)root.append(operation);
  const proposed=!slackReply&&!card.records?.length&&card.preview_records?.length&&card.status!=='completed';const shown=card.records?.length?card.records:(proposed?card.preview_records:[]);
@@ -185,9 +195,18 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
  if(!card.email_send&&['failed','interrupted'].includes(card.status))content.append(el('p','connector-outcome-warning',card.read_only===true||card.display_read_only===true?'This lookup did not finish.': 'The final external state is unconfirmed. Check the connected service before retrying a change.'));
  if(card.edited_by_user)content.append(el('p','connector-edit-receipt','Includes your saved edits'));
  const footer=el('footer','connector-card-actions');let sending=false,editorOpen=false,editorOpener=null;
- const syncActionState=()=>{for(const b of root.querySelectorAll('button'))b.disabled=sending||b.dataset.previewBlocked==='true'||b.dataset.reviewRequested==='true'||(editorOpen&&!b.closest('.connector-card-editor'));};
+ const syncActionState=()=>{
+  const feedback=root.querySelector('.connector-feedback-form');
+  for(const b of root.querySelectorAll('button')){
+   const reading=feedback&&b.classList.contains('email-review-toggle');
+   b.disabled=sending||b.dataset.previewBlocked==='true'||b.dataset.reviewRequested==='true'||
+    (editorOpen&&!reading&&!b.closest('.connector-card-editor'))||
+    (b.type==='submit'&&!!feedback&&!feedback.querySelector('textarea').value.trim());
+  }
+ };
  const act=async(action,values={})=>{
   if(sending)return;const restore=request&&(root.contains(document.activeElement)||document.activeElement===document.body);sending=true;for(const b of root.querySelectorAll('button'))b.disabled=true;
+  const settleSend=action==='approve'&&card.email_send?onEmailSend?.():null;
   try{const next=await api('/connector-artifacts/'+encodeURIComponent(card.id),'POST',{action,revision:card.revision,...(card.review_digest?{review_digest:card.review_digest}:{}),...values});await onChange(next);
    if(restore&&['approve','deny','changes'].includes(action)&&(document.activeElement===document.body||root.contains(document.activeElement))){const current=document.querySelector('[data-connector-artifact="'+CSS.escape(card.id)+'"]');const target=[current?.querySelector('.decision-receipt-summary'),current?.closest('.connector-call')?.querySelector(':scope > summary'),current?.closest('.connector-stack')?.querySelector(':scope > summary'),current?.querySelector('.connector-card-status')].find(n=>n&&n.getClientRects().length);if(target){if(!target.matches('summary'))target.tabIndex=-1;target.focus({preventScroll:true});}}}catch(error){
    // Keep unsaved editor text when another device changed this revision.
@@ -199,11 +218,33 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
     return;
    }
    throw error;
-  }finally{sending=false;syncActionState();}
+  }finally{sending=false;syncActionState();settleSend?.();}
  };
  const showError=(form,error)=>{form.querySelector('[role=alert]')?.remove();const notice=el('p','connector-outcome-warning',error.message||String(error));notice.setAttribute('role','alert');form.append(notice);};
- const clearPanel=()=>{if(sending)return;const panel=root.querySelector('.connector-card-editor'),restore=panel?.contains(document.activeElement);panel?.disposeEmailEditor?.();panel?.remove();editorOpen=false;root.classList.remove('connector-editing');syncActionState();if(restore&&editorOpener?.isConnected)editorOpener.focus({preventScroll:true});editorOpener=null;};
- const openEditor=(form)=>{if(form.getAttribute('aria-label')==='Edit email draft')form.classList.add('email-draft-editor');editorOpener=root.contains(document.activeElement)?(root.querySelector('.email-options-panel:popover-open')?root.querySelector('.email-options-toggle'):document.activeElement):null;editorOpen=true;root.classList.add('connector-editing');form.addEventListener('keydown',e=>{if(e.key==='Escape'&&!sending){e.preventDefault();clearPanel();}});syncActionState();root.append(form);if(form.classList.contains('email-draft-editor')){const body=form.querySelector('textarea[name=body]');if(body){const resize=()=>{body.style.height='auto';body.style.height=body.scrollHeight+'px';};body.addEventListener('input',resize);resize();let width=body.clientWidth;let resizeFrame=0;const observer=new ResizeObserver(()=>{if(!form.isConnected){observer.disconnect();return;}if(body.clientWidth!==width){width=body.clientWidth;cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;if(form.isConnected)resize();});}});observer.observe(body);form.disposeEmailEditor=()=>{observer.disconnect();cancelAnimationFrame(resizeFrame);body.removeEventListener('input',resize);};}}form.querySelector('input,textarea,select')?.focus();};
+ const clearPanel=()=>{
+  if(sending)return;
+  const panel=root.querySelector('.connector-card-editor'),restore=panel?.contains(document.activeElement);
+  panel?.disposeEmailEditor?.();panel?.remove();editorOpen=false;
+  root.classList.remove('connector-editing','connector-feedback-open');syncActionState();
+  if(restore&&editorOpener?.isConnected)editorOpener.focus({preventScroll:true});
+  editorOpener=null;
+ };
+ const openEditor=form=>{
+  const feedback=form.classList.contains('connector-feedback-form');
+  const before=feedback&&emailNotice?root.getBoundingClientRect():null;
+  if(form.getAttribute('aria-label')==='Edit email draft')form.classList.add('email-draft-editor');
+  editorOpener=root.querySelector('.email-options-panel:popover-open')?root.querySelector('.email-options-toggle'):root.contains(document.activeElement)?document.activeElement:null;
+  editorOpen=true;root.classList.add(feedback?'connector-feedback-open':'connector-editing');
+  form.addEventListener('keydown',e=>{if(e.key==='Escape'&&!sending){e.preventDefault();clearPanel();}});
+  root.append(form);syncActionState();
+  // Feedback keeps the original draft readable. Only the direct editor
+  // replaces it and locks its disclosure while fields are being changed.
+  if(before){
+   form.querySelector('textarea').focus({preventScroll:true});
+   onEmailOpen?.(root,content,before);
+   return;
+  }
+  if(form.classList.contains('email-draft-editor')){const body=form.querySelector('textarea[name=body]');if(body){const resize=()=>{body.style.height='auto';body.style.height=body.scrollHeight+'px';};body.addEventListener('input',resize);resize();let width=body.clientWidth;let resizeFrame=0;const observer=new ResizeObserver(()=>{if(!form.isConnected){observer.disconnect();return;}if(body.clientWidth!==width){width=body.clientWidth;cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;if(form.isConnected)resize();});}});observer.observe(body);form.disposeEmailEditor=()=>{observer.disconnect();cancelAnimationFrame(resizeFrame);body.removeEventListener('input',resize);};}}form.querySelector('input,textarea,select')?.focus();};
  const editDescriptors=()=>{
   // Email edits are keyed by alias (to, cc, subject…), in compose order.
   const rank=key=>{const i=['to','cc','bcc','subject','body'].indexOf(key);return i<0?5:i;};
@@ -222,8 +263,10 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
    if(sendable){const sendNow=button('Send',async()=>{if(sending||!form.reportValidity())return;form.querySelector('[role=alert]')?.remove();const problem=recipients?.validate();if(problem){showError(form,new Error(problem.message));problem.focus();return;}
     const fields={...recipients?.changes(),...Object.fromEntries(descriptors.filter(f=>!f.recipients&&(inputs[f.label].value!==f.text||(card.body_resave_required&&f.key==='body'))).map(f=>[f.key,inputs[f.label].value]))};
     sending=true;for(const b of root.querySelectorAll('button'))b.disabled=true;const path='/connector-artifacts/'+encodeURIComponent(card.id);
+    const settleSend=onEmailSend?.();
     try{let current=card;if(Object.keys(fields).length)current=await api(path,'POST',{action:'edit',revision:card.revision,fields});const sent=await api(path,'POST',{action:'approve',revision:current.revision,...(current.review_digest?{review_digest:current.review_digest}:{})});sending=false;clearPanel();await onChange(sent);}
     catch(error){sending=false;syncActionState();showError(form,error);}
+    finally{settleSend?.();}
    },'primary small-button email-editor-send');sendNow.dataset.emailAction='send';controls.append(sendNow);}
    form.append(el('p','muted small',sendable?'Send uses the email exactly as shown here. Save keeps it here unsent.':card.kind==='email'?'Saving changes keeps this email here for review. It does not send it.':'Saving changes keeps this action here for review.'),controls);
    const unknown=retry&&card.delivery_state!=='not_sent';let confirmUnknown=null;
@@ -232,8 +275,31 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
     const fields={...recipients?.changes(),...Object.fromEntries(descriptors.filter(f=>!f.recipients&&(inputs[f.label].value!==f.text||(card.body_resave_required&&f.key==='body'))).map(f=>[f.key,inputs[f.label].value]))};if(!retry&&!Object.keys(fields).length){clearPanel();return;}try{await act(retry?'review_again':'edit',{fields,...(retry?{request_id:emailReviewStates.get(card.id)?.requestId||card.id,confirm_unknown:!unknown||confirmUnknown.checked}:{})});clearPanel();}catch(error){showError(form,error);syncActionState();}};openEditor(form);
   },'outline-button'));
   if(!retry)footer.append(button(request?'Ask for changes…':'Chat about this',()=>{
-   clearPanel();const form=el('form','connector-card-editor'),label=el('label','','What would you like changed?'),input=el('textarea');input.rows=3;input.maxLength=8000;input.required=true;input.placeholder='Make it shorter, adjust the recipient, or explain what needs another look…';label.append(input);form.append(label);
-   const controls=el('div','connector-card-actions'),send=button('Request changes',()=>{},'primary small-button');send.type='submit';controls.append(send,button('Cancel',clearPanel,'subtle-button'));form.append(el('p','muted small','Returns this action to the bot with your feedback. The current draft will not be sent.'),controls);form.onsubmit=async e=>{e.preventDefault();if(form.reportValidity())try{await act('changes',{feedback:input.value});}catch(error){showError(form,error);}};openEditor(form);
+   clearPanel();
+   const form=el('form','connector-card-editor connector-feedback-form');
+   form.setAttribute('aria-label','Request changes');
+   const label=el('label','','What would you like changed?'),input=el('textarea');
+   input.rows=2;input.maxLength=8000;input.required=true;
+   input.placeholder=card.email_send?'Ask for a different tone or a shorter draft…':'Describe the change…';
+   const note=el('p','connector-feedback-note',card.email_send?'The email will stay unsent.':'This action will stay on hold.');
+   note.id='feedback-note-'+card.id;input.setAttribute('aria-describedby',note.id);
+   const controls=el('div','connector-card-actions'),send=el('button','primary small-button','Request changes');
+   send.type='submit';
+   label.append(input);controls.append(note,button('Cancel',clearPanel,'subtle-button'),send);form.append(label,controls);
+   input.addEventListener('input',()=>{
+    form.querySelector('[role=alert]')?.remove();
+    send.disabled=sending||!input.value.trim();
+   });
+   form.onsubmit=async e=>{
+    e.preventDefault();
+    if(sending||!input.value.trim()||!form.reportValidity())return;
+    form.querySelector('[role=alert]')?.remove();input.readOnly=true;
+    form.setAttribute('aria-busy','true');send.textContent='Requesting…';
+    try{await act('changes',{feedback:input.value});}
+    catch(error){showError(form,error);}
+    finally{form.removeAttribute('aria-busy');input.readOnly=false;send.textContent='Request changes';}
+   };
+   openEditor(form);
   },'outline-button'));
   if(!retry)footer.append(button('Decline',()=>act('deny'),'subtle-button'));
   if(pending&&card.email_send&&!slackReply&&!card.forced&&!previewMissing){const more=el('details','connector-send-policy');more.append(el('summary','','Sending permissions'),el('p','',`Allow ${botName||'this bot'} to send future emails through this same connection without asking. Other connector actions keep their existing permissions.`),button('Approve & allow future emails',()=>act('approve',{choice:'always_allow_email'}),'outline-button'));content.append(more);}
@@ -244,13 +310,16 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
   const model=reviewState;emailReviewStates.set(card.id,model);
   if(model.status!=='completed'&&card.status==='completed')model.open=false;
   model.status=card.status;
-  root.classList.add('email-notice');header.firstChild?.remove();header.prepend(el('strong','email-notice-title',email.subject?.text||card.title));
+  root.classList.add('email-notice');header.firstChild?.remove();header.prepend(el('strong','email-notice-title',email.subject?.text?.trim()||card.title?.trim()||'(No subject)'));
   content.querySelector('.connector-email-subject')?.remove();
   const preview=el('div','email-notice-preview');header.after(preview);
   const previewText=content.querySelector('.connector-email-body')?.textContent?.replace(/\s+/g,' ').trim()||'';
   const attachmentCount=content.querySelectorAll(':scope > .connector-email-attachments .connector-attachment-chip').length;
   const terminal=card.status==='completed',mounted=document.querySelector('[data-connector-artifact="'+CSS.escape(card.id)+'"]'),settling=terminal&&mounted?.dataset.emailStatus&&mounted.dataset.emailStatus!=='completed';root.classList.toggle('email-terminal',terminal);root.dataset.emailStatus=card.status;
   const glyph=name=>button('',()=>{},'',name).querySelector('svg')||document.createDocumentFragment();
+  if(delivered){
+   root.classList.add('email-delivered');stateLabel.prepend(glyph('check'));header.prepend(stateLabel);
+  }
   if(!terminal){
    const logo=brand.querySelector('.connector-logo')||el('span','connector-logo');
    if(!logo.childNodes.length)logo.append(glyph('envelope'));

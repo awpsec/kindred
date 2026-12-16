@@ -1206,6 +1206,41 @@ html:not([data-kindred-ios]) #content :is(.routine-incident-content,.chat-connec
 #content .email-notice>.email-notice-preview{padding:7px 0 0 var(--request-indent)}
 #content .email-notice>.connector-artifact-content{padding:14px 0 0;border-top:1px solid var(--kc-line);margin-top:14px}
 #content .email-notice>.email-review-footer{padding:0;border:0;margin-top:12px}
+#content .email-delivered>.connector-artifact-header{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;padding:0;align-items:center;
+}
+#content .email-delivered .connector-card-status{display:flex;align-items:center;gap:5px;max-width:none;font-weight:560}
+#content .email-delivered .email-notice-title{color:var(--soft);font-size:var(--kc-detail);overflow-wrap:anywhere}
+#content .email-delivered .email-review-toggle{grid-column:3;grid-row:1}
+@container request-email (max-width:380px){
+  #content .email-delivered>.connector-artifact-header{grid-template-columns:minmax(0,1fr) auto;gap:2px 6px}
+  #content .email-delivered .email-notice-title{grid-row:2}
+  #content .email-delivered .email-review-toggle{grid-column:2;grid-row:1/3}
+}
+/* A request for changes stays attached to the item under review. */
+.connector-feedback-open>footer.connector-card-actions{display:none}
+.connector-artifact>.connector-feedback-form{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;
+  margin-top:14px;padding:14px 0 0;border:0;border-top:1px solid var(--kc-line);background:transparent;
+}
+.connector-feedback-form>label{
+  min-width:0;margin:0;gap:8px;color:var(--fg);font-size:var(--kc-detail);font-weight:550;line-height:1.4;
+}
+.connector-feedback-form>label>textarea{
+  display:block;box-sizing:border-box;margin:0;min-width:0;max-width:100%;min-height:4.6em;max-height:max(5em,25dvh);
+  padding:10px 12px;resize:none;border-radius:12px;border:1px solid var(--kc-line);background:var(--request-back);
+  color:var(--fg);font:inherit;font-weight:400;line-height:1.5;overscroll-behavior:contain;
+}
+.connector-feedback-form>label>textarea::placeholder{color:var(--kc-muted)}
+.connector-feedback-form>label>textarea:focus{border-color:var(--kc-accent);outline:2px solid color-mix(in srgb,var(--kc-accent) 18%,transparent);outline-offset:0}
+.connector-feedback-form>.connector-card-actions{gap:6px;justify-content:flex-end}
+.connector-feedback-form .connector-feedback-note{flex:1 1 12em;margin:0 auto 0 0;font-size:var(--kc-label);color:var(--soft);line-height:1.45}
+@container request-email (max-width:430px){
+  .connector-feedback-form .connector-feedback-note{flex-basis:100%}
+}
+@media(pointer:coarse),(max-width:620px){
+  .connector-feedback-form>label>textarea{font-size:max(16px,var(--kc-detail))}
+}
 #content .email-review-final{gap:6px;justify-content:flex-start}
 #content .email-quick-actions{margin:0;max-width:100%;flex-wrap:wrap}
 #content .email-review-final>.email-action-close{margin-left:auto;color:var(--soft);min-width:var(--request-tap)}
@@ -1262,7 +1297,7 @@ html:not([data-kindred-ios]) #content :is(.routine-incident-content,.chat-connec
 }
 :root[data-chat-layout=thread] #content :is(.request-symbol,.connector-request>.connector-heading>.connector-logo,.connector-request>.connector-artifact-header>.connector-logo,.email-notice>.connector-artifact-header>.connector-logo),
 :root[data-chat-layout=thread] #request-tray .request-symbol{border-radius:50%}
-:root[data-chat-layout=thread] #content :is(.secret-card,.human-task,.approval-card,.task-card:where(.approval),.connector-request,.email-notice):not(.decision-receipt,.is-resolved)::before{
+:root[data-chat-layout=thread] #content :is(.secret-card,.human-task,.approval-card,.task-card:where(.approval),.connector-request,.email-notice):not(.decision-receipt,.is-resolved,.email-terminal)::before{
   position:absolute;content:"";left:18px;top:calc(var(--request-top) + var(--request-size) + 5px);bottom:var(--request-top);width:1px;background:var(--kc-line);pointer-events:none;
 }
 :root[data-chat-layout=thread] #content .decision-receipt-summary::before{width:37px;height:37px}

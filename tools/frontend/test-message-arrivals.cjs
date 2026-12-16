@@ -18,7 +18,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     if(mobile)Object.assign(window,{__KINDRED_MOBILE:true,__KINDRED_MOBILE_PLATFORM:'ios'});
     window.arrivals=[];const animate=Element.prototype.animate;
     Element.prototype.animate=function(frames,options){
-     if(this.classList.contains('reply-arriving'))window.arrivals.push({seq:this.dataset.message,frames,options});
+     if(options?.id==='reply-arrival')window.arrivals.push({seq:this.closest('[data-message]').dataset.message,frames,options});
      return animate.call(this,frames,options);
     };
    },{token,mobile});
@@ -46,7 +46,16 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     messages.push({seq,sender:'piper',kind,text,created:now,...extra});
     await page.evaluate(async chat=>app.renderSharedChat(chat,true),chat);return seq;
    };
-   await append('The draft is ready. I tightened the intro and kept the examples.');
+   // A gesture against a short, clamped transcript cannot scroll into history.
+   await page.locator('#content').evaluate(area=>{
+    if(area.scrollHeight===area.clientHeight)area.dispatchEvent(new WheelEvent('wheel',{deltaY:-40}));
+   });
+   await append('The draft is ready. I tightened the intro and kept the examples. '.repeat(30));
+   const geometry=await page.evaluate(()=>{
+    const area=document.querySelector('#content'),last=area.querySelector('[data-message="4"] .message-row');
+    return {gap:area.scrollHeight-area.scrollTop-area.clientHeight,clearance:document.querySelector('#composer-area').getBoundingClientRect().top-last.getBoundingClientRect().bottom};
+   });
+   assert(Math.abs(geometry.gap)<2&&geometry.clearance>=0,'The new reply must clear the composer on arrival '+JSON.stringify(geometry));
    const entrances=await page.evaluate(()=>arrivals);
    assert.deepEqual(entrances.map(a=>a.seq),['3','4'],'Both sides enter exactly once');
    for(const a of entrances){
@@ -72,10 +81,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    await page.evaluate(()=>document.documentElement.dataset.motion='off');
    await append('App reduced motion reply');
    assert.equal(await page.evaluate(()=>arrivals.length),2);
-   await page.evaluate(()=>{delete document.documentElement.dataset.motion;Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>false});});
+   await page.evaluate(()=>{delete document.documentElement.dataset.motion;Object.defineProperty(document,'hidden',{configurable:true,value:true});});
    await append('Background reply');
    assert.equal(await page.evaluate(()=>arrivals.length),2);
-   await page.evaluate(()=>Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>true}));
+   await page.evaluate(()=>{delete document.hidden;});
    await page.evaluate(async chat=>app.renderSharedChat(chat,true),chat);
    assert.equal(await page.evaluate(()=>arrivals.length),2,'Returning to the app does not replay');
    for(const status of ['failed','cancelled','interrupted']){
