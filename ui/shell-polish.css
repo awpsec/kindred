@@ -1308,3 +1308,54 @@ html:not([data-kindred-ios]) #content :is(.routine-incident-content,.chat-connec
 .email-file-actions .subtle-button{padding:5px 9px;max-width:100%;text-align:start}
 .email-file-actions .subtle-button:only-child{margin-inline-start:auto}
 @media(pointer:coarse){.connector-email-attachments>summary,.connector-email-attachments button{min-height:44px}.email-file-row .email-file-remove{width:44px}}
+
+/* The same model choices open above the composer or as a compact phone sheet. */
+dialog.composer-model-picker {
+  position:fixed;inset:auto;margin:0;padding:0;width:min(352px,calc(100vw - 24px));
+  background:var(--panel);border:1px solid var(--line);border-radius:20px;
+  box-shadow:0 12px 40px #0003,0 2px 8px #0001;
+  font-size:var(--every-preview);overflow:auto;overscroll-behavior:contain;
+  transform-origin:bottom left;
+}
+dialog.composer-model-picker::backdrop{background:#0002;backdrop-filter:none}
+.model-picker-body{padding:8px}
+.model-picker-header,.model-picker-tools,.model-picker-body button{display:flex;align-items:center;gap:8px}
+.model-picker-header{padding:2px 4px 9px;border-bottom:1px solid var(--line);gap:3px}
+.model-picker-body button{min-height:36px;padding:6px 10px;text-align:left;line-height:1.35;color:var(--fg);border-radius:11px;font-size:inherit;font-weight:500;justify-content:flex-start}
+.model-picker-body button:focus-visible{outline:2px solid var(--every-unread);outline-offset:-2px}
+.model-picker-body button:is(:hover,[aria-pressed=true]){background:var(--hover)}
+.model-picker-body .icon-button{padding:0;justify-content:center;color:var(--muted);width:34px;flex:none}
+.model-picker-header>.icon-button{margin-left:auto}
+.model-picker-header .model-picker-brand{min-width:0;padding-left:3px;font-weight:600;font-size:var(--every-name)}
+.model-picker-brand>svg,.model-picker-effort>svg{color:var(--muted)}
+.model-picker-header .model-picker-done{border-radius:18px;padding:5px 14px;background:var(--fg);color:var(--bg);font-size:var(--every-label);min-height:32px;font-weight:600}
+.model-picker-header .model-picker-done:hover{background:var(--fg);opacity:.88}
+.model-picker-tools{padding-left:10px;color:var(--muted);font-size:var(--every-label);font-weight:500;min-height:38px}
+.model-picker-tools>span{margin-right:auto}
+.model-picker-tools .model-picker-versions{min-height:26px;border-radius:8px;color:var(--muted);font-size:var(--every-time)}
+.model-picker-tools .model-picker-versions[aria-pressed=true]{color:var(--fg)}
+.model-picker-tools svg{width:15px}
+.model-picker-main>.model-picker-search{width:calc(100% - 8px);margin:0 4px 6px;border-radius:10px}
+.model-picker-options{position:relative;max-height:min(288px,45dvh);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.model-picker-main>.model-picker-options:first-child{margin-top:6px}
+.model-picker-options .model-picker-choice,.model-picker-body .model-picker-effort{width:100%;min-height:40px}
+.model-picker-choice>svg{margin-left:auto}
+.model-picker-label{min-width:0;overflow-wrap:anywhere}
+.model-picker-label small{display:block;font-size:var(--every-time);font-weight:400;color:var(--muted);margin-top:2px}
+.model-picker-body svg{flex:none}
+.model-picker-main:has(.model-picker-effort) .model-picker-options{margin-bottom:5px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.model-picker-body .model-picker-effort{min-height:44px}
+.model-picker-effort>span+span{margin-left:auto;color:var(--soft);text-align:right}
+.model-picker-error:not(:empty),.model-picker-options>p{margin:0;padding:10px;line-height:1.45;font-size:var(--every-label);overflow-wrap:anywhere}
+.model-picker-error{color:var(--every-review)}
+.composer-model-picker[aria-busy=true] .model-picker-error{color:var(--muted)}
+@media (pointer:coarse),(max-width:549px){
+  .model-picker-body button,.model-picker-header .model-picker-done,.model-picker-options .model-picker-choice,.model-picker-tools .model-picker-versions{min-height:44px}
+  .model-picker-body .icon-button{width:44px}
+  .model-picker-main>.model-picker-search{font-size:max(16px,var(--every-preview))}
+}
+@media(max-width:549px){
+  dialog.composer-model-picker{width:calc(100vw - 24px);transform-origin:bottom center}
+  dialog.composer-model-picker::backdrop{background:#0005}
+  .model-picker-body{padding-bottom:max(8px,env(safe-area-inset-bottom))}
+}

@@ -4538,12 +4538,8 @@ html[data-motion='off'] .download-progress{animation:none}html[data-motion='off'
 .bot-preview.is-working{display:flex;align-items:baseline;gap:6px;min-width:0}
 .sidebar-activity-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sidebar-activity-dots{display:inline-flex;flex:none;width:17px;justify-content:space-between;font-weight:600}
-.sidebar-activity-dots.is-moving>span{animation:provider-retry-dot 1.2s ease-in-out infinite}
-.sidebar-activity-dots.is-moving>span:nth-child(2){animation-delay:.16s}.sidebar-activity-dots.is-moving>span:nth-child(3){animation-delay:.32s}
 .message-bubble .markdown-table th{background:color-mix(in srgb,var(--fg) 12%,var(--surface));color:var(--fg);font-weight:650;border-bottom:2px solid color-mix(in srgb,var(--fg) 24%,var(--surface))}
 .message-bubble .markdown-table tbody tr:nth-child(even){background:color-mix(in srgb,var(--fg) 3%,transparent)}
-@media(prefers-reduced-motion:reduce){.sidebar-activity-dots>span{animation:none!important}}
-html[data-motion='off'] .sidebar-activity-dots>span{animation:none}
 
 /* Keep timestamps on the title line; the role yields space before wrapping. */
 .bot-title-row{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr) auto;column-gap:5px}
@@ -4877,12 +4873,9 @@ details.decision-receipt-disclosure[open]>.decision-receipt-summary,
 .group-working-time{font-size:11px;font-variant-numeric:tabular-nums;opacity:.75;white-space:nowrap}
 .group-working-cluster{display:flex;align-items:center;padding-right:2px;flex-shrink:0}
 .group-working-cluster>*+*{margin-left:-7px}
-.group-working-dots{display:inline-flex;gap:2px;align-self:center;flex-shrink:0}
-.group-working-dots span{animation:group-working-pulse 1.2s ease-in-out infinite}
-.group-working-dots span:nth-child(2){animation-delay:.16s}.group-working-dots span:nth-child(3){animation-delay:.32s}
-@keyframes group-working-pulse{0%,70%,100%{opacity:.3;transform:translateY(0)}35%{opacity:1;transform:translateY(-2px)}}
-@media(prefers-reduced-motion:reduce){.group-working-dots span{animation:none}}
-html[data-motion="off"] .group-working-dots span{animation:none}
+.group-working-dots{display:inline-flex;gap:2px;align-items:center;flex:none;color:var(--every-live)}
+.group-working-dots>span{font-size:0;width:3px;height:6px;border-radius:4px;background:currentColor}
+.group-working-dots>span:nth-child(2){height:11px}
 
 .bot-chat-section{margin-top:14px}.bot-chat-section>summary{padding:10px 12px;font-size:12px;color:var(--muted);cursor:pointer;user-select:none}.bot-chat-list{display:flex;flex-direction:column;gap:2px}
 #composer.file-drag-over::after{content:"Drop files to attach";position:absolute;inset:0;z-index:5;display:grid;place-items:center;border:1px dashed var(--muted);border-radius:inherit;background:var(--surface);color:var(--fg);font-size:13px;font-weight:500;pointer-events:none}
@@ -6836,17 +6829,29 @@ html[data-motion=off] .composer-file-remove{transition:none;}
 .in-chat-work{min-height:32px;font-size:calc(12px * var(--text-scale,1))}
 .work-visual{position:relative;display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px}
 .work-visual>.character,.work-phase-dots{grid-area:1/1;transition:opacity 180ms ease-out,transform 180ms cubic-bezier(.23,1,.32,1)}
-.work-phase-dots{display:flex;align-items:center;justify-content:center;gap:4px;opacity:0;transform:scale(.85);color:var(--muted)}
-.work-phase-dots i{display:block;width:4px;height:4px;border-radius:50%;background:currentColor;animation:work-phase-pulse 1.2s ease-in-out infinite;animation-play-state:paused}
-.work-phase-dots i:nth-child(2){animation-delay:140ms}.work-phase-dots i:nth-child(3){animation-delay:280ms}
+.work-phase-dots{display:flex;align-items:center;gap:3px;opacity:0;transform:scale(.9);color:var(--every-live)}
+.work-phase-dots i{width:4px;height:12px;border-radius:4px;background:currentColor}
+.work-phase-dots i:nth-child(2){height:18px}
 .in-chat-work[data-phase="dots"] .work-visual>.character{opacity:0;transform:scale(.85)}
 .in-chat-work[data-phase="dots"] .work-phase-dots{opacity:1;transform:scale(1)}
-.in-chat-work[data-phase="dots"] .work-phase-dots i{animation-play-state:running}
 .in-chat-work .work-timer{display:none}
-@keyframes work-phase-pulse{0%,70%,100%{opacity:.35;transform:translateY(0)}35%{opacity:1;transform:translateY(-2px)}}
-:root[data-motion="off"] .work-visual>*,:root[data-motion="off"] .work-phase-dots i{transition:none;animation:none}
-@media(prefers-reduced-motion:reduce){.work-visual>*,.work-phase-dots i{transition:none;animation:none}}
-:root[data-page-hidden] .work-phase-dots i{animation-play-state:paused!important}
+/* The three marks share the header wave's beat. Scale around the center
+   so the caption and the 32px avatar slot never move during a pulse. */
+@keyframes work-phase-pulse {
+  0%,55%,100%{opacity:.64;transform:scaleY(.55)}
+  24%{opacity:1;transform:scaleY(1)}
+}
+@media(prefers-reduced-motion:no-preference){
+  :root:not([data-motion="off"]) :is(.work-phase-dots,.group-working-dots,.sidebar-activity-dots.is-moving)>*{
+    animation:work-phase-pulse 1.44s ease-in-out infinite;
+  }
+  :root:not([data-motion="off"]) :is(.work-phase-dots,.group-working-dots,.sidebar-activity-dots.is-moving)>:nth-child(2){animation-delay:160ms}
+  :root:not([data-motion="off"]) :is(.work-phase-dots,.group-working-dots,.sidebar-activity-dots.is-moving)>:nth-child(3){animation-delay:320ms}
+  :root .in-chat-work:not([data-phase="dots"]) .work-phase-dots i,
+  :root[data-page-hidden] :is(.work-phase-dots,.group-working-dots,.sidebar-activity-dots.is-moving)>*{animation-play-state:paused}
+}
+:root[data-motion="off"] .work-visual>*{transition:none}
+@media(prefers-reduced-motion:reduce){:root .work-visual>*{transition:none}}
 
 /* The document handles pinch zoom; native scrolling still owns one-finger pan. */
 .document-touch-surface{touch-action:pan-x pan-y;}

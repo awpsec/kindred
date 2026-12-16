@@ -1634,30 +1634,16 @@ function renderHeader() {
       b ? "Message " + b.name : "Message",
     );
   renderReplyDraft();
-  const hint=$("composer-hint"),providerKey=b?JSON.stringify([b.id,b.provider,providerName(b)]):'';
+  const hint=$("composer-hint"),providerKey=b?JSON.stringify([b.id,providerName(b),...modelSelection(b)]):'';
   if(hint.dataset.providerKey!==providerKey){
     hint.dataset.providerKey=providerKey;hint.replaceChildren();
-    if (b) {
-      // Reuse the bot editor so account, model and effort share one save path.
-      const provider=button('',()=>{
-        if(state.bot?.id!==b.id)return;
-        openDetails('settings');
-        if(state.view!=='settings')return;
-        const section=$('details-content').querySelector('[data-bot-settings-group="model"]');
-        if(!section)return;
-        section.open=true;
-        section.querySelector('summary').focus({preventScroll:true});
-        section.scrollIntoView({block:'nearest'});
-      },'composer-provider');
-      provider.title='Model settings · '+providerName(b);
+    if(b){
+      const provider=button('',()=>openComposerModelPicker(provider),'composer-provider');
+      provider.dataset.provider=b.provider;
+      provider.title=['Model settings',providerName(b),b.model,b.reasoning_effort].filter(Boolean).join(' · ');
       provider.setAttribute('aria-label',provider.title);
-      const mark=node('span','provider-mark');mark.setAttribute('aria-hidden','true');
-      if (b.provider==="codex") {
-        for (const color of ["white","black"]) { const img=node("img", "openai-logo openai-"+color); img.src="/openai-"+color+".svg"; img.alt=""; mark.append(img); }
-      } else if (["claude-code","openrouter","kimi-code"].includes(b.provider)) {
-        const symbol=node("span","provider-symbol");symbol.dataset.provider=b.provider;symbol.setAttribute("aria-hidden","true");mark.append(symbol);
-      } else mark.append(icon("network",18));
-      provider.append(mark,node('span','provider-name',providerName(b)),icon('chevronDown',13));
+      provider.setAttribute('aria-haspopup','dialog');provider.setAttribute('aria-expanded','false');
+      provider.append(composerProviderMark(b.provider),node('span','provider-name',providerName(b)),icon('chevronDown',13));
       hint.append(provider);
     }
   }
@@ -2471,7 +2457,7 @@ function modelControls(initialProvider, initialModel, initialEffort, configuring
     wantedModel = initialModel,
     wantedEffort = initialEffort,
     catalog = [],
-    generation = 0;
+    generation = 0, loaded = false;
   const drafts = new Map();
   function thoughts(value = "") {
     const selected =
@@ -2534,6 +2520,7 @@ function modelControls(initialProvider, initialModel, initialEffort, configuring
   }
   async function populate(force = false) {
     const ticket = ++generation;
+    loaded = false;
     model.replaceChildren(
       new Option(wantedModel || "Loading models…", wantedModel),
     );
@@ -2580,6 +2567,7 @@ function modelControls(initialProvider, initialModel, initialEffort, configuring
       model.value = wantedModel;
       model.disabled = false;
       thoughts(wantedEffort);
+      loaded = true;
     } catch (e) {
       if (ticket !== generation) return;
       model.disabled = false;
@@ -2613,16 +2601,248 @@ function modelControls(initialProvider, initialModel, initialEffort, configuring
     wantedEffort = effort.value;
   };
   function changeProvider(next,nextId='') {
-    drafts.set(provider, [model.value, effort.value]);
+    drafts.set(accountCacheKey(provider,accountId), [model.value, effort.value]);
     accountId=nextId;
     provider = next;
-    [wantedModel, wantedEffort] = drafts.get(next) || ["", ""];
+    [wantedModel, wantedEffort] = drafts.get(accountCacheKey(next,accountId)) || ["", ""];
     model.required = provider !== "codex";
-    populate();
+    return populate();
   }
-  populate();
-  return { root, model, effort, changeProvider };
+  const ready=populate();
+  return { root, model, effort, changeProvider, versions, help, populate, ready, loaded:()=>loaded };
 }
+
+function composerProviderMark(id) {
+  const mark=node('span','provider-mark');
+  mark.setAttribute('aria-hidden','true');
+  if(id==='codex'){
+    for(const color of ['white','black']){
+      const img=node('img','openai-logo openai-'+color);
+      img.src='/openai-'+color+'.svg';img.alt='';mark.append(img);
+    }
+  }else if(['claude-code','openrouter','kimi-code'].includes(id)){
+    const symbol=node('span','provider-symbol');symbol.dataset.provider=id;mark.append(symbol);
+  }else mark.append(icon('network',18));
+  return mark;
+}
+
+function modelSelection(bot) {
+  return [bot.provider,bot.profile?.provider_account_id||'',bot.model||'',bot.reasoning_effort||''];
+}
+
+// Only check other accounts when the provider list is requested. Let a slow
+// provider finish independently so it can't block the working connections.
+async function connectedModelAccounts(update) {
+  const providers=await loadProviderAccounts();
+  const slots=providers.flatMap(p=>(p.accounts?.length?p.accounts:[{id:''}]).map(a=>({p,a})));
+  let pending=slots.length,incomplete=false;
+  if(!pending)update({accounts:[],pending,incomplete});
+  await Promise.all(slots.map(async slot=>{
+    const {p,a}=slot;
+    try{
+      const status=p.kind==='subscription'?await subscriptionStatus({...p},false,a.id):p;
+      slot.connected=status.connected;
+    }catch{incomplete=true;}
+    pending--;
+    update({accounts:slots.filter(s=>s.connected),pending,incomplete});
+  }));
+}
+
+// Bot preferences use a full PUT. Read the latest preferences inside the same
+// write queue as identity edits and refuse to replace a newer model selection.
+function saveComposerModel(bot,token,original,[provider,account,model,reasoning_effort]) {
+  return queueAvatarWrite(bot.id,async()=>{
+    const guard=()=>{
+      if(state.token!==token||state.bot?.id!==bot.id)throw new Error('Conversation changed. Reopen the model menu.');
+      const editor=botSettingsDrafts.get(bot.id);
+      if(editor?.token===token&&editor.saver.dirty)throw new Error('Finish saving bot settings first.');
+    };
+    guard();
+    const latest=(await api('/bots')).find(item=>item.id===bot.id);
+    guard();
+    if(!latest||latest.profile?.archived||JSON.stringify(modelSelection(latest))!==original)
+      throw new Error('Bot settings changed elsewhere. Reopen the model menu.');
+    state.botWriteEpoch=(state.botWriteEpoch||0)+1;
+    try{
+      const saved=await api('/bots/'+bot.id,'PUT',{...latest,provider,model,reasoning_effort,
+        profile:{...latest.profile,provider_account_id:account},preserve_text:true});
+      if(state.token!==token)return;
+      state.bots=state.bots.map(b=>b.id===bot.id?saved:b);
+      if(state.bot?.id===bot.id){
+        state.bot=saved;
+        state.headerKey='';state.navKey='';state.panelKey='';
+        renderSidebar();renderHeader();
+        if(state.view==='settings')renderBotSettings();
+      }
+    }finally{state.botWriteEpoch++;}
+  });
+}
+
+function openComposerModelPicker(trigger) {
+  const bot=state.bot,token=state.token;
+  if(!bot||!trigger.isConnected||document.querySelector('dialog[open]'))return;
+  const original=JSON.stringify(modelSelection(bot));
+  let [provider,account]=modelSelection(bot);
+  let page='models',saving=false,loading=false,connected=null;
+  const dialog=node('dialog','composer-model-picker'),body=node('div','model-picker-body');
+  const header=node('div','model-picker-header'),main=node('div','model-picker-main');
+  const error=node('div','model-picker-error');
+  error.setAttribute('role','alert');
+  dialog.setAttribute('aria-label','Model settings for '+bot.name);
+  body.append(header,main,error);dialog.append(body);
+  const controls=modelControls(provider,bot.model||'',bot.reasoning_effort||'',false,account);
+  const {model,effort,versions}=controls;
+  const matches=({p,a})=>p.id===provider&&a.id===account;
+  const optionText=select=>select.selectedOptions[0]?.textContent||'';
+  const choice=(title,selected,action,subtitle='',brand='')=>{
+    const row=button('',action,'model-picker-choice');
+    row.setAttribute('aria-pressed',String(selected));
+    if(brand)row.append(composerProviderMark(brand));
+    const label=node('span','model-picker-label',title);
+    if(subtitle)label.append(node('small','',subtitle));
+    row.append(label);
+    if(selected)row.append(icon('check',17));
+    return row;
+  };
+  function position(){
+    if(!dialog.open)return;
+    const box=trigger.getBoundingClientRect(),view=window.visualViewport;
+    const width=view?.width||innerWidth,height=view?.height||innerHeight;
+    const x=view?.offsetLeft||0,y=view?.offsetTop||0;
+    const sheet=width<550;
+    dialog.style.maxHeight=Math.max(100,height-24)+'px';
+    const left=sheet?(width-dialog.offsetWidth)/2:Math.min(width-dialog.offsetWidth-12,box.left-x);
+    const top=sheet?height-dialog.offsetHeight-12:Math.min(height-dialog.offsetHeight-12,box.top-y-dialog.offsetHeight-8);
+    dialog.style.left=x+Math.max(8,left)+'px';
+    dialog.style.top=y+Math.max(8,top)+'px';
+  }
+  async function finish(){
+    if(saving)return;
+    const next=[provider,account,model.value,effort.value];
+    if(JSON.stringify(next)===original){dialog.close();return;}
+    if(loading||!controls.loaded()||!model.validity.valid||!effort.validity.valid){
+      error.textContent=loading?'Wait for models to load.':'Choose an available model and effort, or cancel.';
+      return;
+    }
+    saving=true;header.inert=main.inert=true;dialog.setAttribute('aria-busy','true');
+    error.textContent='Saving…';
+    try{await saveComposerModel(bot,token,original,next);dialog.close();}
+    catch(e){error.textContent=e.message||'Couldn’t save that model. Try again.';}
+    finally{saving=false;header.inert=main.inert=false;dialog.removeAttribute('aria-busy');}
+  }
+  function show(next,focus=true){
+    if(!dialog.open||saving)return;
+    const focusedAccount=document.activeElement?.dataset.account;
+    page=next;error.textContent='';header.replaceChildren();main.replaceChildren();
+    const list=node('div','model-picker-options');
+    if(page!=='models'){
+      const back=button(page==='accounts'?'Provider':'Effort',()=>show('models'),'model-picker-back','back');
+      header.append(back,iconButton('close','Cancel',()=>dialog.close()));
+      if(page==='accounts'){
+        if(!connected){
+          connected={accounts:[],pending:true};
+          const update=result=>{
+            if(!dialog.open||state.token!==token)return;
+            connected=result;
+            if(page==='accounts')show('accounts',false);
+          };
+          connectedModelAccounts(update).catch(()=>update({accounts:[],incomplete:true}));
+        }
+        for(const slot of connected.accounts){
+          const {p,a}=slot;
+          const row=choice(p.name,matches(slot),()=>{
+            if(matches(slot))return show('models');
+            provider=p.id;account=a.id;
+            load(controls.changeProvider(provider,account));
+          },a.nickname,p.id);
+          row.dataset.account=accountCacheKey(p.id,a.id);list.append(row);
+        }
+        if(connected.pending)list.append(node('p','muted','Checking connections…'));
+        else if(connected.incomplete||!connected.accounts.length)
+          list.append(node('p','muted',connected.incomplete?'Some connections couldn’t be verified.':'Connect a provider in Settings to switch.'));
+      }else for(const option of effort.options){
+        if(!option.disabled)list.append(choice(option.text,option.selected,()=>{
+          effort.value=option.value;effort.onchange();show('models');
+        },option.title));
+      }
+      main.append(list);
+    }else{
+      const current=state.providerAccounts?.find(p=>p.id===provider);
+      const brand=button('',()=>show('accounts'),'model-picker-brand');
+      brand.setAttribute('aria-label','Change provider · '+providerName({provider}));
+      const label=node('span','model-picker-label',providerName({provider}));
+      const nickname=current?.accounts?.find(a=>a.id===account)?.nickname;
+      if(nickname&&current.accounts.length>1)label.append(node('small','',nickname));
+      brand.append(composerProviderMark(provider),label,icon('chevronDown',14));
+      header.append(brand,iconButton('close','Cancel',()=>dialog.close()),button('Done',finish,'model-picker-done'));
+      const tools=node('div','model-picker-tools');
+      tools.append(node('span','','Model'));
+      if(!versions.label.hidden){
+        const toggle=button('Versions',()=>{
+          versions.input.checked=!versions.input.checked;load(controls.populate());
+        },'model-picker-versions');
+        toggle.setAttribute('aria-pressed',String(versions.input.checked));tools.append(toggle);
+      }
+      const refresh=iconButton('refresh','Refresh models',()=>load(controls.populate(true)));
+      refresh.disabled=loading;tools.append(refresh);main.append(tools);
+      if(loading)list.append(node('p','muted','Loading models…'));
+      else if(!controls.loaded())list.append(node('p','muted',controls.help.textContent));
+      else{
+        const available=[...model.options].filter(o=>!o.disabled&&(o.value||!model.required));
+        if(available.length>8){
+          const search=node('input','model-picker-search');search.type='search';search.placeholder='Find a model';
+          search.setAttribute('aria-label',search.placeholder);
+          search.oninput=()=>filter(search.value);main.append(search);
+        }
+        function filter(query){
+          const visible=available.filter(o=>o.text.toLowerCase().includes(query.trim().toLowerCase()));
+          list.replaceChildren(...visible.map(option=>choice(option.text,option.selected,()=>{
+            if(!option.selected){model.value=option.value;model.onchange();}
+            show('models');
+          })));
+          if(!visible.length)list.append(node('p','muted',available.length?'No matching models.':'No models available.'));
+        }
+        filter('');
+        if(!controls.help.hidden)error.textContent=controls.help.textContent;
+      }
+      main.append(list);
+      if(!loading&&controls.loaded()&&!effort.disabled&&effort.options.length>1){
+        const levels=button('Effort',()=>show('effort'),'model-picker-effort');
+        levels.append(node('span','',optionText(effort)),icon('chevron',15));main.append(levels);
+      }
+    }
+    const selected=list.querySelector('[aria-pressed=true]');
+    if(selected)list.scrollTop=selected.offsetTop-(list.clientHeight-selected.offsetHeight)/2;
+    const restore=focusedAccount&&[...list.children].find(row=>row.dataset.account===focusedAccount);
+    if(focus||restore)(restore||selected||list.querySelector('button')||header.firstElementChild).focus({preventScroll:true});
+    position();
+  }
+  async function load(request){
+    loading=true;show('models',false);
+    await request;
+    if(model.disabled)return;
+    loading=false;if(page==='models')show('models',false);
+  }
+  const observer=new ResizeObserver(position);
+  dialog.oncancel=e=>{if(saving)e.preventDefault();};
+  let outside=false;
+  dialog.onpointerdown=e=>{outside=e.target===dialog;};
+  dialog.onclick=e=>{
+    if(e.target!==dialog)return;
+    // The generic backdrop handler closes immediately, before a save can fail.
+    e.stopPropagation();
+    if(outside)void finish();
+  };
+  dialog.onclose=()=>{
+    observer.disconnect();window.visualViewport?.removeEventListener('resize',position);
+    trigger.setAttribute('aria-expanded','false');dialog.remove();
+  };
+  document.body.append(dialog);dialog.showModal();trigger.setAttribute('aria-expanded','true');
+  observer.observe(dialog);window.visualViewport?.addEventListener('resize',position);
+  load(controls.ready);
+}
+
+
 function editRoutine(r) {
   if(r?.trigger==='activity')return openActivityRoutine(r);
   if (!state.bots.some(b=>!profile(b).archived)) return notice('Add an active bot first.');
@@ -5329,6 +5549,7 @@ $("composer").onsubmit = (e) => {
   submitComposerMessage('steer');
 };
 function submitComposerMessage(deliveryMode){
+  if(document.querySelector('dialog.composer-model-picker[open]'))return;
   const answer=questionComposerMode();
   if(answer){
     const text=$('prompt').value.trim();questionDrafts.set(answer.q.id,$('prompt').value);
@@ -9873,7 +10094,7 @@ function trackMotion(animation,duration,settled=()=>{}) {
 function settleMotion(){if(!motionAllowed())for(const motion of [...activeMotion])motion.finish();}
 // Status loops share the document clock. A routine render that recreates their
 // dots or label continues the current pulse instead of restarting it.
-const statusLoops=new Set(['provider-retry-dot','connector-call-dot','group-working-pulse','work-phase-pulse','working-glimmer']);
+const statusLoops=new Set(['provider-retry-dot','connector-call-dot','work-phase-pulse','working-glimmer']);
 function continueLoops(root){
   if(!root?.getAnimations)return;
   for(const loop of root.getAnimations({subtree:true}))if(statusLoops.has(loop.animationName)&&loop.startTime!==0)loop.startTime=0;

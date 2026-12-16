@@ -47,7 +47,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await editor.fill('');await editor.fill('A draft that fits comfortably at a wide window width but wraps on narrow screens');await compact();await page.setViewportSize({width:500,height:800});await settle();assert(await expanded(),'narrowing expands wrapped draft');await page.setViewportSize({width:1100,height:800});await settle();await compact();await editor.fill('');await compact();
   await editor.fill('https://github.com/awpsec/kindred');await page.waitForFunction(()=>[...(CSS.highlights.get('kindred-composer-link')||[])].some(r=>r.toString().includes('github.com')));await editor.focus();await editor.press('ControlOrMeta+End');await page.keyboard.insertText(' notes');await editor.press('ControlOrMeta+z');assert.equal(await editor.evaluate(n=>n.value),'https://github.com/awpsec/kindred','native undo preserved');
   await page.locator('#composer-hint .composer-provider').click();
-  await page.locator('#details-content [data-bot-settings-group="model"][open]').waitFor({timeout:3000});
+  await page.locator('dialog.composer-model-picker[open]').waitFor({timeout:3000});
   assert.equal(await editor.evaluate(n=>n.value),'https://github.com/awpsec/kindred','opening Model preserves the draft');
   assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,engine,twoRows:true,wrapped:true,shortenedDraftCollapses:true,emptyReset:true,chatReset:true,ime:true,attachments:true,narrowing:true,undo:true,screenshots:8}));
  }finally{await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));}

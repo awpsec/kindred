@@ -20,9 +20,23 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const refresh=()=>p.evaluate(()=>workRefresh()),phase=()=>p.locator('.in-chat-work').getAttribute('data-phase');
   assert.equal(await phase(),'dots');
   await p.evaluate(()=>{window.originalWork=document.querySelector('.in-chat-work');window.originalSlot=originalWork.querySelector('.work-visual');window.originalAvatar=originalSlot.querySelector('.character');window.originalLabel=originalWork.querySelector('.work-label');});
+  // The wave travels from left to right within a fixed slot, without a baseline hop.
+  const wave=await p.locator('.work-phase-dots').evaluate(node=>{
+    const bars=[...node.children],cycles=bars.map(bar=>bar.getAnimations()[0]);
+    const sample=time=>{
+      for(const cycle of cycles)cycle.currentTime=time;
+      return bars.map(bar=>{const {y,height}=bar.getBoundingClientRect();return {center:y+height/2,height};});
+    };
+    const peak=sample(500),rest=sample(1300);
+    return {delays:cycles.map(c=>c.effect.getTiming().delay),peak,rest};
+  });
+  assert.equal(wave.delays.length,3);
+  assert(wave.delays[0]<wave.delays[1]&&wave.delays[1]<wave.delays[2]);
+  assert(wave.peak.every((bar,i)=>bar.height>wave.rest[i].height&&Math.abs(bar.center-wave.rest[i].center)<.1));
   await p.locator('#prompt').fill('Preserve this draft');await refresh();
   assert(await p.evaluate(()=>originalWork===document.querySelector('.in-chat-work')&&originalSlot===originalWork.querySelector('.work-visual')&&originalAvatar===originalSlot.querySelector('.character')&&originalLabel===originalWork.querySelector('.work-label')),'Poll retains row, slot, avatar and label');
   activity={...activity,shape:'read',label:'Checking the client records'};await refresh();await p.waitForTimeout(270);assert.equal(await phase(),'avatar');assert.match(await p.locator('.work-caption').innerText(),/Checking the client records/);
+  assert.equal(await p.locator('.work-phase-dots i').first().evaluate(n=>getComputedStyle(n).animationPlayState),'paused');
   // Transient speculative writing never flashes between tool steps.
   await p.evaluate(()=>{window.seenLabels=[];window.labelObserver=new MutationObserver(()=>seenLabels.push(document.querySelector('.work-caption')?.textContent));labelObserver.observe(document.querySelector('.work-label'),{childList:true,subtree:true,characterData:true});});
   activity={...activity,shape:'think',model_progress_state:'writing',label:'Typing…'};await refresh();activity={...activity,shape:'read',model_progress_state:null,label:'Checking the client records'};await refresh();await p.waitForTimeout(280);

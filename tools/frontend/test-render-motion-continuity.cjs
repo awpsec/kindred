@@ -26,7 +26,7 @@ const out=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../../test
   await page.route(origin+'/api/bots',r=>r.fulfill({json:bots}));
   await page.route(origin+'/api/chats',r=>r.fulfill({json:chats}));
   await page.route(origin+'/api/runs',r=>r.fulfill({json:runs}));
-  await page.route(origin+'/api/activity',r=>r.fulfill({json:{b0:{run_id:'r1',status:'running',shape:'read',label:'Reading',started_at:now-5,server_time:now}}}));
+  await page.route(origin+'/api/activity',r=>r.fulfill({json:{b0:{run_id:'r1',status:'running',shape:'think',label:'Thinking it through',started_at:now-5,server_time:now}}}));
   // Every conversation opens on synthetic history, so no fixture error masks the UI.
   await page.route(url=>/^\/api\/chats\/dm-b\d$/.test(url.pathname),r=>{const chat=chats.find(c=>c.id===new URL(r.request().url()).pathname.split('/').pop());return r.fulfill({json:{chat,messages:[{seq:1,sender:'user',text:'Morning check-in',kind:'message',run_id:'',created:now-400},{seq:2,sender:chat.members[0],text:chat.last_message.text,kind:'message',run_id:'',created:now-300}],page:{has_before:false,has_after:false}}});});
   await page.route(origin+'/api/runs/r1',r=>r.fulfill({json:{run:runs[0],events:[],approvals:[],attachments:[]}}));
@@ -114,7 +114,7 @@ const out=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../../test
   assert.equal(group.blurred,0,'Blur settles group motion');assert.equal(group.off,0,'App reduced motion disables group motion');
 
   // 6a. A stalled refresh keeps the previous preview visible but inert, with loading status.
-  // Use an app preview: document artifacts now open the native document viewer.
+  // Open a real studio preview. Markdown conversation cards now link to the reader.
   // Its initial Markdown needs no fonts, so the first HTML revision waits here.
   let releaseFont,fontRequested,holdFont=true;const fontStarted=new Promise(r=>fontRequested=r);
   await page.route(url=>url.pathname==='/fonts/LiberationMono-BoldItalic.ttf',async r=>{if(holdFont){holdFont=false;fontRequested();await new Promise(res=>releaseFont=res);}return r.continue();});
@@ -124,9 +124,9 @@ const out=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../../test
    const {workspaceArtifactCard}=await import('/workspace-artifacts.js'),markdown=s=>{const n=document.createElement('div');n.className='message-bubble';n.textContent=s;return n;};
    const api=async p=>{const r=await fetch('/api'+p,{headers:{Authorization:'Bearer '+sessionStorage.getItem('kindred-token')}});return r.json();};
    const host=document.createElement('section');host.id='notes-host';host.style.cssText='position:fixed;left:340px;top:40px;width:700px;z-index:9999;background:var(--bg);padding:16px';document.body.append(host);
-   window.notesCard=workspaceArtifactCard(await api('/workspace-artifacts/notes'),{api,markdown,baseUrl:location.origin});host.append(notesCard);
+   window.notesCard=workspaceArtifactCard(await api('/workspace-artifacts/notes'),{api,markdown,baseUrl:location.origin,studio:true});host.append(notesCard);await notesCard.openArtifact();
   });
-  await page.locator('#notes-host .workspace-artifact-actions button').last().click();await page.locator('#notes-host .message-bubble').waitFor();await page.waitForTimeout(300);
+  await page.locator('#notes-host .markdown-document').waitFor();await page.waitForTimeout(300);
   notes={...notes,revision:2,language:'html',source:'<h2>Notes</h2><p>Second draft</p>'};
   await page.evaluate(next=>{window.notesSync=notesCard.syncArtifact(next);},notes);await fontStarted;
   const held=await page.evaluate(async()=>{
@@ -137,8 +137,8 @@ const out=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../../test
   assert(held.inert&&held.busy==='true'&&held.loading,'A stalled refresh announces loading while retaining the inert preview: '+JSON.stringify(held));
   await page.screenshot({path:path.join(out,engine+'-artifact-refreshing.png')});
   releaseFont();await page.locator('#notes-host iframe').waitFor();
-  const refreshed=await page.evaluate(async()=>{await notesSync;await new Promise(r=>setTimeout(r,400));const stage=notesCard.querySelector('.workspace-artifact-stage');return {inert:stage.inert,refreshing:notesCard.classList.contains('artifact-loading-active')||notesCard.hasAttribute('aria-busy')||!!notesCard.querySelector('.artifact-loading'),opacity:Number(getComputedStyle(stage).opacity),bubbles:stage.querySelectorAll('.message-bubble').length};});
-  assert.deepEqual(refreshed,{inert:false,refreshing:false,opacity:1,bubbles:0},'The new preview replaces the retained one interactively');
+  const refreshed=await page.evaluate(async()=>{await notesSync;await new Promise(r=>setTimeout(r,400));const stage=notesCard.querySelector('.workspace-artifact-stage');return {inert:stage.inert,refreshing:notesCard.classList.contains('artifact-loading-active')||notesCard.hasAttribute('aria-busy')||!!notesCard.querySelector('.artifact-loading'),opacity:Number(getComputedStyle(stage).opacity),markdown:stage.querySelectorAll('.markdown-document').length};});
+  assert.deepEqual(refreshed,{inert:false,refreshing:false,opacity:1,markdown:0},'The new preview replaces the retained one interactively');
   await page.evaluate(()=>document.getElementById('notes-host').remove());
 
   // 6. Artifact cards resize from their current height, reverse cleanly and do not flash on sync.
