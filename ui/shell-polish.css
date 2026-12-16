@@ -102,13 +102,13 @@ details.bot-center-preferences > summary::before {top:calc(50% - 7px);}
 .pinned-heading svg {transform:rotate(38deg);width:15px;height:15px}
 #bots>p {margin-inline:10px;font-size:var(--every-preview)}
 .bot-chat-section{position:sticky;bottom:0;z-index:2;margin-top:auto;padding-top:5px;background:var(--sidebar);border-bottom:1px solid var(--line)}
-.bot-chat-section>summary{display:flex;gap:8px;align-items:center;min-height:48px;font-weight:500;color:var(--soft);padding:8px 24px 8px 9px;font-size:var(--every-preview)}
+details.bot-chat-section>summary{display:flex;gap:8px;align-items:center;min-height:48px;font-weight:500;color:var(--soft);padding:8px 24px 8px 9px;font-size:var(--every-preview)}
 .bot-chat-section>summary svg{flex:none;width:17px;height:17px}
 .bot-chat-section>summary span:first-of-type{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .bot-chat-section[open]{position:static}
 .bot-chat-section>summary:hover {color:var(--fg)}
 details.bot-chat-section>summary::before{left:auto;right:4px}
-.bot-chat-count{display:flex;align-items:center;gap:9px;margin-left:auto;font-size:var(--every-time)}
+.bot-chat-count{display:flex;flex:none;align-items:center;gap:9px;margin-left:auto;white-space:nowrap;font-size:var(--every-time);font-variant-numeric:tabular-nums}
 .bot-chat-section:has(.has-unread) .bot-chat-count::before {content:"";width:6px;height:6px;border-radius:50%;background:var(--every-unread)}
 .sidebar-rail:not(.sidebar-peek)>.sidebar .bot-chat-section>summary>*{display:none}
 .sidebar :is(.nav-entry,.pinned-entry):is(:hover,:focus-within) .bot-preview{padding-right:23px}

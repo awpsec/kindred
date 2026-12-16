@@ -17,7 +17,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
  const match=name.match(/^\/chats\/([^/]+)$/);if(match)return send({chat:chats.find(c=>c.id===match[1]),messages:[],page:{has_before:false,has_after:false}});
  return route.continue();});
  await p.addInitScript(t=>sessionStorage.setItem('kindred-token',t),token);await p.goto(origin);
- const section=p.locator('.bot-chat-section');await section.waitFor();assert.equal(await section.evaluate(n=>n.open),false);await section.locator('summary').click();await section.getByRole('button',{name:'#ochrane-scratch',exact:true}).click();
+ const section=p.locator('.bot-chat-section');await section.waitFor();assert.equal(await section.evaluate(n=>n.open),false);await section.locator('summary').click();await section.getByRole('button',{name:'#piper-scratch',exact:true}).click();
  assert.equal(await p.locator('.participant-stack-header .participant-user').count(),0);
  await p.locator('#bots').getByRole('button',{name:'#team-general',exact:true}).click();assert.equal(await p.locator('.participant-stack-header .participant-user').count(),1);
  const out=process.env.ARTIFACTS||'/tmp/kindred-chat-drop';fs.mkdirSync(out,{recursive:true});await p.screenshot({path:out+'/bot-conversations.png'});
@@ -28,7 +28,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
  await uploaded;await p.locator('.composer-file').waitFor();assert.equal(uploads[0].chat_id,'team-general');assert.equal(uploads[0].data,'aGVsbG8=');assert.equal(await p.locator('.file-drag-over').count(),0);
  await p.screenshot({path:out+'/attached.png'});
  await p.evaluate(()=>{const data=new DataTransfer();data.setData('text/plain','not a file');document.querySelector('#content').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:data}));});assert.equal(uploads.length,1);
- await p.getByRole('button',{name:'Settings',exact:true}).click();await p.getByRole('switch',{name:'Separate bot conversations',exact:true}).uncheck();await p.waitForFunction(()=>!document.querySelector('.bot-chat-section'));assert.equal(settings.separate_bot_chats,false);
+ await p.locator('#identity-button').click();await p.getByRole('menuitem',{name:'Settings',exact:true}).click();await p.getByRole('switch',{name:'Separate bot conversations',exact:true}).uncheck();await p.waitForFunction(()=>!document.querySelector('.bot-chat-section'));assert.equal(settings.separate_bot_chats,false);
  assert.deepEqual(errors,[]);console.log('Drop upload queue, file bytes, chat scope, bot-only avatars, sidebar section and preference passed');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());

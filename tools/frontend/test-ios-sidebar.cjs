@@ -20,7 +20,18 @@ const {server,token,profileID}=require('./fixtures/duo.cjs');
         bots.find(bot=>bot.id==='piper').profile.pinned=true;
         await route.fulfill({response,json:bots});
       });
-      await page.route(origin+'/api/attention',route=>route.fulfill({json:{bots:{},chats:{'dm-piper':{cursor:72,read_cursor:71,latest_message_seq:72,unread:true}},mutes:{}}}));
+      const conversationCount=version===1?36:100;
+      await page.route(origin+'/api/settings',async route=>{
+        const response=await route.fetch();
+        await route.fulfill({response,json:{...await response.json(),separate_bot_chats:true}});
+      });
+      await page.route(origin+'/api/chats',async route=>{
+        const response=await route.fetch(),chats=await response.json();
+        const groups=Array.from({length:conversationCount},(_,i)=>({id:'team-'+i,name:'Team '+i,members:['piper','vivienne'],bot_only:true,archived:false}));
+        await route.fulfill({response,json:[...chats,...groups]});
+      });
+      const unread={cursor:72,read_cursor:71,latest_message_seq:72,unread:true};
+      await page.route(origin+'/api/attention',route=>route.fulfill({json:{bots:{},chats:{'dm-piper':unread,'team-0':unread},mutes:{}}}));
       await page.addInitScript(({token,profileID,css,js})=>{
         sessionStorage.setItem('kindred-token',token);window.__KINDRED_MOBILE=true;window.__KINDRED_MOBILE_PLATFORM='ios';window.__KINDRED_MOBILE_PROFILE=profileID;window.__KINDRED_NATIVE_SESSION_BOOTSTRAP=true;
         window.__KINDRED_IOS_LAYOUT={topInset:0,bottomInset:0,leftInset:0,rightInset:0,isDuo:true,isDuoInner:true,usesNativeRail:true,isSlab:false,isPortrait:false,viewportHeight:720};
@@ -81,7 +92,27 @@ const {server,token,profileID}=require('./fixtures/duo.cjs');
       assert(foldedIdentity.x>=624||foldedIdentity.x+foldedIdentity.width<=600,'identity stays clear of the active fold');
       await relay(true);await action('chats');await page.waitForFunction(()=>document.querySelector('.sidebar').getClientRects().length===0);await assertFill();
       await action('chats');await settled();assert.equal(await width(),260);
-      await begin(-180);await page.mouse.up();await clean();assert.equal(await width(),76);
+      // Just before the avatar rail takes over, keep both digits beside the unread dot.
+      await begin(-132);
+      assert.equal(await width(),128);
+      const count=sidebar.locator('.bot-chat-count');
+      assert.equal(await count.textContent(),version===1?'36':'99');
+      assert.equal(await sidebar.locator('.bot-chat-list .nav-entry').count(),conversationCount);
+      for(const scale of [1,1.5]){
+        const geometry=await count.evaluate((node,scale)=>{
+          const root=document.documentElement,previous=root.style.getPropertyValue('--text-scale');
+          root.style.setProperty('--text-scale',scale);
+          const range=document.createRange();range.selectNodeContents(node);
+          const summary=node.parentElement,rect=range.getBoundingClientRect();
+          const result={lines:range.getClientRects().length,dot:getComputedStyle(node,'::before').width,
+            fits:rect.width>0&&rect.right<=summary.getBoundingClientRect().right-parseFloat(getComputedStyle(summary).paddingRight)+1};
+          root.style.setProperty('--text-scale',previous);
+          return result;
+        },scale);
+        assert.deepEqual(geometry,{lines:1,dot:'6px',fits:true},'readable conversation count at '+scale+'× text');
+      }
+      await page.mouse.up();await clean();
+      await begin(-48);await page.mouse.up();await clean();assert.equal(await width(),76);
       assert(await sidebar.locator('.bot-info').first().isHidden(),'avatar rail omits labels');
       assert(await sidebar.locator('.pinned-bot[data-sidebar-id="piper"] .unread-dot').isVisible(),'pinned unread indicators survive the avatar rail');
       const selected=sidebar.locator('.bot-link[aria-label="Vivienne"]');await selected.click();await settled();

@@ -1523,7 +1523,7 @@ function renderSidebar() {
   }
   if(coordinationBody.childElementCount){
     if(q)coordination.open=true;
-    summary.append(node('span','bot-chat-count',String(coordinationBody.childElementCount)));
+    summary.append(node('span','bot-chat-count',String(Math.min(99,coordinationBody.childElementCount))));
     list.append(coordination);
     // An expanded team list joins normal flow. Keep the summary and first
     // conversation together when opening it below a long list of recent chats.
