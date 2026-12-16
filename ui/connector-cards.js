@@ -116,7 +116,7 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
  const request=!inline&&!emailNotice,leaf=String(card.tool||'').split('__').at(-1),actionTitle=slackReply?'Send a Slack reply':actionTitles[leaf]||leaf||'Connector action';
  const root=el('section','connector-artifact connector-kind-'+card.kind);if(inline)root.classList.add('connector-inline');if(request){root.classList.add('connector-request');root.classList.toggle('connector-request-write',card.read_only!==true&&card.display_read_only!==true);root.classList.toggle('connector-request-pending',card.status==='pending');root.setAttribute('role','group');}root.dataset.connectorArtifact=card.id;if(card.approval_id)root.dataset.approval=card.approval_id;root.setAttribute('aria-label',request?`Approval request: ${actionTitle}`:`${card.connection||card.connector}: ${card.title}`);cardSignatures.set(root,JSON.stringify([card,botName,inline]));
  const previewMissing=card.email_send&&(card.draft_contract_changed===true||!(['to','cc','bcc'].some(k=>card.email?.[k]?.text?.trim())&&card.email?.body));
- const header=el('header','connector-artifact-header');const brand=heading(card.connection||card.connector,request?'':card.source,card.tool);
+ const header=el('header','connector-artifact-header');const brand=heading(card.connection||card.connector,request?'':card.source,card.tool,card.connector);
  if(request){const title=el('h3','connector-request-title',actionTitle),logo=brand.querySelector('.connector-logo');if(logo)header.append(logo);header.append(title);}else header.append(brand);
  // Older successful receipts predate delivery_state. Never turn a draft,
  // approval, or explicit delivery uncertainty into a sent confirmation.

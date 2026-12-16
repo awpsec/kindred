@@ -1,3 +1,5 @@
+import {connectorSite} from './connector-brands.js';
+
 // Browser editing creates DIV/P/BR wrappers differently. Serialize actual lines,
 // excluding the final BR used only to hold the caret on an empty line.
 export function composerText(root) {
@@ -51,7 +53,6 @@ export function createComposerHighlight(name) {
 // Native Undo first removes formatting; text editing and Redo stay browser-owned.
 export function createComposerLinks(editor,{createIcon}={}) {
   const highlight=createComposerHighlight('kindred-composer-link');
-  const sites=Object.assign(Object.create(null),{'github.com':'github','www.github.com':'github','mail.google.com':'gmail','drive.google.com':'googledrive','calendar.google.com':'googlecalendar','notion.so':'notion','www.notion.so':'notion','notion.com':'notion','www.notion.com':'notion','trello.com':'trello','www.trello.com':'trello'});
   const images=new Map(),suppressed=new Set(),blocks=new Set(['DIV','P','LI','UL','OL']);
   let frame=0,timer=0,composing=false,formatting=false;
   function iconImage(site){
@@ -101,7 +102,7 @@ export function createComposerLinks(editor,{createIcon}={}) {
       const start=match.index+match[1].length,end=start+url.length,first=nodes.find(n=>n.end>start),last=nodes.find(n=>n.end>=end);if(!first||!last)continue;
       const range=document.createRange();range.setStart(first.node,start-first.start);range.setEnd(last.node,end-last.start);
       const ancestor=first.node.parentElement.closest('[data-composer-url]'),prefix=document.createRange();if(ancestor){prefix.selectNodeContents(ancestor);prefix.setEnd(range.startContainer,range.startOffset);}
-      matches.push({url,range,owner:ancestor&&prefix.toString()===''?ancestor:null,site:!parsed.username&&!parsed.password&&sites[parsed.hostname]||'web'});
+      matches.push({url,range,owner:ancestor&&prefix.toString()===''?ancestor:null,site:connectorSite(parsed)||'web'});
     }
     return matches;
   }

@@ -1,3 +1,9 @@
+# Connector artwork
+
+Kindred bundles the marks in [connector-brands.js](./connector-brands.js) for local identification of services. The following CC0 dedication covers the [Simple Icons](https://github.com/simple-icons/simple-icons) set, including additional paths from version 16.41.0. The logos and trademarks belong to their respective owners.
+
+Additional sources for the meeting and contact marks include the [Otter.ai header](https://otter.ai/), [Fireflies.ai symbol](https://fireflies.ai/images/logo-full-color.svg), [Granola header](https://www.granola.ai/), [Fathom wordmark](https://cdn.prod.website-files.com/6899da9beccbdbe92be49b5d/68e7961f4ff1cd5e326512f7_logo-wordmark-new.svg), [Zoom](https://fireflies.ai/api/logos/file/zoom.svg), [Google Meet](https://fireflies.ai/api/logos/file/google-meet.svg) and [Google Contacts](https://www.gstatic.com/images/branding/product/2x/contacts_2022_48dp.png). Small marks use flat fills and omit wordmarks where possible. The generic meeting camera is a Kindred UI symbol.
+
 # CC0 1.0 Universal
 
 ## Statement of Purpose

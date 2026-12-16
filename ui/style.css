@@ -2642,6 +2642,7 @@ input[type="checkbox"]:checked::after {
   }
 }
 
+.app-monogram svg {width:70%;height:70%;color:var(--fg)}
 .app-monogram img {
   width: 100%;
   height: 100%;
@@ -3881,6 +3882,7 @@ html[data-motion="off"] #composer,html[data-motion="off"] .composer-reply .icon-
 
 .connector-logo{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;flex:0 0 36px;border-radius:10px;background:#fff;color:#252936;font-size:calc(12px * var(--text-scale, 1));font-weight:700;box-shadow:inset 0 0 0 1px #00000010}
 .connector-logo svg{width:23px;height:23px}
+.chat-connection-head .connector-logo svg,.task-connector-toggle .connector-logo svg{color:var(--fg)}
 .connector-heading{display:flex;align-items:center;gap:11px;min-width:0}
 .connector-heading strong{overflow-wrap:anywhere;font-size:calc(15px * var(--text-scale, 1))}
 .connector-eyebrow{font-size:calc(11px * var(--text-scale, 1));font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
@@ -4771,6 +4773,8 @@ input[type=radio]::after{inset:4px;border-radius:50%;clip-path:none}
 :is(.remember-device,.member-option,.skill-import-select,.checklist-label,.planning-archive,.workspace-dialog,.markdown-task,.workflow-choice,.choice) input[type=checkbox]:indeterminate{background:var(--choice-accent);border-color:var(--choice-accent)}
 :is(.remember-device,.member-option,.skill-import-select,.checklist-label,.planning-archive,.workspace-dialog,.markdown-task,.workflow-choice,.choice) input[type=checkbox]:indeterminate::after{clip-path:none;inset:7px 3px;border-radius:1px;transform:none}
 input:is([type=checkbox],[type=radio]):focus-visible{outline:2px solid var(--choice-accent);outline-offset:3px}input:is([type=checkbox],[type=radio]):hover:not(:disabled){box-shadow:0 0 0 3px color-mix(in srgb,var(--choice-accent) 14%,transparent)}input:is([type=checkbox],[type=radio]):disabled{opacity:.5;cursor:default}
+.workflow-meeting .workflow-choice{flex-wrap:nowrap}
+.workflow-meeting .workflow-choice svg{width:17px;height:17px;flex:none}
 .workflow-meeting{border:0;padding:0;margin:12px 0;display:flex;gap:8px 16px;flex-wrap:wrap;min-width:0}.workflow-meeting legend{font-size:12px;color:var(--muted);padding:0;margin-bottom:8px}.workflow-choice{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12px;cursor:pointer}.workflow-choice input{margin:0}.workflow-choice a{font-size:11px}
 @media(prefers-reduced-motion:reduce){input:is([type=checkbox],[type=radio]),input:is([type=checkbox],[type=radio])::after{transition:none}}
 @media(forced-colors:active){input:is([type=checkbox],[type=radio]){forced-color-adjust:auto;appearance:auto;-webkit-appearance:auto}input:is([type=checkbox],[type=radio])::after{display:none!important}}
@@ -6589,7 +6593,7 @@ html:not([data-mobile]) #composer.is-morphing{min-height:0;}
 /* Inline link icons reserve space next to the URL within native text flow. */
 #prompt .composer-url[data-site]>.composer-url-prefix{white-space:nowrap}
 #prompt .composer-url[data-site]>.composer-url-prefix::before{content:"";display:inline-block;width:13px;height:13px;margin-right:4px;vertical-align:-1px;background-image:var(--composer-link-icon);background-repeat:no-repeat;background-position:center;background-size:contain;user-select:none;pointer-events:none;}
-#prompt .composer-url:is([data-site="github"],[data-site="notion"],[data-site="web"])>.composer-url-prefix::before{background-image:none;background-color:currentColor;mask-image:var(--composer-link-icon);mask-repeat:no-repeat;mask-position:center;mask-size:contain;}
+#prompt .composer-url:is([data-site="github"],[data-site="notion"],[data-site="calcom"],[data-site="granola"],[data-site="webex"],[data-site="miro"],[data-site="web"])>.composer-url-prefix::before{background-image:none;background-color:currentColor;mask-image:var(--composer-link-icon);mask-repeat:no-repeat;mask-position:center;mask-size:contain;}
 
 /* Markdown attachments retain source punctuation and line numbers. */
 .deliverable-type[data-kind="source"]{color:var(--muted);background:var(--hover)}

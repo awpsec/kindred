@@ -20,7 +20,7 @@ import {installThemedSelects} from "./select-menu.js";
 import {enhanceMarkdown,fileCard,artifactPreview,inlineShard} from "./artifacts.js";
 import {openChatMedia,chatMedia,chatMediaType,resetChatMedia,collectChatMedia} from "./chat-media.js";
 import {createRoutineFlights} from './routine-flight.js';
-import {connectorCatalog} from "./connector-catalog.js";
+import {connectorBrand,connectorMark} from "./connector-brands.js";
 import {connectorCard,connectorCardSignature} from "./connector-cards.js";
 installThemedSelects();
 import {createVoiceUI,readVoicePreviewStream} from "./voice.js";
@@ -3798,8 +3798,11 @@ function subscriptionControls(row,provider,account,refreshUsage) {
         status.hidden=rows.length>0&&!result.warning;status.textContent=rows.length?(codex?'':'Available through this workspace’s '+source+' sign-in. Kindred-connected apps remain available to all providers.'):'No connectors were returned by this '+source+' account. Connect an app in '+source+', then refresh.';
         if(result.warning){status.textContent=connectorRefreshMessage(result.warning,source);status.classList.add('run-error');}
         for(const connection of rows){
-          const item=node('div','connector-setting-row account-connector-row'),info=node('div'),brand=connectorBrand(connection.display_name||''),heading=connectorHeading(connection.display_name||'','');
-          if(!CONNECTOR_ICONS[brand.key])heading.querySelector('.connector-logo').replaceChildren(icon(brand.key==='calendar'?'calendar':'link',16));
+          const item=node('div','connector-setting-row account-connector-row'),info=node('div');
+          const name=connection.display_name||connection.name||'';
+          const heading=connectorHeading(name,'','',connection.app_id);
+          const logo=heading.querySelector('.connector-logo');
+          if(!logo.dataset.brand)logo.replaceChildren(icon(/^calendar$/i.test(name)?'calendar':'link',16));
           info.append(heading);
           if(connection.status!=='connected'){
             info.append(node('p','muted small',connection.status==='needs-auth'?'Reconnect in '+source:'Unavailable'));
@@ -3985,7 +3988,7 @@ async function settingsComposio(root,isCurrent=()=>root.isConnected) {
   for (const app of data.apps) {
     const accounts=appAccounts(app),row=node('details','composio-service'),summary=node('summary','composio-service-summary');
     const connected=accounts.filter(a=>a.status==='ACTIVE').length;
-    summary.append(connectorLogo({key:app.id,name:app.name}),node('strong','composio-service-name',app.name),node('span','muted small composio-account-count',`${connected} connected account${connected===1?'':'s'}`),icon('chevron',14));
+    summary.append(connectorLogo(connectorBrand(app.id,'',app.name)),node('strong','composio-service-name',app.name),node('span','muted small composio-account-count',`${connected} connected account${connected===1?'':'s'}`),icon('chevron',14));
     const body=node('div','composio-service-accounts');
     const paint=()=>{
       body.replaceChildren();
@@ -8027,7 +8030,7 @@ function connectorActivityDots(){
   return dots;
 }
 function connectorCallSummary(card){
-  const brand=connectorBrand(card.connection||card.connector,card.tool),summary=node('summary','connector-call-summary');
+  const brand=connectorBrand(card.connection,card.tool,card.connector),summary=node('summary','connector-call-summary');
   const verbs={...connectorActivity,completed:card.email_send?'Sent via':'Called',denied:'Declined',interrupted:'Interrupted',failed:'Failed',cancelled:'Cancelled'};
   const tool=String(card.tool||'').split('__').at(-1);
   const label=node('span','connector-call-label',`${verbs[card.status]||card.status} ${brand.name}`);
@@ -8041,7 +8044,7 @@ function connectorCallSummary(card){
 function connectorBatchSummary(messages,className){
   const summary=node('summary',className),logos=node('span','connector-stack-logos'),copy=node('span','connector-stack-copy');
   const cards=messages.map(m=>m.connector_artifact);
-  const brands=[...new Map(cards.map(c=>{const b=connectorBrand(c.connection||c.connector,c.tool);return[b.key,b];})).values()];
+  const brands=[...new Map(cards.map(c=>{const b=connectorBrand(c.connection,c.tool,c.connector);return[b.key,b];})).values()];
   for(const brand of brands.slice(0,3))logos.append(connectorLogo(brand));
   const failed=cards.filter(c=>connectorIssues.has(c.status)).length;
   const active=cards.filter(c=>connectorActivity[c.status]);
@@ -8049,7 +8052,7 @@ function connectorBatchSummary(messages,className){
   if(failed)copy.append(node('span','connector-stack-failures',` · ${failed} ${failed===1?'issue':'issues'}`));
   // Surface ongoing work even when a later call finishes first.
   if(active.length){
-    const c=active[0],status=active.length===1?`${connectorActivity[c.status]} ${connectorBrand(c.connection||c.connector,c.tool).name}`:`${active.length} active`;
+    const c=active[0],status=active.length===1?`${connectorActivity[c.status]} ${connectorBrand(c.connection,c.tool,c.connector).name}`:`${active.length} active`;
     const activity=node('span','connector-stack-active');
     activity.append(node('span','connector-stack-separator',' · '),status,connectorActivityDots());copy.append(activity);
   }
@@ -9382,11 +9385,7 @@ async function openMarketplace(initial = "") {
   d.addEventListener('connections-changed',()=>perform(async()=>{status=await api('/composio');if(!d.isConnected)return;installed.textContent='Connected · '+status.apps.length;await load();}));
   function marketApp(app) {
     const box = node("article", "market-app"),
-      logo = node(
-        "span",
-        "app-monogram",
-        (app.name || app.id).slice(0, 2).toUpperCase(),
-      ),
+      logo = appLogo(app),
       text = node("div", "market-app-text");
     text.append(
       node("strong", "", app.name || app.id),
@@ -9398,20 +9397,6 @@ async function openMarketplace(initial = "") {
           "Connect this app",
       ),
     );
-    if (app.logo) {
-      try {
-        const u = new URL(app.logo);
-        if (u.protocol === "https:" && !u.username && !u.password) {
-          const image = node("img");
-          image.src = u.href;
-          image.alt = "";
-          image.loading = "lazy";
-          image.referrerPolicy = "no-referrer";
-          image.onerror = () => logo.replaceChildren(document.createTextNode((app.name||app.id).slice(0,2).toUpperCase()));
-          logo.replaceChildren(image);
-        }
-      } catch {}
-    }
     box.dataset.appId=app.id;
     const details = button("", () => openAppDetails(app), "market-app-open");
     details.append(logo, text);
@@ -9454,7 +9439,7 @@ function chatConnectionCard(raw){
       if(ticket!==revision||!card.isConnected)return;
       const accounts=appAccounts((inventory.apps||[]).find(a=>a.id===toolkit)||{}),app={...detail,id:toolkit,name:detail?.name||brand.name,accounts};
       title.textContent=app.name;description.textContent=(detail?.description||'Accounts connected to Kindred')+(Number.isFinite(detail?.tools_count)?' · '+detail.tools_count+' tools':'');description.title=description.textContent;
-      if(detail?.logo){try{const url=new URL(detail.logo);if(url.protocol==='https:'&&!url.username&&!url.password){const image=node('img');image.alt='';image.referrerPolicy='no-referrer';image.onload=()=>{if(ticket===revision&&card.isConnected)head.firstChild.replaceChildren(image);};image.src=url.href;}}catch{}}
+      if(!head.firstChild.dataset.brand)head.firstChild.replaceWith(appLogo(app,'connector-logo'));
       const active=accounts.filter(a=>a.status==='ACTIVE').length,attention=accounts.length-active;
       status.textContent=attention?'Needs sign-in':active?'Connected':'Not connected';status.className='connection-state '+(attention?'needs-auth':active?'connected':'');
       footer.replaceChildren();
@@ -10658,8 +10643,7 @@ async function openAppDetails(app) {
       if(!d.isConnected)return;
       app={...detail,accounts:appAccounts(status.apps.find(a=>a.id===app.id)||{accounts:[]})};
       content.replaceChildren();
-      const hero=node('div','app-detail-hero');hero.append(node('span','app-monogram',(app.name||app.id).slice(0,2).toUpperCase()),node('h2','',app.name||app.id));
-      if(app.logo){try{const u=new URL(app.logo);if(u.protocol==='https:'&&!u.username&&!u.password){const img=node('img');img.alt='';img.referrerPolicy='no-referrer';img.onload=()=>hero.firstChild?.replaceChildren(img);img.src=u.href;}}catch{}}
+      const hero=node('div','app-detail-hero');hero.append(appLogo(app),node('h2','',app.name||app.id));
       content.append(hero,node('p','app-full-description',app.description||'The provider has not supplied a description.'));
       const heading=node('h3','account-section-label','Accounts'),rows=node('div','account-list');content.append(heading,rows);
       for(const account of app.accounts) {
@@ -11640,13 +11624,6 @@ function taskCards(run) {
   }
   return block;
 }
-const CONNECTOR_ICONS = {"confluence":{"path":"M.87 18.257c-.248.382-.53.875-.763 1.245a.764.764 0 0 0 .255 1.04l4.965 3.054a.764.764 0 0 0 1.058-.26c.199-.332.454-.763.733-1.221 1.967-3.247 3.945-2.853 7.508-1.146l4.957 2.337a.764.764 0 0 0 1.028-.382l2.364-5.346a.764.764 0 0 0-.382-1 599.851 599.851 0 0 1-4.965-2.361C10.911 10.97 5.224 11.185.87 18.257zM23.131 5.743c.249-.405.531-.875.764-1.25a.764.764 0 0 0-.256-1.034L18.675.404a.764.764 0 0 0-1.058.26c-.195.335-.451.763-.734 1.225-1.966 3.246-3.945 2.85-7.508 1.146L4.437.694a.764.764 0 0 0-1.027.382L1.046 6.422a.764.764 0 0 0 .382 1c1.039.49 3.105 1.467 4.965 2.361 6.698 3.246 12.392 3.029 16.738-4.04z","color":"#1868DB"},"jira":{"path":"M11.571 11.513H0a5.218 5.218 0 0 0 5.232 5.215h2.13v2.057A5.215 5.215 0 0 0 12.575 24V12.518a1.005 1.005 0 0 0-1.005-1.005zm5.723-5.756H5.736a5.215 5.215 0 0 0 5.215 5.214h2.129v2.058a5.218 5.218 0 0 0 5.215 5.214V6.758a1.001 1.001 0 0 0-1.001-1.001zM23.013 0H11.455a5.215 5.215 0 0 0 5.215 5.215h2.129v2.057A5.215 5.215 0 0 0 24 12.483V1.005A1.001 1.001 0 0 0 23.013 0Z","color":"#1868DB"},"atlassian":{"path":"M7.12 11.084a.683.683 0 00-1.16.126L.075 22.974a.703.703 0 00.63 1.018h8.19a.678.678 0 00.63-.39c1.767-3.65.696-9.203-2.406-12.52zM11.434.386a15.515 15.515 0 00-.906 15.317l3.95 7.9a.703.703 0 00.628.388h8.19a.703.703 0 00.63-1.017L12.63.38a.664.664 0 00-1.196.006z","color":"#1868DB"},"gmail":{"path":"M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73L12 16.64l-6.545-4.91v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-2.023 2.309-3.178 3.927-1.964L5.455 4.64 12 9.548l6.545-4.91 1.528-1.145C21.69 2.28 24 3.434 24 5.457z","color":"#EA4335"},"googledrive":{"path":"M12.01 1.485c-2.082 0-3.754.02-3.743.047.01.02 1.708 3.001 3.774 6.62l3.76 6.574h3.76c2.081 0 3.753-.02 3.742-.047-.005-.02-1.708-3.001-3.775-6.62l-3.76-6.574zm-4.76 1.73a789.828 789.861 0 0 0-3.63 6.319L0 15.868l1.89 3.298 1.885 3.297 3.62-6.335 3.618-6.33-1.88-3.287C8.1 4.704 7.255 3.22 7.25 3.214zm2.259 12.653-.203.348c-.114.198-.96 1.672-1.88 3.287a423.93 423.948 0 0 1-1.698 2.97c-.01.026 3.24.042 7.222.042h7.244l1.796-3.157c.992-1.734 1.85-3.23 1.906-3.323l.104-.167h-7.249z","color":"#4285F4"},"googlecalendar":{"path":"M18.316 5.684H24v12.632h-5.684V5.684zM5.684 24h12.632v-5.684H5.684V24zM18.316 5.684V0H1.895A1.894 1.894 0 0 0 0 1.895v16.421h5.684V5.684h12.632zm-7.207 6.25v-.065c.272-.144.5-.349.687-.617s.279-.595.279-.982c0-.379-.099-.72-.3-1.025a2.05 2.05 0 0 0-.832-.714 2.703 2.703 0 0 0-1.197-.257c-.6 0-1.094.156-1.481.467-.386.311-.65.671-.793 1.078l1.085.452c.086-.249.224-.461.413-.633.189-.172.445-.257.767-.257.33 0 .602.088.816.264a.86.86 0 0 1 .322.703c0 .33-.12.589-.36.778-.24.19-.535.284-.886.284h-.567v1.085h.633c.407 0 .748.109 1.02.327.272.218.407.499.407.843 0 .336-.129.614-.387.832s-.565.327-.924.327c-.351 0-.651-.103-.897-.311-.248-.208-.422-.502-.521-.881l-1.096.452c.178.616.505 1.082.977 1.401.472.319.984.478 1.538.477a2.84 2.84 0 0 0 1.293-.291c.382-.193.684-.458.902-.794.218-.336.327-.72.327-1.149 0-.429-.115-.797-.344-1.105a2.067 2.067 0 0 0-.881-.689zm2.093-1.931l.602.913L15 10.045v5.744h1.187V8.446h-.827l-2.158 1.557zM22.105 0h-3.289v5.184H24V1.895A1.894 1.894 0 0 0 22.105 0zm-3.289 23.5l4.684-4.684h-4.684V23.5zM0 22.105C0 23.152.848 24 1.895 24h3.289v-5.184H0v3.289z","color":"#4285F4"},"hubspot":{"path":"M18.164 7.93V5.084a2.198 2.198 0 001.267-1.978v-.067A2.2 2.2 0 0017.238.845h-.067a2.2 2.2 0 00-2.193 2.193v.067a2.196 2.196 0 001.252 1.973l.013.006v2.852a6.22 6.22 0 00-2.969 1.31l.012-.01-7.828-6.095A2.497 2.497 0 104.3 4.656l-.012.006 7.697 5.991a6.176 6.176 0 00-1.038 3.446c0 1.343.425 2.588 1.147 3.607l-.013-.02-2.342 2.343a1.968 1.968 0 00-.58-.095h-.002a2.033 2.033 0 102.033 2.033 1.978 1.978 0 00-.1-.595l.005.014 2.317-2.317a6.247 6.247 0 104.782-11.134l-.036-.005zm-.964 9.378a3.206 3.206 0 113.215-3.207v.002a3.206 3.206 0 01-3.207 3.207z","color":"#FF7A59"},"quickbooks":{"path":"M12 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0zm.642 4.1335c.9554 0 1.7296.776 1.7296 1.7332v9.0667h1.6c1.614 0 2.9275-1.3156 2.9275-2.933 0-1.6173-1.3136-2.9333-2.9276-2.9333h-.6654V7.3334h.6654c2.5722 0 4.6577 2.0897 4.6577 4.667 0 2.5774-2.0855 4.6666-4.6577 4.6666H12.642zM7.9837 7.333h3.3291v12.533c-.9555 0-1.73-.7759-1.73-1.7332V9.0662H7.9837c-1.6146 0-2.9277 1.316-2.9277 2.9334 0 1.6175 1.3131 2.9333 2.9277 2.9333h.6654v1.7332h-.6654c-2.5725 0-4.6577-2.0892-4.6577-4.6665 0-2.5771 2.0852-4.6666 4.6577-4.6666Z","color":"#2CA01C"},"quickbooksonline":{"path":"M12 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0zm.642 4.1335c.9554 0 1.7296.776 1.7296 1.7332v9.0667h1.6c1.614 0 2.9275-1.3156 2.9275-2.933 0-1.6173-1.3136-2.9333-2.9276-2.9333h-.6654V7.3334h.6654c2.5722 0 4.6577 2.0897 4.6577 4.667 0 2.5774-2.0855 4.6666-4.6577 4.6666H12.642zM7.9837 7.333h3.3291v12.533c-.9555 0-1.73-.7759-1.73-1.7332V9.0662H7.9837c-1.6146 0-2.9277 1.316-2.9277 2.9334 0 1.6175 1.3131 2.9333 2.9277 2.9333h.6654v1.7332h-.6654c-2.5725 0-4.6577-2.0892-4.6577-4.6665 0-2.5771 2.0852-4.6666 4.6577-4.6666Z","color":"#2CA01C"},"outlook":{"path":"M7.88 12.04q0 .45-.11.87-.1.41-.33.74-.22.33-.58.52-.37.2-.87.2t-.85-.2q-.35-.21-.57-.55-.22-.33-.33-.75-.1-.42-.1-.86t.1-.87q.1-.43.34-.76.22-.34.59-.54.36-.2.87-.2t.86.2q.35.21.57.55.22.34.31.77.1.43.1.88zM24 12v9.38q0 .46-.33.8-.33.32-.8.32H7.13q-.46 0-.8-.33-.32-.33-.32-.8V18H1q-.41 0-.7-.3-.3-.29-.3-.7V7q0-.41.3-.7Q.58 6 1 6h6.5V2.55q0-.44.3-.75.3-.3.75-.3h12.9q.44 0 .75.3.3.3.3.75V10.85l1.24.72h.01q.1.07.18.18.07.12.07.25zm-6-8.25v3h3v-3zm0 4.5v3h3v-3zm0 4.5v1.83l3.05-1.83zm-5.25-9v3h3.75v-3zm0 4.5v3h3.75v-3zm0 4.5v2.03l2.41 1.5 1.34-.8v-2.73zM9 3.75V6h2l.13.01.12.04v-2.3zM5.98 15.98q.9 0 1.6-.3.7-.32 1.19-.86.48-.55.73-1.28.25-.74.25-1.61 0-.83-.25-1.55-.24-.71-.71-1.24t-1.15-.83q-.68-.3-1.55-.3-.92 0-1.64.3-.71.3-1.2.85-.5.54-.75 1.3-.25.74-.25 1.63 0 .85.26 1.56.26.72.74 1.23.48.52 1.17.81.69.3 1.56.3zM7.5 21h12.39L12 16.08V17q0 .41-.3.7-.29.3-.7.3H7.5zm15-.13v-7.24l-5.9 3.54Z","color":"#0078D4"},"microsoftoutlook":{"path":"M7.88 12.04q0 .45-.11.87-.1.41-.33.74-.22.33-.58.52-.37.2-.87.2t-.85-.2q-.35-.21-.57-.55-.22-.33-.33-.75-.1-.42-.1-.86t.1-.87q.1-.43.34-.76.22-.34.59-.54.36-.2.87-.2t.86.2q.35.21.57.55.22.34.31.77.1.43.1.88zM24 12v9.38q0 .46-.33.8-.33.32-.8.32H7.13q-.46 0-.8-.33-.32-.33-.32-.8V18H1q-.41 0-.7-.3-.3-.29-.3-.7V7q0-.41.3-.7Q.58 6 1 6h6.5V2.55q0-.44.3-.75.3-.3.75-.3h12.9q.44 0 .75.3.3.3.3.75V10.85l1.24.72h.01q.1.07.18.18.07.12.07.25zm-6-8.25v3h3v-3zm0 4.5v3h3v-3zm0 4.5v1.83l3.05-1.83zm-5.25-9v3h3.75v-3zm0 4.5v3h3.75v-3zm0 4.5v2.03l2.41 1.5 1.34-.8v-2.73zM9 3.75V6h2l.13.01.12.04v-2.3zM5.98 15.98q.9 0 1.6-.3.7-.32 1.19-.86.48-.55.73-1.28.25-.74.25-1.61 0-.83-.25-1.55-.24-.71-.71-1.24t-1.15-.83q-.68-.3-1.55-.3-.92 0-1.64.3-.71.3-1.2.85-.5.54-.75 1.3-.25.74-.25 1.63 0 .85.26 1.56.26.72.74 1.23.48.52 1.17.81.69.3 1.56.3zM7.5 21h12.39L12 16.08V17q0 .41-.3.7-.29.3-.7.3H7.5zm15-.13v-7.24l-5.9 3.54Z","color":"#0078D4"},"monday":{"viewBox":"10 16 26 18","paths":[{"path":"M14.1414 31.6061C13.0802 31.6052 12.1032 31.0526 11.5896 30.1629C11.076 29.2732 11.1068 28.1866 11.67 27.3249L16.9249 19.2872C17.4647 18.412 18.4576 17.8863 19.5182 17.9141C20.5788 17.942 21.5402 18.519 22.0291 19.4213C22.518 20.3235 22.4574 21.4088 21.8709 22.2559L16.6191 30.2937C16.0849 31.1115 15.1484 31.6076 14.1414 31.6061Z","color":"#FB275D"},{"path":"M23.0947 31.6061C22.0352 31.6052 21.0598 31.0539 20.547 30.1663C20.0343 29.2788 20.065 28.1947 20.6273 27.3351L25.872 19.3164C26.4033 18.4285 27.3997 17.8902 28.4683 17.9138C29.5369 17.9375 30.5063 18.5192 30.9941 19.4298C31.482 20.3403 31.4101 21.4334 30.8068 22.2781L25.562 30.2968C25.0299 31.1108 24.0977 31.6055 23.0947 31.6061Z","color":"#FFCC00"},{"path":"M31.8237 31.6222C33.4286 31.6222 34.7297 30.3234 34.7297 28.7213C34.7297 27.1191 33.4286 25.8203 31.8237 25.8203C30.2187 25.8203 28.9177 27.1191 28.9177 28.7213C28.9177 30.3234 30.2187 31.6222 31.8237 31.6222Z","color":"#00CA72"}]},"mondaycom":{"viewBox":"10 16 26 18","paths":[{"path":"M14.1414 31.6061C13.0802 31.6052 12.1032 31.0526 11.5896 30.1629C11.076 29.2732 11.1068 28.1866 11.67 27.3249L16.9249 19.2872C17.4647 18.412 18.4576 17.8863 19.5182 17.9141C20.5788 17.942 21.5402 18.519 22.0291 19.4213C22.518 20.3235 22.4574 21.4088 21.8709 22.2559L16.6191 30.2937C16.0849 31.1115 15.1484 31.6076 14.1414 31.6061Z","color":"#FB275D"},{"path":"M23.0947 31.6061C22.0352 31.6052 21.0598 31.0539 20.547 30.1663C20.0343 29.2788 20.065 28.1947 20.6273 27.3351L25.872 19.3164C26.4033 18.4285 27.3997 17.8902 28.4683 17.9138C29.5369 17.9375 30.5063 18.5192 30.9941 19.4298C31.482 20.3403 31.4101 21.4334 30.8068 22.2781L25.562 30.2968C25.0299 31.1108 24.0977 31.6055 23.0947 31.6061Z","color":"#FFCC00"},{"path":"M31.8237 31.6222C33.4286 31.6222 34.7297 30.3234 34.7297 28.7213C34.7297 27.1191 33.4286 25.8203 31.8237 25.8203C30.2187 25.8203 28.9177 27.1191 28.9177 28.7213C28.9177 30.3234 30.2187 31.6222 31.8237 31.6222Z","color":"#00CA72"}]},"googledocs":{"path":"M14.727 6.727H14V0H4.91c-.905 0-1.637.732-1.637 1.636v20.728c0 .904.732 1.636 1.636 1.636h14.182c.904 0 1.636-.732 1.636-1.636V6.727h-6zm-.545 10.455H7.09v-1.364h7.09v1.364zm2.727-3.273H7.091v-1.364h9.818v1.364zm0-3.273H7.091V9.273h9.818v1.363zM14.727 6h6l-6-6v6z","color":"#4285F4"},"googlesheets":{"path":"M11.318 12.545H7.91v-1.909h3.41v1.91zM14.728 0v6h6l-6-6zm1.363 10.636h-3.41v1.91h3.41v-1.91zm0 3.273h-3.41v1.91h3.41v-1.91zM20.727 6.5v15.864c0 .904-.732 1.636-1.636 1.636H4.909a1.636 1.636 0 0 1-1.636-1.636V1.636C3.273.732 4.005 0 4.909 0h9.318v6.5h6.5zm-3.273 2.773H6.545v7.909h10.91v-7.91zm-6.136 4.636H7.91v1.91h3.41v-1.91z","color":"#34A853"},"googleslides":{"path":"M16.09 15.273H7.91v-4.637h8.18v4.637zm1.728-8.523h2.91v15.614c0 .904-.733 1.636-1.637 1.636H4.909a1.636 1.636 0 0 1-1.636-1.636V1.636C3.273.732 4.005 0 4.909 0h9.068v6.75h3.841zm-.363 2.523H6.545v7.363h10.91V9.273zm-2.728-5.979V6h6.001l-6-6v3.294z","color":"#FBBC04"},"googletasks":{"path":"M11.383.617C5.097.617 0 5.714 0 12c0 6.286 5.097 11.383 11.383 11.383 6.286 0 11.38-5.097 11.38-11.383a11.34 11.34 0 0 0-.878-4.389l-3.203 3.203c.062.387.1.782.1 1.186a7.398 7.398 0 1 1-7.4-7.398c1.499 0 2.889.448 4.054 1.214l2.857-2.857a11.325 11.325 0 0 0-6.91-2.342zm9.674.756c-.292 0-.583.112-.805.334-2.97 2.965-5.934 5.934-8.9 8.902L9.596 8.854a1.139 1.139 0 0 0-1.61 0l-1.775 1.773a1.139 1.139 0 0 0 0 1.61l4.166 4.163a1.421 1.421 0 0 0 2.012 0L23.666 5.121a1.136 1.136 0 0 0 0-1.61l-1.805-1.804a1.136 1.136 0 0 0-.804-.334z","color":"#4285F4"},"googlechat":{"path":"M1.637 0C.733 0 0 .733 0 1.637v16.5c0 .904.733 1.636 1.637 1.636h3.955v3.323c0 .804.97 1.207 1.539.638l3.963-3.96h11.27c.903 0 1.636-.733 1.636-1.637V5.592L18.408 0Zm3.955 5.592h12.816v8.59H8.455l-2.863 2.863Z","color":"#34A853"},"googlemeet":{"path":"M5.53 2.13 0 7.75h5.53zm.398 0v5.62h7.608v3.65l5.47-4.45c-.014-1.22.031-2.25-.025-3.46-.148-1.09-1.287-1.47-2.236-1.36zM23.1 4.32c-.802.295-1.358.995-2.047 1.49-2.506 2.05-4.982 4.12-7.468 6.19 3.025 2.59 6.04 5.18 9.065 7.76 1.218.671 1.428-.814 1.328-1.64v-13a.828.828 0 0 0-.877-.825zM.038 8.15v7.7h5.53v-7.7zm13.577 8.1H6.008v5.62c3.864-.006 7.737.011 11.58-.009 1.02-.07 1.618-1.12 1.468-2.07v-2.51l-5.47-4.68v3.65zm-13.577 0c.02 1.44-.041 2.88.033 4.31.162.948 1.158 1.43 2.047 1.31h3.464v-5.62z","color":"#00897B"},"googleforms":{"path":"M14.727 6h6l-6-6v6zm0 .727H14V0H4.91c-.905 0-1.637.732-1.637 1.636v20.728c0 .904.732 1.636 1.636 1.636h14.182c.904 0 1.636-.732 1.636-1.636V6.727h-6zM7.91 17.318a.819.819 0 1 1 .001-1.638.819.819 0 0 1 0 1.638zm0-3.273a.819.819 0 1 1 .001-1.637.819.819 0 0 1 0 1.637zm0-3.272a.819.819 0 1 1 .001-1.638.819.819 0 0 1 0 1.638zm9 6.409h-6.818v-1.364h6.818v1.364zm0-3.273h-6.818v-1.364h6.818v1.364zm0-3.273h-6.818V9.273h6.818v1.363z","color":"#7248B9"},"zoom":{"path":"M5.033 14.649H.743a.74.74 0 0 1-.686-.458.74.74 0 0 1 .16-.808L3.19 10.41H1.06A1.06 1.06 0 0 1 0 9.35h3.957c.301 0 .57.18.686.458a.74.74 0 0 1-.161.808L1.51 13.59h2.464c.585 0 1.06.475 1.06 1.06zM24 11.338c0-1.14-.927-2.066-2.066-2.066-.61 0-1.158.265-1.537.686a2.061 2.061 0 0 0-1.536-.686c-1.14 0-2.066.926-2.066 2.066v3.311a1.06 1.06 0 0 0 1.06-1.06v-2.251a1.004 1.004 0 0 1 2.013 0v2.251c0 .586.474 1.06 1.06 1.06v-3.311a1.004 1.004 0 0 1 2.012 0v2.251c0 .586.475 1.06 1.06 1.06zM16.265 12a2.728 2.728 0 1 1-5.457 0 2.728 2.728 0 0 1 5.457 0zm-1.06 0a1.669 1.669 0 1 0-3.338 0 1.669 1.669 0 0 0 3.338 0zm-4.82 0a2.728 2.728 0 1 1-5.458 0 2.728 2.728 0 0 1 5.457 0zm-1.06 0a1.669 1.669 0 1 0-3.338 0 1.669 1.669 0 0 0 3.338 0z","color":"#0B5CFF"},"salesforce":{"path":"M10.006 5.415a4.195 4.195 0 013.045-1.306c1.56 0 2.954.9 3.69 2.205.63-.3 1.35-.45 2.1-.45 2.85 0 5.159 2.34 5.159 5.22s-2.31 5.22-5.176 5.22c-.345 0-.69-.044-1.02-.104a3.75 3.75 0 01-3.3 1.95c-.6 0-1.155-.15-1.65-.375A4.314 4.314 0 018.88 20.4a4.302 4.302 0 01-4.05-2.82c-.27.062-.54.076-.825.076-2.204 0-4.005-1.8-4.005-4.05 0-1.5.811-2.805 2.01-3.51-.255-.57-.39-1.2-.39-1.846 0-2.58 2.1-4.65 4.65-4.65 1.53 0 2.85.705 3.72 1.8","color":"#00A1E0"},"microsoftteams":{"path":"M20.625 8.127q-.55 0-1.025-.205-.475-.205-.832-.563-.358-.357-.563-.832Q18 6.053 18 5.502q0-.54.205-1.02t.563-.837q.357-.358.832-.563.474-.205 1.025-.205.54 0 1.02.205t.837.563q.358.357.563.837.205.48.205 1.02 0 .55-.205 1.025-.205.475-.563.832-.357.358-.837.563-.48.205-1.02.205zm0-3.75q-.469 0-.797.328-.328.328-.328.797 0 .469.328.797.328.328.797.328.469 0 .797-.328.328-.328.328-.797 0-.469-.328-.797-.328-.328-.797-.328zM24 10.002v5.578q0 .774-.293 1.46-.293.685-.803 1.194-.51.51-1.195.803-.686.293-1.459.293-.445 0-.908-.105-.463-.106-.85-.329-.293.95-.855 1.729-.563.78-1.319 1.336-.756.557-1.67.861-.914.305-1.898.305-1.148 0-2.162-.398-1.014-.399-1.805-1.102-.79-.703-1.312-1.664t-.674-2.086h-5.8q-.411 0-.704-.293T0 16.881V6.873q0-.41.293-.703t.703-.293h8.59q-.34-.715-.34-1.5 0-.727.275-1.365.276-.639.75-1.114.475-.474 1.114-.75.638-.275 1.365-.275t1.365.275q.639.276 1.114.75.474.475.75 1.114.275.638.275 1.365t-.275 1.365q-.276.639-.75 1.113-.475.475-1.114.75-.638.276-1.365.276-.188 0-.375-.024-.188-.023-.375-.058v1.078h10.875q.469 0 .797.328.328.328.328.797zM12.75 2.373q-.41 0-.78.158-.368.158-.638.434-.27.275-.428.639-.158.363-.158.773 0 .41.158.78.159.368.428.638.27.27.639.428.369.158.779.158.41 0 .773-.158.364-.159.64-.428.274-.27.433-.639.158-.369.158-.779 0-.41-.158-.773-.159-.364-.434-.64-.275-.275-.639-.433-.363-.158-.773-.158zM6.937 9.814h2.25V7.94H2.814v1.875h2.25v6h1.875zm10.313 7.313v-6.75H12v6.504q0 .41-.293.703t-.703.293H8.309q.152.809.556 1.5.405.691.985 1.19.58.497 1.318.779.738.281 1.582.281.926 0 1.746-.352.82-.351 1.436-.966.615-.616.966-1.43.352-.815.352-1.752zm5.25-1.547v-5.203h-3.75v6.855q.305.305.691.452.387.146.809.146.469 0 .879-.176.41-.175.715-.48.304-.305.48-.715t.176-.879Z","color":"#6264A7"},"notion":{"path":"M4.459 4.208c.746.606 1.026.56 2.428.466l13.215-.793c.28 0 .047-.28-.046-.326L17.86 1.968c-.42-.326-.981-.7-2.055-.607L3.01 2.295c-.466.046-.56.28-.374.466zm.793 3.08v13.904c0 .747.373 1.027 1.214.98l14.523-.84c.841-.046.935-.56.935-1.167V6.354c0-.606-.233-.933-.748-.887l-15.177.887c-.56.047-.747.327-.747.933zm14.337.745c.093.42 0 .84-.42.888l-.7.14v10.264c-.608.327-1.168.514-1.635.514-.748 0-.935-.234-1.495-.933l-4.577-7.186v6.952L12.21 19s0 .84-1.168.84l-3.222.186c-.093-.186 0-.653.327-.746l.84-.233V9.854L7.822 9.76c-.094-.42.14-1.026.793-1.073l3.456-.233 4.764 7.279v-6.44l-1.215-.139c-.093-.514.28-.887.747-.933zM1.936 1.035l13.31-.98c1.634-.14 2.055-.047 3.082.7l4.249 2.986c.7.513.934.653.934 1.213v16.378c0 1.026-.373 1.634-1.68 1.726l-15.458.934c-.98.047-1.448-.093-1.962-.747l-3.129-4.06c-.56-.747-.793-1.306-.793-1.96V2.667c0-.839.374-1.54 1.447-1.632z","color":"#888888"},"asana":{"path":"M18.78 12.653c-2.882 0-5.22 2.336-5.22 5.22s2.338 5.22 5.22 5.22 5.22-2.34 5.22-5.22-2.336-5.22-5.22-5.22zm-13.56 0c-2.88 0-5.22 2.337-5.22 5.22s2.338 5.22 5.22 5.22 5.22-2.338 5.22-5.22-2.336-5.22-5.22-5.22zm12-6.525c0 2.883-2.337 5.22-5.22 5.22-2.882 0-5.22-2.337-5.22-5.22 0-2.88 2.338-5.22 5.22-5.22 2.883 0 5.22 2.34 5.22 5.22z","color":"#F06A6A"},"trello":{"path":"M21.147 0H2.853A2.86 2.86 0 000 2.853v18.294A2.86 2.86 0 002.853 24h18.294A2.86 2.86 0 0024 21.147V2.853A2.86 2.86 0 0021.147 0zM10.34 17.287a.953.953 0 01-.953.953h-4a.954.954 0 01-.954-.953V5.38a.953.953 0 01.954-.953h4a.954.954 0 01.953.953zm9.233-5.467a.944.944 0 01-.953.947h-4a.947.947 0 01-.953-.947V5.38a.953.953 0 01.953-.953h4a.954.954 0 01.953.953z","color":"#0052CC"},"github":{"path":"M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12","color":"#888888"},"zendesk":{"path":"M12.914 2.904V16.29L24 2.905H12.914zM0 2.906C0 5.966 2.483 8.45 5.543 8.45s5.542-2.484 5.543-5.544H0zm11.086 4.807L0 21.096h11.086V7.713zm7.37 7.84c-3.063 0-5.542 2.48-5.542 5.543H24c0-3.06-2.48-5.543-5.543-5.543z","color":"#68B5A9"}};
-CONNECTOR_ICONS.slack={paths:[
-  {color:'#36C5F0',path:'M9 1a2 2 0 0 0 0 4h2V3a2 2 0 0 0-2-2M3 6a2 2 0 0 0 0 4h6a2 2 0 0 0 0-4Z'},
-  {color:'#2EB67D',path:'M23 9a2 2 0 0 0-4 0v2h2a2 2 0 0 0 2-2M18 3a2 2 0 0 0-4 0v6a2 2 0 0 0 4 0Z'},
-  {color:'#ECB22E',path:'M15 23a2 2 0 0 0 0-4h-2v2a2 2 0 0 0 2 2M21 18a2 2 0 0 0 0-4h-6a2 2 0 0 0 0 4Z'},
-  {color:'#E01E5A',path:'M1 15a2 2 0 0 0 4 0v-2H3a2 2 0 0 0-2 2M6 21a2 2 0 0 0 4 0v-6a2 2 0 0 0-4 0Z'}
-]};
 function instructionApprovalCard(a,run){
   const card=node('section','approval-card instruction-review');card.setAttribute('aria-label','Review instruction change');
   if(a.status==='pending')card.append(requestSymbol('edit'),node('span','request-kicker','Approval needed'));
@@ -11738,24 +11715,38 @@ function approvalCard(a,run) {
   if(pending){const actions=node('div','task-card-actions');for(const [label,approved]of [['Allow once',true],['Decline',false]])actions.append(button(label,async()=>{await submitApprovalDecision(a.id,{approved});},approved?'primary small-button':'outline-button'));box.append(actions);}
   return decisionReceipt(box,{key:'approval:'+a.id,title:action,outcome:status==='approved'?'Approved':status==='denied'?'Denied':status==='cancelled'?'Cancelled':'Expired',terminal:!pending,compact:true});
 }
-function connectorBrand(connection='',tool='') {
-  const raw=connection.replace(/^claude.ai /,'');
-  const normalized=raw.toLowerCase().replace(/[^a-z0-9]/g,'');
-  let key=normalized==='atlassian'?(/jira/i.test(tool)?'jira':'confluence'):normalized;
-  if(['googleworkspace','google'].includes(key)){const t=tool.toLowerCase().replace(/[^a-z0-9]/g,'');key=connectorCatalog.find(p=>(p.id.startsWith('google')||p.id==='gmail')&&t.includes(p.id))?.id||key;}
-  const profile=connectorCatalog.find(p=>p.id===key||p.aliases.includes(key));
-  return {key:profile?.id||key,name:profile?.name||raw||'Connected app'};
-}
-function connectorLogo(brand) {
-  const box=node('span','connector-logo');box.setAttribute('aria-hidden','true');
-  const asset=CONNECTOR_ICONS[brand.key];
-  if(asset){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox',asset.viewBox||'0 0 24 24');for(const shape of asset.paths||[asset]){const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',shape.path);path.setAttribute('fill',shape.color);svg.append(path);}box.append(svg);}
-  else if(brand.name.startsWith('All '))box.append(icon('link',23));
+function connectorLogo(brand,className='connector-logo') {
+  const box=node('span',className),mark=connectorMark(brand.key);
+  box.setAttribute('aria-hidden','true');
+  if(mark){
+    box.dataset.brand=brand.key;
+    box.append(mark);
+  }else if(brand.name.startsWith('All '))box.append(icon('link',23));
   else box.textContent=brand.name.slice(0,2).toUpperCase();
   return box;
 }
-function connectorHeading(name,source,tool='') {
-  const brand=connectorBrand(name,tool),row=node('div','connector-heading'),heading=node('strong','',source?`${brand.name} (via ${source})`:brand.name);heading.setAttribute('role','heading');heading.setAttribute('aria-level','4');row.append(connectorLogo(brand),heading);return row;
+// Only marketplace metadata can provide a remote fallback. Chat activity,
+// approvals and composer links always render from the local catalog.
+function appLogo(app,className='app-monogram'){
+  const brand=connectorBrand(app.id,'',app.name);
+  const logo=connectorLogo({...brand,name:app.name||brand.name},className);
+  if(!logo.dataset.brand&&app.logo){
+    try{
+      const url=new URL(app.logo);
+      if(url.protocol==='https:'&&!url.username&&!url.password){
+        const image=node('img');
+        image.alt='';image.referrerPolicy='no-referrer';image.loading='lazy';
+        const fallback=logo.textContent;
+        image.onerror=()=>{logo.textContent=fallback;};
+        image.src=url.href;
+        logo.replaceChildren(image);
+      }
+    }catch{}
+  }
+  return logo;
+}
+function connectorHeading(name,source,tool='',connector='') {
+  const brand=connectorBrand(name,tool,connector),row=node('div','connector-heading'),heading=node('strong','',source?`${brand.name} (via ${source})`:brand.name);heading.setAttribute('role','heading');heading.setAttribute('aria-level','4');row.append(connectorLogo(brand),heading);return row;
 }
 function connectorSourceLabel(source='') {
   const key=String(source).toLowerCase();
