@@ -11198,7 +11198,8 @@ function taskCards(run) {
       // Manual control disables automated entry, even from another device.
       box.syncHumanControl=()=>{
         const control=humanControl(t),local=control==='local';
-        const login=control==='idle'&&auth?.method==='signin'&&typeof openWebsiteLogin==='function'&&websiteLoginAvailable();
+        const canSave=auth?.method==='signin'&&typeof websiteLoginAvailable==='function'&&websiteLoginAvailable();
+        const login=control==='idle'&&canSave&&typeof openWebsiteLogin==='function';
         if(!login&&auth?.method==='signin'&&typeof websiteLogins!=='undefined')websiteLogins.clearHint(t,box);
         const hint=login&&websiteLogins.cardHint(t,box);
         const mode=login?(hint||'signin'):control;
@@ -11206,10 +11207,18 @@ function taskCards(run) {
         box.dataset.control=mode;
         status.textContent=local?'You’re in control':control==='paused'?'Manual control':'Waiting for you';
         actions.replaceChildren();
-        box.querySelector('.login-hint')?.remove();
+        box.querySelectorAll('.login-hint').forEach(note=>note.remove());
         if(hint&&hint!=='checking'){
           const note=node('p','human-task-note login-hint',websiteLogins.hintText(hint));
           note.setAttribute('role','status');box.append(note);
+        }
+        if(canSave&&(local||(hint&&!['checking','verification','new_password','attempted'].includes(hint)))){
+          const save=node('div','human-task-note login-hint login-save');
+          save.append(node('span','','Take over doesn’t save logins.'),
+            button('Save login',()=>websiteLogins.saveFor(t.bot_id),'subtle-button','key'));
+          box.append(save);
+        }else if(auth?.method==='signin'&&!canSave&&state.status?.login_vault){
+          box.append(node('p','human-task-note login-hint','Open Kindred in the desktop app or over HTTPS to use saved logins.'));
         }
         if(codeEntry&&control==='idle'){
           box.append(codeEntry.form);codeEntry.form.append(actions);actions.append(codeEntry.submit);

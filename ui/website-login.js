@@ -21,6 +21,18 @@ const guidance={
 };
 const reasonFor=result=>typeof result?.reason==='string'&&Object.hasOwn(guidance,result.reason)?result.reason:'unavailable';
 const taskPath=task=>'/user-tasks/'+encodeURIComponent(task.id)+'/login';
+// A pasted sign-in URL is never sent anywhere. Show the exact site the
+// entry will be bound to, discarding any path, query and fragment.
+function websiteOrigin(value){
+  const text=value.trim();
+  if(!text||/[\s\\]/u.test(text)||text.startsWith('/')||/^https?:(?!\/\/[^/])/i.test(text))return '';
+  try{
+    const url=new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text)?text:'https://'+text);
+    if(url.protocol==='https:'&&!url.username&&!url.password&&url.origin.length<=512)return url.origin;
+  }catch{}
+  return '';
+}
+
 const ownerOf=task=>({bot_id:task.bot_id,run_id:task.run_id});
 
 // Decrypted entries live in a single owner dialog, never the app state,
@@ -35,39 +47,55 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
   });
   const name=id=>state.bots.find(b=>b.id===id)?.name||'Unavailable bot';
   const tile=symbol=>{const box=node('span','vault-icon');box.append(icon(symbol,19));return box;};
-  // Check a visible, pending sign-in card once. Only a reason is retained,
-  // never a website, a stamp, a vault record or any account information.
+  // Check a visible card, with bounded retries for a transient response.
+  // No vault read, approval or submission is ever retried here.
+  const temporary=new Set(['busy','loading','navigation','not_focused','browser_unavailable','no_password']);
+  const delays=[1500,4000];
   const checks=new Map();
-  function updateHint(task,reason){
-    if(!state.status.login_check)return;
-    checks.set(task.id,{reason});
+  function syncCard(task){
     for(const card of document.querySelectorAll('.human-task[data-status="pending"]')){
       if(card.dataset.userTask===task.id)card.syncHumanControl?.();
     }
   }
+  function updateHint(task,reason){
+    if(!state.status.login_check)return;
+    checks.set(task.id,{reason});
+    syncCard(task);
+  }
   function cardHint(task,box){
     if(!state.status.login_check||!window.IntersectionObserver)return null;
     const entry=checks.get(task.id);
-    if(entry)return entry.reason;
+    if(entry&&!entry.retry)return entry.reason;
+    // Keep the existing buttons in place while rechecking in the background.
+    const reason=entry?.reason||'checking';
     if(!box.loginObserver){
       const observer=box.loginObserver=new IntersectionObserver(async entries=>{
-        if(!box.isConnected||document.hidden||box.dataset.control!=='checking'){
+        if(!box.isConnected||document.hidden||box.dataset.control!==reason){
           observer.disconnect();delete box.loginObserver;return;
         }
         if(!entries.some(e=>e.isIntersecting))return;
         observer.disconnect();delete box.loginObserver;
-        if(checks.has(task.id))return;
-        const token=state.token,check={reason:'checking'};
+        if(checks.get(task.id)!==entry)return;
+        const token=state.token,attempt=entry?.retry||0,check={reason};
         checks.set(task.id,check);
         check.pending=api(taskPath(task),'POST',{...ownerOf(task),action:'check'},
           {redirect:'error',timeoutMs:10000}).catch(()=>null);
         const result=await check.pending;
         if(token!==state.token||checks.get(task.id)!==check)return;
-        updateHint(task,result?.status==='available'?null:reasonFor(result));
+        delete check.pending;
+        check.reason=result?.status==='available'?null:reasonFor(result);
+        syncCard(task);
+        if(temporary.has(check.reason)&&attempt<delays.length){
+          setTimeout(()=>{
+            if(token!==state.token||checks.get(task.id)!==check||document.hidden||active?.open)return;
+            check.retry=attempt+1;
+            syncCard(task); // The observer waits for a visible, idle card.
+          },delays[attempt]);
+        }
       });
       observer.observe(box);
     }
-    return 'checking';
+    return reason;
   }
   function clearHint(task,box){
     box.loginObserver?.disconnect();delete box.loginObserver;
@@ -81,15 +109,18 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
     return row;
   }
 
-  function open(task=null){
+  function open(task=null,saveFor=null){
     if(!available()||active?.open||document.hidden)return;
+    // An explicit inspection supersedes a delayed availability check.
+    const previous=task&&checks.get(task.id);
+    if(previous)checks.set(task.id,{reason:previous.reason});
     const token=state.token,dialog=modal(task?'Website sign-in':'Saved logins','vault-dialog');
     active=dialog;
     dialog.taskId=task?.id;
     const head=dialog.querySelector('h2'),body=node('div','vault-body'),feedback=node('p','vault-feedback');
     feedback.setAttribute('role','alert');
     dialog.append(body,feedback);
-    let record,unlocked,site,busy=false,timer,expiry;
+    let record,unlocked,site,busy=false,timer,expiry,savedHere=false;
     const current=()=>active===dialog&&dialog.open&&token===state.token&&!document.hidden&&Date.now()<expiry;
     // close fires asynchronously in Chromium. Clear private data before
     // the document can be frozen in the back-forward cache.
@@ -192,13 +223,18 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
         if(!current())return;
         if(create)await save(change?unlocked.entries:[],key,source);
         else unlocked=key;
-        if(current())task?matches():manage();
+        if(!current())return;
+        if(task)matches();
+        else if(saveFor)edit();
+        else manage();
       },change?button('Back',manage):task?button('Enter manually',manual):null);
       entry.prepend(pw.group);
       const intro=create?'Your vault is encrypted on this device. You’ll approve each sign-in.':
-        task?'Unlock to see matching logins. You’ll choose which account to use.':'Unlock to manage your website logins. Only you can approve a sign-in.';
+        task?'Unlock to see matching logins. You’ll choose which account to use.':
+        saveFor?'Unlock to add a login for '+name(saveFor)+'. This won’t submit anything to the website.':
+        'Unlock to manage your website logins. Only you can approve a sign-in.';
       show(change?'Change passphrase':create?'Create a login vault':'Unlock saved logins',copy(intro),entry);
-      if(!task&&!create)body.append(button('Forgot passphrase?',reset,'subtle-button vault-forgot'));
+      if(!task&&!saveFor&&!create)body.append(button('Forgot passphrase?',reset,'subtle-button vault-forgot'));
     }
     function reset(){
       const confirm=input('Type DELETE to confirm','text',{pattern:'DELETE'});
@@ -234,45 +270,68 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
     function edit(item){
       const bots=state.bots.filter(b=>!b.profile?.archived&&!b.profile?.deleted);
       if(!item&&!bots.length){feedback.textContent='Add a bot before saving a login.';return;}
-      const bot=select(bots.map(b=>[b.id,b.name]),state.bot?.id||bots[0]?.id);
+      if(saveFor&&!bots.some(b=>b.id===saveFor)){show('Bot unavailable',copy('This bot is no longer available.'));return;}
+      const bot=select(bots.map(b=>[b.id,b.name]),saveFor||state.bot?.id||bots[0]?.id);
       if(!bot.value&&bots.length)bot.selectedIndex=0;
       const botLabel=node('label','vault-field','Bot');botLabel.append(bot);
-      const siteInput=input('Website','text',{placeholder:'https://example.com',inputMode:'url',maxLength:512});
+      const siteInput=input('Website','text',{placeholder:'https://example.com',inputMode:'url',maxLength:2048});
+      const destination=copy('');
+      destination.setAttribute('role','status');
+      destination.dir='ltr';
+      siteInput.control.oninput=()=>{
+        feedback.textContent='';
+        const origin=websiteOrigin(siteInput.control.value);
+        destination.textContent=origin?'Only for '+origin:'';
+      };
+      siteInput.control.onblur=()=>{
+        const origin=websiteOrigin(siteInput.control.value);
+        if(origin){siteInput.control.value=origin;destination.textContent='';}
+      };
+      const create=saveFor&&!record.envelope?passphrase(true):null;
       const user=input('Username or email','text',{required:false,placeholder:'Optional for password-only forms',maxLength:512});
       const password=input(item?'New password':'Password','password',{maxLength:8192,required:!item,placeholder:item?'Leave blank to keep the current password':''});
       if(item)user.control.value=item.username;
       const {form:editor}=form(item?'Save changes':'Save login',async()=>{
-        let origin=item?.origin;
-        if(!item){
-          const text=siteInput.control.value.trim();
-          let url;
-          try{url=new URL(text.includes('://')?text:'https://'+text);}catch{}
-          if(!url||url.protocol!=='https:'||url.username||url.password||url.href!==url.origin+'/')
-            throw Error('Enter the exact HTTPS website without a path, such as https://login.example.com.');
-          origin=url.origin;
-        }
-        const next={id:item?.id||crypto.randomUUID(),bot:item?.bot||bot.value,origin,
+        const origin=item?.origin||websiteOrigin(siteInput.control.value);
+        if(!origin)throw Error('Enter the exact HTTPS website, such as https://login.example.com.');
+        const next={id:item?.id||crypto.randomUUID(),bot:item?.bot||saveFor||bot.value,origin,
           username:user.control.value.trim(),password:password.control.value||item?.password};
-        await save(item?unlocked.entries.map(e=>e===item?next:e):[...unlocked.entries,next]);
-        if(current())manage();
-      },button('Cancel',manage));
-      editor.prepend(...(item?[heading(item.origin,name(item.bot))]:[botLabel,siteInput.field]),user.field,password.field);
-      show(item?'Edit login':'Add login',editor);
+        const key=create?await create.unlock(record,next.password):unlocked;
+        if(!current())return;
+        await save(item?key.entries.map(e=>e===item?next:e):[...key.entries,next],key);
+        if(!current())return;
+        if(saveFor){close();notice('Login saved. Nothing was sent to the website.');}
+        else manage();
+      },button('Cancel',saveFor?close:manage));
+      const fields=item?[heading(item.origin,name(item.bot))]:[
+        saveFor?heading(name(saveFor),'Save to your vault without signing in.'):botLabel,siteInput.field,destination];
+      editor.prepend(...fields,user.field,password.field,...(create?[create.group]:[]));
+      show(item?'Edit login':saveFor?'Save login':'Add login',editor);
     }
     const path=task&&taskPath(task);
     const owner=task&&ownerOf(task);
-    function fallback(title,message,retry=false){
+    function fallback(title,message,retry=false,reason){
       if(!current())return;
       unlocked=null;site=null;
       const options=retry?[button('Check again',()=>run(checkSite),'outline-button','refresh')]:[];
-      show(title,copy(message),actions(...options,button('Take over',async()=>{
+      const summary=savedHere?[heading('Login saved','Your vault was updated before the sign-in attempt.','check')]:[];
+      if(!savedHere&&retry&&!['verification','new_password'].includes(reason)){
+        options.unshift(button('Save login',()=>{close();open(null,task.bot_id);},'subtle-button','key'));
+      }
+      show(title,...summary,copy(message),actions(...options,button('Take over',async()=>{
         if(!current())return;
         close();await takeOver(task);
       },'notice-primary','pointer')));
     }
     function matches(){
-      const accounts=unlocked.entries.filter(e=>e.bot===task.bot_id&&e.origin===site.origin&&!!e.username===site.username);
-      if(!accounts.length){manual('No saved login matches this bot and website.');return;}
+      const forSite=unlocked.entries.filter(e=>e.bot===task.bot_id&&e.origin===site.origin);
+      const accounts=forSite.filter(e=>!!e.username===site.username);
+      if(!accounts.length){
+        if(!forSite.length)manual('No saved login matches this bot and website.');
+        else if(site.username)manual('Your saved login has no username. This page needs both a username and password.');
+        else manual('This page only asks for a password. To use your saved account, go back to the username step on the computer and choose Sign in again.');
+        return;
+      }
       const list=node('div','vault-choices');
       const {form:entry}=form('Sign in',()=>{
         const selected=accounts.find((_,i)=>list.children[i].querySelector('input').checked);
@@ -306,6 +365,7 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
             throw Error('This account is already saved. Edit it in Settings or uncheck Save to sign in once.');
           await save([...key.entries,item],key);
           if(!current())return;
+          savedHere=true;
         }
         await deliver(item,check.checked);
       });
@@ -331,7 +391,7 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
       if(!current()||item.bot!==task.bot_id||item.origin!==site.origin||!!item.username!==site.username)return;
       const payload={...owner,action:'submit',stamp:site.stamp,origin:item.origin,username:item.username,password:item.password};
       if(saved)payload.vault={scope:record.scope,revision:record.revision};
-      show('Signing in',copy('Sending your login to the browser…'));
+      show('Signing in',copy(savedHere?'Login saved. Sending it to the browser…':'Sending your login to the browser…'));
       unlocked=null;
       try{
         const result=await api(path,'POST',payload,{redirect:'error'});
@@ -355,14 +415,15 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
         return;
       }finally{delete payload.password;delete payload.username;}
       if(token!==state.token)return;
-      if(current()){close();notice('Login submitted. Your bot will check the result.');}
+      if(current()){close();notice(savedHere?'Login saved and submitted. Your bot will check the result.':'Login submitted. Your bot will check the result.');}
       await refresh();
     }
     async function checkSite(){
       if(!current())return;
-      unlocked=record=site=null;
+      unlocked=record=site=null;savedHere=false;
       show(task?'Website sign-in':'Saved logins',copy(task?'Checking the website on '+name(task.bot_id)+'’s computer…':'Opening saved logins…'));
       if(task){
+        if(previous?.pending){await previous.pending;if(!current())return;}
         let result;
         try{result=await api(path,'POST',{...owner,action:'inspect'},{redirect:'error'});}
         catch{/* Only fixed local messages are shown on transport failures. */}
@@ -370,7 +431,7 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
         if(result?.status==='unavailable'){
           const reason=reasonFor(result);
           updateHint(task,reason);
-          fallback(...guidance[reason],reason!=='attempted');
+          fallback(...guidance[reason],reason!=='attempted',reason);
           return;
         }
         let url;
@@ -378,7 +439,7 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
         if(!url||url.protocol!=='https:'||url.origin!==result.origin||
             (result.step!==undefined&&(!['identifier','docmost'].includes(result.step)||result.username!==true))||
             typeof result.stamp!=='string'||!/^[a-f0-9]{64}$/.test(result.stamp)||typeof result.username!=='boolean'){
-          fallback(...guidance.unavailable,true);return;
+          updateHint(task,'unavailable');fallback(...guidance.unavailable,true);return;
         }
         updateHint(task,null);
         site=result;
@@ -390,7 +451,9 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
         show('Saved logins',copy('Couldn’t open saved logins. Close and reopen to try again.'));return;
       }
       if(!current())return;
-      if(task&&(!record.envelope||site.step))manual();else unlock();
+      if(saveFor&&!record.envelope)edit();
+      else if(task&&!record.envelope)manual();
+      else unlock();
     }
     void run(checkSite);
   }
@@ -399,6 +462,6 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,selec
     if(active?.taskId&&!pending(active.taskId))lock();
     for(const id of checks.keys())if(!pending(id))checks.delete(id);
   }
-  return {available,lock,settingsRow,open,reconcile,cardHint,clearHint,
+  return {available,lock,settingsRow,open,reconcile,cardHint,clearHint,saveFor:bot=>open(null,bot),
     checking:task=>checks.get(task.id)?.pending,hintText:reason=>guidance[reason]?.[1]};
 }

@@ -7205,17 +7205,20 @@ html[data-kindred-ios] .artifact-studio:not([data-ios-artifact-compact=true]) .a
 .vault-label {display:flex;flex-direction:column;flex:1;min-width:0;gap:2px;line-height:1.4}
 .vault-label strong {color:var(--fg);font-size:calc(14px * var(--text-scale,1));font-weight:600}
 .vault-label>span {font-size:calc(12px * var(--text-scale,1));color:var(--soft)}
-.vault-dialog {width:min(430px,calc(100vw - 24px));max-width:none;padding:21px;overflow-wrap:anywhere}
+.vault-dialog {width:min(430px,calc(100vw - 24px));max-width:none;padding:21px;overflow-wrap:anywhere;scroll-padding-bottom:76px}
 .vault-dialog .dialog-header {margin-bottom:16px}
 .vault-dialog .dialog-header h2 {margin:0;font-size:calc(17px * var(--text-scale,1));font-weight:600}
 .vault-body,.vault-form,.vault-passphrase,.vault-choices {display:flex;flex-direction:column;gap:13px;min-width:0}
-.vault-dialog .vault-intro,.vault-choice {padding:12px;background:color-mix(in srgb,var(--fg) 4%,var(--panel));border:1px solid var(--line);border-radius:12px}
+.vault-dialog .vault-intro,.vault-choice,.vault-dialog .vault-check {padding:12px;background:color-mix(in srgb,var(--fg) 4%,var(--panel));border:1px solid var(--line);border-radius:12px}
 .vault-dialog .vault-field {display:block;font-size:calc(13px * var(--text-scale,1));margin:0;min-width:0;color:var(--fg);font-weight:500}
 .vault-field input,.vault-field select {width:100%;min-width:0;height:40px;margin:6px 0 0;padding:8px 11px;border-radius:9px;background:var(--bg);font-size:calc(14px * var(--text-scale,1));font-weight:400}
 .vault-dialog .vault-note,.vault-feedback {color:var(--soft);font-size:calc(12.5px * var(--text-scale,1));line-height:1.5;margin:0}
 .vault-feedback:not(:empty) {margin:12px 0 0;color:var(--danger)}
 .vault-dialog .vault-choices {gap:7px}
 .vault-choice,.vault-check {display:flex;align-items:center;gap:10px;color:var(--fg);font-size:calc(13px * var(--text-scale,1));margin:0;cursor:pointer}
+.human-task .login-save {display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-top:6px}
+.human-task .login-save button {display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:5px 8px;font-size:inherit;color:var(--fg)}
+.vault-dialog .vault-note:empty {display:none}
 .vault-check {justify-content:space-between;flex-direction:row-reverse;min-height:28px}
 .vault-check input,.vault-choice input {accent-color:var(--fg);margin:0}
 .vault-choice input {width:16px;height:16px;flex:none;padding:0}
@@ -7225,6 +7228,8 @@ html[data-kindred-ios] .artifact-studio:not([data-ios-artifact-compact=true]) .a
 .vault-dialog .vault-passphrase {border-radius:10px}
 .vault-form>div:empty,.vault-feedback:empty {display:none}
 .vault-dialog .vault-actions {display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin-top:3px}
+.vault-dialog .vault-form>.vault-actions {position:sticky;bottom:0;padding-block:8px;margin-block:0 -8px;background:var(--panel);box-shadow:0 16px var(--panel)}
+.vault-dialog:has(.vault-feedback:not(:empty)) .vault-form>.vault-actions {position:static;box-shadow:none}
 .vault-dialog .vault-actions button,.vault-dialog .vault-use {display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;border-radius:9px;padding:7px 12px;font-size:calc(13px * var(--text-scale,1));margin:0}
 .vault-actions button:first-child:nth-last-child(3) {margin-right:auto;padding-left:0;color:var(--soft)}
 .vault-dialog .vault-actions .notice-primary:not(.vault-destructive) {background:var(--button);color:var(--button-fg);font-weight:550}
@@ -7244,8 +7249,19 @@ html[data-kindred-ios] .artifact-studio:not([data-ios-artifact-compact=true]) .a
   .vault-dialog {padding:16px}
   .vault-list .vault-icon {display:none}
   .vault-dialog .vault-actions button {padding-inline:9px}
+  .vault-dialog .vault-actions:has(>button:nth-child(3)) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .vault-dialog .vault-actions>button:first-child:nth-last-child(3) {grid-column:1/-1;margin:0;padding-inline:9px}
+  .vault-dialog .vault-actions>button {white-space:normal;height:100%}
+}
+@media(max-width:360px){
+  .vault-dialog .vault-actions>button:nth-child(2):nth-last-child(2) svg {display:none}
+}
+@media(max-height:780px){
+  .vault-dialog {max-height:calc(100dvh - 24px);padding:16px}
+  .vault-dialog .dialog-header {margin-bottom:12px}
+  .vault-dialog :is(.vault-body,.vault-form,.vault-passphrase) {gap:10px}
 }
 @media(pointer:coarse){
   .vault-field input,.vault-field select {height:44px;font-size:16px}
-  .vault-dialog .vault-actions button,.vault-check,.vault-use,.vault-dialog .vault-forgot,.vault-list button {min-height:44px}
+  .human-task .login-save button,.vault-dialog .vault-actions button,.vault-check,.vault-use,.vault-dialog .vault-forgot,.vault-list button {min-height:44px}
 }

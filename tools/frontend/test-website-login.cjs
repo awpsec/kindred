@@ -17,7 +17,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   const logins=[],errors=[],unexpected=[],controls=[];
   const stream=require('./fixtures/computer-stream.cjs').attachComputerStream(server);
   let loginCheck=false,reason='',checks=0,vaultReads=0,manual=false,completions=0,failSubmit=0;
-  let checkGate,step,submitStatus='ready';
+  let checkGate,step,submitStatus='ready',wantsUsername=true;
   try{
     page.setDefaultTimeout(18000);
     page.on('pageerror',e=>errors.push(e.message));
@@ -57,7 +57,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
         if(payload.action==='inspect'){
           if(reason)return send({status:'unavailable',reason});
           if(fail)return route.fulfill({status:400,json:{error:'Unsupported'}});
-          return send({origin:site,stamp:'a'.repeat(64),username:true,step});
+          return send({origin:site,stamp:'a'.repeat(64),username:wantsUsername,step});
         }
         logins.push(payload);
         if(failSubmit)return route.fulfill({status:failSubmit,json:{error:'server details'}});
@@ -73,6 +73,10 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
         await page.setViewportSize({width,height:720});
         await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
         assert(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1&&d.getBoundingClientRect().right<=innerWidth+1),label);
+        if(label==='save-only')assert(await dialog.evaluate(d=>{
+          const action=d.querySelector('button[type=submit]').getBoundingClientRect();
+          return action.bottom<=d.getBoundingClientRect().bottom&&action.top>=d.getBoundingClientRect().top;
+        }),'Save login should stay visible while filling in the form');
         if(out)await dialog.screenshot({path:path.join(out,label+'-'+theme+'.png')});
       }
       await page.setViewportSize({width:1000,height:790});
@@ -121,7 +125,9 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
     await click('Add login');await fill('Website','http://test.example.test');
     await fill('Username or email','other@example.test');await fill('Password',secret);
     await click('Save login');await dialog.getByRole('alert').getByText(/exact HTTPS/).waitFor();
-    await fill('Website','https://test.example.test');await click('Save login');
+    await fill('Website','test.example.test/sign-in?next=https://other.example.test/');
+    await dialog.getByText('Only for https://test.example.test',{exact:true}).waitFor();
+    await click('Save login');
     await dialog.getByText(/other@example.test/).waitFor();
     await dialog.getByRole('button',{name:/Edit other/}).click();
     assert.equal(await dialog.getByLabel('New password').inputValue(),'');
@@ -168,6 +174,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
       reason=code;
       await click('Check again');
       await dialog.getByText(title,{exact:true}).waitFor();
+      if(code==='verification')assert.equal(await dialog.getByRole('button',{name:'Save login'}).count(),0);
       assert.equal(await dialog.locator('input').count(),0);
       assert(!(await dialog.innerText()).includes('private-guest-text'));
     }
@@ -235,12 +242,68 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
     assert(![email,secret,pass].some(v=>JSON.stringify(record).includes(v)));
     for(const [status,title] of [['verification','Verification required'],['declined','Sign-in declined']]){
       submitStatus=status;
-      await page.reload();await sign.click();await click('Use saved login');
+      await page.reload();await sign.click();await dialog.getByText('Unlock saved logins',{exact:true}).waitFor();
       await fill('Vault passphrase',pass);await click('Unlock');await dialog.getByText(email).waitFor();
       await click('Sign in');await dialog.getByText(title,{exact:true}).waitFor();
       assert.equal(await dialog.getByRole('button',{name:'Check again'}).count(),0);
       await click('Close');await dialog.waitFor({state:'detached'});
     }
+    assert.equal(controls.length,2);assert.equal(completions,0);
+    // A password-only page cannot identify which saved account it belongs to.
+    step=undefined;wantsUsername=false;submitStatus='ready';
+    await page.reload();await sign.click();await fill('Vault passphrase',pass);await click('Unlock');
+    await dialog.getByText(/only asks for a password/).waitFor();
+    assert.equal(await dialog.getByRole('radio').count(),0);
+    assert.equal(await dialog.getByText(email).count(),0);
+    await click('Close');await dialog.waitFor({state:'detached'});
+    // The visible card may recover from a slow initial render by itself.
+    const saveOnly=card.getByRole('button',{name:'Save login',exact:true});
+    const previousChecks=checks,previousReads=vaultReads,previousLogins=logins.length;
+    wantsUsername=true;reason='loading';await page.reload();await saveOnly.waitFor();
+    reason='';await sign.waitFor();
+    assert.equal(checks,previousChecks+2);assert.equal(vaultReads,previousReads);
+    assert.equal(logins.length,previousLogins);
+    // An unsupported sign-in may still be saved privately. The entire add
+    // flow, across both card and dialog, must never contact the website.
+    reason='unsupported';record={...record,revision:record.revision+1,envelope:null};
+    await page.reload();await saveOnly.click();
+    site='https://vault.example.test:8040';
+    await fill('Website','https://person@vault.example.test');
+    await fill('Username or email',email);await fill('Password',secret);
+    await fill('New vault passphrase',pass);await fill('Confirm vault passphrase',pass);
+    await click('Save login');await dialog.getByRole('alert').getByText(/exact HTTPS/).waitFor();
+    assert.equal(record.revision,8);
+    await fill('Website',site+'/login?redirect=private#tab');
+    await dialog.getByText('Only for '+site,{exact:true}).waitFor();
+    await dialog.getByLabel('Website',{exact:true}).blur();
+    assert.equal(await dialog.getByLabel('Website',{exact:true}).inputValue(),site);
+    assert.equal(await dialog.locator('.vault-feedback').textContent(),'');
+    await fit('save-only');
+    await click('Save login');await dialog.waitFor({state:'detached'});
+    assert.equal(record.revision,9);
+    assert(![email,secret,pass,site,'redirect=private'].some(v=>JSON.stringify(record).includes(v)));
+    await retry.click();await click('Save login');await fill('Vault passphrase',pass);await click('Unlock');
+    await dialog.getByLabel('Website',{exact:true}).waitFor();
+    await click('Cancel');await dialog.waitFor({state:'detached'});
+    assert.equal(controls.length,2);assert.equal(completions,0);
+    assert.equal(logins.length,previousLogins);assert.equal(record.revision,9);
+    // Only an explicit approval for the correct site can use the new entry.
+    reason='';await page.reload();await sign.click();await fill('Vault passphrase',pass);await click('Unlock');
+    await dialog.getByText(email).waitFor();
+    assert.equal(logins.length,previousLogins);
+    await click('Sign in');await dialog.waitFor({state:'detached'});
+    assert.equal(logins.length,previousLogins+1);
+    assert.deepEqual(logins.at(-1),{...logins[0],origin:site,vault:{scope:record.scope,revision:9}});
+    // A successful save and a declined login are independent outcomes.
+    site='https://next.example.test';step='docmost';submitStatus='declined';
+    await page.reload();await sign.click();await click('Enter manually');
+    await fill('Email',email);await fill('Password',secret);await dialog.getByRole('checkbox').check();
+    await fill('Vault passphrase',pass);await click('Save & sign in');
+    await dialog.getByText('Sign-in declined',{exact:true}).waitFor();
+    await dialog.getByText('Login saved',{exact:true}).waitFor();
+    assert.equal(record.revision,10);assert.equal(logins.length,previousLogins+2);
+    assert.equal(await dialog.getByRole('button',{name:'Check again'}).count(),0);
+    await click('Close');await dialog.waitFor({state:'detached'});
     assert.equal(controls.length,2);assert.equal(completions,0);
     assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
     const saved=await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage,document.body.textContent]));

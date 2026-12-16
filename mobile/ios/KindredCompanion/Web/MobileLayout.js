@@ -893,7 +893,7 @@
     let controlPress = null, completedControlTap = null;
     toolbar?.addEventListener('pointerdown',event => {
       controlPress = null;
-      const button = event.target.closest('#desktop-paste,#take-control,#done-subtask');
+      const button = event.target.closest('#desktop-paste,#take-control,#sign-in-subtask,#done-subtask');
       if (!event.isPrimary || event.button !== 0 || !canvas() || !button || button.disabled) return;
       event.preventDefault();
       if (event.pointerType === 'touch') controlPress = {button,id:event.pointerId,x:event.clientX,y:event.clientY};
