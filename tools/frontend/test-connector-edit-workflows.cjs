@@ -53,6 +53,7 @@ const path = require('node:path');
     await page.goto(origin);
     const email = page.locator('[data-connector-artifact="outlook-draft"]');
     await email.getByRole('button',{name:/full email$/}).click();
+    await email.locator(".connector-email-attachments > summary").click();
     assert((await email.innerText()).includes('agenda.pdf'));
     assert(!(await email.innerText()).includes('secret-binary'));
     await email.getByText('Sending permissions', {exact:true}).click();
@@ -117,6 +118,11 @@ const path = require('node:path');
     const failed=page.locator('[data-connector-artifact="failed-task"]');
     await page.locator('.connector-call').filter({has:failed}).locator(':scope > summary').click();
     await failed.getByText(/external state is unconfirmed/).waitFor();
+    // WebKit can report a visible warning with empty innerText while the
+    // disclosure is still clipped at the first frame of its height animation.
+    await failed.evaluate(async n=>{
+      await Promise.allSettled(n.closest('.chat-disclosure-body').getAnimations().map(a=>a.finished));
+    });
     assert((await failed.innerText()).includes('external state is unconfirmed'));
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(150);

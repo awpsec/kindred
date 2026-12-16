@@ -32,7 +32,7 @@ const assert=require('node:assert/strict'),path=require('node:path'),fs=require(
   const entry=page.locator('[data-secret-request=verify] input'),draft=page.locator('[data-connector-artifact=draft]'),receipt=page.locator('[data-receipt-key="approval:done"]');
   await entry.fill('012');
   await draft.getByRole('button',{name:'Show full email'}).press('Enter');
-  await draft.locator('.email-pinned').waitFor();
+  await draft.locator('.connector-artifact-content').waitFor();
   await receipt.locator('.decision-receipt-summary').press('Enter');
   for(const width of [1040,390,320]){
    await page.setViewportSize({width,height:900});
@@ -44,7 +44,7 @@ const assert=require('node:assert/strict'),path=require('node:path'),fs=require(
       const request=document.querySelector('[data-secret-request=verify]'),draft=document.querySelector('[data-connector-artifact=draft]'),receipt=document.querySelector('[data-receipt-key="approval:done"]');
       const rect=n=>n.getBoundingClientRect(),logo=draft.querySelector('.connector-logo'),subject=draft.querySelector('.email-notice-title'),symbol=request.querySelector('.request-symbol');
       return {overflow:[request,draft,receipt].some(n=>n.scrollWidth>n.clientWidth+1),logo:rect(logo).width,symbol:rect(symbol).width,gap:rect(subject).left-rect(logo).right,
-       draft:draft.classList.contains('email-review-open')&&!draft.querySelector('.email-pinned').hidden,receipt:receipt.querySelector('details').open,slots:request.querySelectorAll('.verification-code-slot').length};
+       draft:draft.querySelector('.email-review-toggle').getAttribute('aria-expanded')==='true'&&!draft.querySelector('.connector-artifact-content').hidden,receipt:receipt.querySelector('details').open,slots:request.querySelectorAll('.verification-code-slot').length};
      });
      assert.equal(state.overflow,false,layout+' fits at '+width);assert.equal(state.logo,size);assert.equal(state.symbol,size);
      assert(state.gap>=6&&state.gap<=14,layout+' heading aligns to its icon, gap '+state.gap);
@@ -53,7 +53,8 @@ const assert=require('node:assert/strict'),path=require('node:path'),fs=require(
     if(out&&width===390){fs.mkdirSync(out,{recursive:true});await draft.screenshot({path:path.join(out,engine+'-request-'+layout+'.png')});}
    }
   }
-  await draft.getByRole('button',{name:'Hide full email'}).press('Enter');await draft.locator('.email-pinned').waitFor({state:'hidden'});
+  await draft.getByRole('button',{name:'Hide full email'}).press('Space');await draft.locator('.connector-artifact-content').waitFor({state:'hidden'});
+  assert.equal(await draft.getByRole('button',{name:'Show full email'}).getAttribute('aria-expanded'),'false');
   await receipt.locator('.decision-receipt-summary').press('Space');assert.equal(await receipt.locator('.decision-receipt-summary').getAttribute('aria-expanded'),'false');
   assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
   console.log(engine+' request layouts passed in 18 layout, width and theme combinations');

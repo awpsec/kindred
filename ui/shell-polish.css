@@ -1199,11 +1199,8 @@ html:not([data-kindred-ios]) #content :is(.routine-incident-content,.chat-connec
   color:var(--soft);background:transparent;
 }
 #content .email-notice:not(.email-terminal)>.connector-artifact-header{
-  grid-template-columns:minmax(0,1fr) auto auto;gap:2px 6px;min-height:var(--request-size);padding-block:0;padding-right:0;border:0;
+  grid-template-columns:minmax(0,1fr) auto;gap:2px 6px;min-height:var(--request-size);padding-block:0;padding-right:0;border:0;
 }
-#content .email-notice:not(.email-terminal)>.connector-artifact-header>.email-review-toggle{grid-column:3;grid-row:1/3}
-#content .email-notice .email-pinned:not([hidden]){grid-column:2;grid-row:1/3;display:flex;gap:4px;align-items:center;color:var(--kc-muted);font-size:var(--kc-label)}
-#content .email-pinned svg{width:14px;height:14px;transform:rotate(35deg)}
 #content .email-notice .connector-card-status{font-size:var(--kc-label);color:var(--request-tone);padding:0;background:transparent}
 #content .email-notice .connector-card-status:is(.status-completed,.status-approved){color:var(--kc-green)}
 #content .email-notice>.email-notice-preview{padding:7px 0 0 var(--request-indent)}
@@ -1215,7 +1212,6 @@ html:not([data-kindred-ios]) #content :is(.routine-incident-content,.chat-connec
 #content .email-review-final>.email-action-close svg{display:none}
 #content .email-review-final .email-action-edit svg{display:none}
 @container request-email (max-width:380px){
-  #content .email-pinned span{display:none}
   #content .email-review-final>.email-action-close{padding-inline:6px}
   #content .email-review-final .email-quick-actions>button{padding-inline:7px}
 }
@@ -1289,3 +1285,26 @@ html:not([data-kindred-ios]) #content :is(.routine-incident-content,.chat-connec
   :is(#content,#request-tray) :is(.task-card-actions,.secret-card-actions,.approval-card>.row-actions,.connector-card-actions,.email-quick-actions)>button:hover:not(:disabled){filter:brightness(.93);box-shadow:inset 0 0 0 1px var(--kc-line)}
   #content .decision-receipt summary.decision-receipt-summary:hover{background:var(--hover)}
 }
+
+/* File metadata belongs to the open message, including read-only receipts. */
+.connector-email-addresses{grid-template-columns:max-content minmax(0,1fr)}
+.connector-email-attachments,.email-file-note{margin-top:14px;font-size:var(--kc-label,var(--every-preview));line-height:1.4}
+.connector-email-attachments{border-top:1px solid var(--kc-line,var(--line));padding-top:5px}
+.connector-email-attachments>summary{display:flex;align-items:center;gap:8px;min-height:var(--request-tap,36px);cursor:pointer;list-style:none;color:var(--soft);font-weight:540}
+.connector-email-attachments>summary::-webkit-details-marker{display:none}
+.connector-email-attachments>summary svg{width:15px;height:15px;flex:none}
+.connector-email-attachments>summary svg:last-child{margin-left:auto}
+.connector-email-attachments[open]>summary svg:last-child{transform:rotate(90deg)}
+.connector-email-attachments .email-file-rows{padding:0;margin:0;list-style:none}
+.connector-email-attachments .email-file-row{display:flex;align-items:center;gap:8px;padding:6px 0;margin:0;min-width:0}
+.email-file-label{display:grid;min-width:0;overflow-wrap:anywhere;gap:2px}
+.connector-attachment-chip{color:var(--fg);font-weight:510}
+.email-file-info{color:var(--muted);font-size:.93em}
+.is-flagged .email-file-info{color:var(--every-review,var(--soft))}
+.email-file-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}
+.email-file-actions button,.email-file-remove{min-height:var(--request-tap,36px);font:inherit;white-space:normal}
+.email-file-row .email-file-remove{margin-left:auto;flex:none;width:var(--request-tap,36px);color:var(--soft)}
+.email-file-remove svg{width:16px;height:16px}
+.email-file-actions .subtle-button{padding:5px 9px;max-width:100%;text-align:start}
+.email-file-actions .subtle-button:only-child{margin-inline-start:auto}
+@media(pointer:coarse){.connector-email-attachments>summary,.connector-email-attachments button{min-height:44px}.email-file-row .email-file-remove{width:44px}}

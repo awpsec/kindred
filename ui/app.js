@@ -10688,13 +10688,17 @@ function restoreChatPosition(){
   }
   chatScroll.top=area.scrollTop;updateJumpLatest();
 }
-// Hover has no disclosure click. Move the chat synchronously and retain the
-// email identity so a refreshed draft or a growing composer can be refitted.
+// Fit on explicit open. Keep the same email visible through draft revisions
+// and composer resizes until a reading gesture takes over.
 let openChatEmail=null;
+function chatEmailTail(){
+  // A queued message grows the composer, but doesn't advance the transcript.
+  return chatHistory.get(chatScroll.view)?.messages.findLast(m=>!pendingQueueMessage(m))?.seq;
+}
 function revealChatEmail(card,content,before){
   if(!$('content').contains(card)||chatOpening)return;
   finishComposerReadingMotion();
-  openChatEmail={id:card.dataset.connectorArtifact,view:chatScroll.view,before};
+  openChatEmail={id:card.dataset.connectorArtifact,view:chatScroll.view,before,tail:chatEmailTail()};
   fitChatEmail(card,content);
 }
 // A refit may resize an observed chat row. Do that outside ResizeObserver's
@@ -10706,25 +10710,20 @@ function scheduleChatEmailFit(){
     if(openChatEmail!==email)return;
     email.frame=0;
     if(composerReadingMotion)return scheduleChatEmailFit();
-    const {id,view}=email;
-    const card=view===chatScroll.view&&$('content').querySelector('.email-review-open[data-connector-artifact="'+CSS.escape(id)+'"]');
+    const {id,view,tail}=email;
+    // A following chat moves on with new replies, leaving the review open.
+    if(view!==chatScroll.view||chatScroll.follow&&tail!==chatEmailTail()){openChatEmail=null;return;}
+    const card=$('content').querySelector('.email-review-open[data-connector-artifact="'+CSS.escape(id)+'"]');
     if(!card||card.classList.contains('connector-editing')||!card.getClientRects().length){openChatEmail=null;return;}
     fitChatEmail(card,card.querySelector('.connector-artifact-content'));
   });
 }
-// Leave a pinned email open without pulling the reader back. A replacement
-// node in WebKit may not match :hover until the pointer moves again.
-function leaveChatEmail({currentTarget:card}){
-  if(card.isConnected&&openChatEmail?.id===card.dataset.connectorArtifact)openChatEmail=null;
-}
 function fitChatEmail(card,content){
-  card.addEventListener('mouseleave',leaveChatEmail,{once:true});
   const area=$('content'),composer=$('composer-area'),before=openChatEmail.before;
   const bounds=area.getBoundingClientRect(),padding=getComputedStyle(area);
   const top=bounds.top+(parseFloat(padding.scrollPaddingTop)||0);
   const bottom=composer.hidden?bounds.bottom:Math.min(bounds.bottom,composer.getBoundingClientRect().top);
-  // Preserve the old hit area, including the usual bottom margin. Leave a
-  // pixel of clearance for rounding when the summary was partially obscured.
+  // Keep the usual bottom margin without moving a summary that already fits.
   const edge=Math.min(bottom-1,Math.max(before.bottom,bounds.bottom-(parseFloat(padding.scrollPaddingBottom)||0)));
   let box=card.getBoundingClientRect();
   const gap=()=>area.scrollHeight-area.clientHeight-area.scrollTop;
@@ -10732,11 +10731,11 @@ function fitChatEmail(card,content){
   // the controls and scroll only the contents of an oversized email.
   const fixed=chatScroll.follow&&area.scrollTop>0&&before.top>=top;
   const available=(fixed?Math.min(edge,box.bottom-gap()):edge)-top;
-  if(box.height>available||content.classList.contains('email-review-bounded')){
+  if(box.height>available||content.style.maxHeight){
     const surrounding=box.height-content.getBoundingClientRect().height;
     const maxHeight=Math.max(80,Math.floor(available-surrounding))+'px';
     if(content.style.maxHeight!==maxHeight){
-      content.style.maxHeight=maxHeight;content.classList.add('email-review-bounded');
+      content.style.maxHeight=maxHeight;
       box=card.getBoundingClientRect();
     }
   }
@@ -10747,8 +10746,7 @@ function fitChatEmail(card,content){
     chatScroll.follow=false;chatScroll.disclosure=null;chatScroll.disclosureSummary=null;
     const delta=Math.min(limit,Math.max(0,box.bottom-edge));
     if(Math.abs(delta)>.5)area.scrollTop+=delta;
-    // Anchor the actual draft. The previous email can still be in its
-    // delayed hover close and will otherwise pull this one off the pointer.
+    // Anchor this draft, even if other expanded emails share the viewport.
     const row=card.closest('[data-message]');
     if(row?.parentElement===area){
       chatScroll.top=area.scrollTop;

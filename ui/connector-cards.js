@@ -39,6 +39,70 @@ export function emailSenderLabel(email,account){
  };
  return address(email?.from?.text)||address(account)||'Connected account';
 }
+// Show attachment metadata only. Older servers supply the original envelope
+// without a separate list, so never stringify an unknown file or a provider ID.
+function emailFiles(email,input){
+ if(Array.isArray(email?.attachments))return email.attachments;
+ return [input,input?.message].flatMap(source=>['attachments','attachment','attachment_ids','attachmentIds','attachment_id','attachmentId'].flatMap(key=>{
+  const value=source?.[key];return Array.isArray(value)?value:value?[value]:[];
+ }));
+}
+function fileDescription(file){
+ const size=file?.size??file?.size_bytes??file?.sizeBytes;
+ const mime=file?.mimeType||file?.contentType||file?.mime_type;
+ const parts=[];
+ if(file?.suspected_inline)parts.push('Possible signature');
+ else if(file?.isInline||file?.is_inline||file?.disposition==='inline'||file?.contentId)parts.push('Inline');
+ if(typeof mime==='string'&&/^[\w.+-]+\/[\w.+-]+$/.test(mime)){
+  const type=mime.split('/')[1];
+  if(/^[\w-]{2,10}$/.test(type))parts.push(type.toUpperCase());
+ }
+ if(typeof size==='number'&&Number.isSafeInteger(size)&&size>=0){
+  const unit=size<1024?0:size<1048576?1:2;
+  parts.push(`${Number((size/1024**unit).toFixed(1))} ${['B','KB','MB'][unit]}`);
+ }
+ return parts.join(' · ');
+}
+function attachmentList(files,button,{remove,individual,state}={}){
+ const list=el('details','connector-email-attachments');
+ const count=files.length,flagged=[];
+ const summary=el('summary','',`${count} ${count===1?'attachment':'attachments'}`);
+ const glyph=name=>button('',()=>{},'',name).querySelector('svg')||document.createDocumentFragment();
+ summary.prepend(glyph('paperclip'));summary.append(glyph('chevron'));summary.dataset.messageFocus='email-files';
+ list.append(summary);
+ if(state){
+  list.open=!!state.filesOpen;
+  list.addEventListener('toggle',()=>{if(list.isConnected)state.filesOpen=list.open;});
+ }
+ const rows=el('ul','email-file-rows');
+ files.forEach((file,index)=>{
+  const raw=file?.filename||file?.file_name||file?.fileName||file?.name;
+  const name=typeof raw==='string'&&raw.trim()?raw:`Attached file ${index+1}`;
+  const row=el('li','email-file-row'),label=el('span','email-file-label');
+  const title=el('bdi','connector-attachment-chip',name);
+  label.append(title);const info=fileDescription(file);
+  if(info)label.append(el('span','email-file-info',info));
+  if(file?.suspected_inline){row.classList.add('is-flagged');flagged.push(index);}
+  row.append(label);
+  if(remove&&individual){
+   const drop=button('',()=>remove(list,[index]),'icon-button email-file-remove','close');
+   drop.dataset.messageFocus=`email-file-${index}`;drop.title=`Remove ${name}`;drop.setAttribute('aria-label',drop.title);row.append(drop);
+  }
+  rows.append(row);
+ });
+ list.append(rows);
+ if(remove){
+  const actions=el('div','email-file-actions');
+  if(individual&&flagged.length>1&&flagged.length<count){
+   const clean=button('Remove possible signatures',()=>remove(list,flagged),'subtle-button');
+   if(count>5){const top=el('div','email-file-actions');top.append(clean);rows.before(top);}
+   else actions.append(clean);
+  }
+  actions.append(button(count===1?'Remove attachment':'Remove all',()=>remove(list),'subtle-button'));
+  list.append(actions);
+ }
+ return list;
+}
 const emailReviewStates=new Map();
 // Keep local editors mounted without exposing receipt payloads in DOM attributes.
 const cardSignatures=new WeakMap();
@@ -47,6 +111,7 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
  inline=inline&&!card.email_send&&!['pending','changes_requested'].includes(card.status);
  // Presentation follows the email content; sending authority stays on email_send.
  const emailNotice=card.email_send||(!inline&&card.kind==='email'&&(card.email?.body||card.email?.subject));
+ const reviewState=emailNotice?(emailReviewStates.get(card.id)||{open:false,status:card.status}):null;
  const slackReply=card.tool==='slack_reply'&&card.connector==='slack';
  const request=!inline&&!emailNotice,leaf=String(card.tool||'').split('__').at(-1),actionTitle=slackReply?'Send a Slack reply':actionTitles[leaf]||leaf||'Connector action';
  const root=el('section','connector-artifact connector-kind-'+card.kind);if(inline)root.classList.add('connector-inline');if(request){root.classList.add('connector-request');root.classList.toggle('connector-request-write',card.read_only!==true&&card.display_read_only!==true);root.classList.toggle('connector-request-pending',card.status==='pending');root.setAttribute('role','group');}root.dataset.connectorArtifact=card.id;if(card.approval_id)root.dataset.approval=card.approval_id;root.setAttribute('aria-label',request?`Approval request: ${actionTitle}`:`${card.connection||card.connector}: ${card.title}`);cardSignatures.set(root,JSON.stringify([card,botName,inline]));
@@ -58,20 +123,25 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
  const operation=el('div','connector-operation');operation.append(el('span','connector-call-name',card.tool.split('__').at(-1)),el('span','',`By ${botName||'your bot'}`));if(card.kind!=='email'&&!inline&&!request)root.append(operation);
  const proposed=!slackReply&&!card.records?.length&&card.preview_records?.length&&card.status!=='completed';const shown=card.records?.length?card.records:(proposed?card.preview_records:[]);
  const content=el('div','connector-artifact-content');content.tabIndex=0;content.setAttribute('role','region');content.setAttribute('aria-label','Connector contents');root.append(content);const email=card.email||{},pending=card.status==='pending',retry=card.email_send&&['failed','interrupted'].includes(card.status);
- if(card.kind==='email'&&(email.body||email.subject||email.to)){
+ if(card.kind==='email'&&(email.body||email.subject||email.to||email.attachments?.length)){
   content.append(el('h3','connector-email-subject',email.subject?.text||'(No subject supplied)'));
   const meta=el('dl','connector-email-addresses');for(const key of ['from','to','cc','bcc']){const value=key==='from'?emailSenderLabel(email,card.account):email[key]?.text;if(value){meta.append(el('dt','',fieldNames[key]),el('dd','',value));}}content.append(meta);
   const body=el('div','connector-email-body');const text=email.body?.text||'No message body was supplied by this tool.';
   if(email.body?.format==='html'||email.body?.key?.includes('html')||card.input?.is_html===true||card.input?.body_type==='html'){body.classList.add('is-html');body.append(sanitizeHtml(text));}else body.textContent=text;
-  content.append(body);
-  const attachmentValues=Object.fromEntries(Object.keys(card.input||{}).filter(k=>/attachment/i.test(k)).map(k=>[k,safeRelated(card.input[k])]));
-  if(Array.isArray(email.attachments)&&email.attachments.length)attachmentValues['attachments']=safeRelated(email.attachments);
-  if(Array.isArray(card.input?.message?.attachments))attachmentValues['message.attachments']=safeRelated(card.input.message.attachments);
-  if(Object.keys(attachmentValues).length){
-   const list=el('div','connector-email-attachments');const attachments=card.remote_draft_preview&&Array.isArray(email.attachments)?email.attachments:[...(Array.isArray(card.input?.attachments)?card.input.attachments:[]),...(Array.isArray(card.input?.attachment_ids)?card.input.attachment_ids:[]),...(Array.isArray(card.input?.message?.attachments)?card.input.message.attachments:[])];
-   if(attachments.length){list.append(el('span','muted','Attachments'));for(const item of attachments)list.append(el('span','connector-attachment-chip',typeof item==='string'?'Attached file':item.filename||item.name||item.file_name||'Attached file'));if(pending&&!card.remote_draft_preview)list.append(button('Remove attachments',async()=>{try{await act('remove_attachments');}catch(error){showError(list,error);}},'subtle-button'));content.append(list);}
-   else if(Object.values(attachmentValues).some(v=>v&&(!Array.isArray(v)||v.length))){const extra=el('details','connector-extra');extra.append(el('summary','','Attachments and related fields'),details(attachmentValues));content.append(extra);}
-  }
+  if(email.body||!email.attachments?.length)content.append(body);
+  if(card.skipped_inline_images>0)content.append(el('p','muted email-file-note',card.skipped_inline_images===1?'Left out one unused inline image.':`Left out ${card.skipped_inline_images} unused inline images.`));
+  if(pending&&card.search_link_review)content.append(el('p','connector-outcome-warning','This saved draft links to a Google search for a web or IP address. Check the link before sending.'));
+  const files=emailFiles(email,card.input);
+  if(files.length){
+   const legacyArrays=[card.input?.attachments,card.input?.attachment_ids,card.input?.message?.attachments].some(a=>Array.isArray(a)&&a.length);
+   const canRemove=pending&&(card.can_remove_attachments??legacyArrays)&&!card.read_only&&!card.display_read_only&&!card.remote_draft_preview&&!card.draft_contract_changed;
+   if(pending&&card.attachment_review)content.append(el('p','connector-outcome-warning','Check these files for images from earlier signatures.'));
+   const remove=async(list,indices)=>{
+    try{if(indices)await act('remove_selected_attachments',{indices});else await act('remove_attachments');}
+    catch(error){showError(list,error);}
+   };
+   content.append(attachmentList(files,button,{remove:canRemove?remove:null,individual:card.can_remove_attachments===true&&files.length>1,state:reviewState}));
+  }else if(email.has_attachments||card.input?.hasAttachments)content.append(el('p','muted email-file-note','This email has attachments. File details are unavailable.'));
  }else if(request&&slackReply){
   const {channel_id,message_ts,thread_ts,text,...other}=card.input;
   content.append(details({Account:card.account,Channel:channel_id,'Message ID':message_ts,...(thread_ts?{'Thread ID':thread_ts}:{}),...other,text},'slack',false,true));
@@ -88,7 +158,10 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
   const renderRecord=record=>{
    const item=el(shown.length>1?'details':'div','connector-record');if(shown.length>1)item.append(el('summary','',record.title));
    const fill=()=>{if(item.dataset.loaded)return;item.dataset.loaded='true';item.append(details(record.fields,card.connector,inline));
-   if(record.email){const meta=el('dl','connector-email-addresses');for(const k of ['from','to','cc','bcc'])if(record.email[k]?.text)meta.append(el('dt','',fieldNames[k]),el('dd','',record.email[k].text));item.append(meta);if(record.email.body){const body=el('div','connector-email-body');if(record.email.body.format==='html'||record.email.body.key.includes('html')){body.classList.add('is-html');body.append(sanitizeHtml(record.email.body.text));}else body.textContent=record.email.body.text;item.append(body);}}
+   if(record.email){const meta=el('dl','connector-email-addresses');for(const k of ['from','to','cc','bcc'])if(record.email[k]?.text)meta.append(el('dt','',fieldNames[k]),el('dd','',record.email[k].text));item.append(meta);if(record.email.body){const body=el('div','connector-email-body');if(record.email.body.format==='html'||record.email.body.key.includes('html')){body.classList.add('is-html');body.append(sanitizeHtml(record.email.body.text));}else body.textContent=record.email.body.text;item.append(body);}
+    if(record.email.attachments?.length)item.append(attachmentList(record.email.attachments,button));
+    else if(record.email.has_attachments)item.append(el('p','muted email-file-note','This email has attachments. File details are unavailable.'));
+   }
 
    if(record.excerpt){const text=el('div','connector-record-excerpt');if(record.excerpt_html)text.append(sanitizeHtml(record.excerpt));else text.textContent=record.excerpt;item.append(text);}
    if(record.table?.rows?.length){const wrap=el('div','connector-table-scroll');wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label',record.table.range||'Sheet cells');const table=el('table','connector-sheet-grid'),head=el('tr');for(const title of record.table.columns)head.append(el('th','',title));const thead=el('thead');thead.append(head);table.append(thead);const tbody=el('tbody');for(const cells of record.table.rows){const row=el('tr');for(const value of cells)row.append(el('td','',readable(value)));tbody.append(row);}table.append(tbody);wrap.append(table);item.append(wrap);if(record.table.truncated)item.append(el('p','muted small','Preview limited to 20 rows and 8 columns.'));}
@@ -168,13 +241,14 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
  root.append(footer);
  if(emailNotice){
   if(card.review_requested){for(const b of footer.querySelectorAll('button'))if(b.textContent==='Review to send again'){b.disabled=true;b.dataset.reviewRequested='true';}content.append(el('p','muted small','A new review was requested. The earlier email is unchanged.'));}
-  const model=emailReviewStates.get(card.id)||{open:false,revision:card.revision,requestId:card.id,status:card.status};emailReviewStates.set(card.id,model);
-  if(model.status!=='completed'&&card.status==='completed'){model.open=false;model.pinned=false;}model.status=card.status;
+  const model=reviewState;emailReviewStates.set(card.id,model);
+  if(model.status!=='completed'&&card.status==='completed')model.open=false;
+  model.status=card.status;
   root.classList.add('email-notice');header.firstChild?.remove();header.prepend(el('strong','email-notice-title',email.subject?.text||card.title));
   content.querySelector('.connector-email-subject')?.remove();
   const preview=el('div','email-notice-preview');header.after(preview);
   const previewText=content.querySelector('.connector-email-body')?.textContent?.replace(/\s+/g,' ').trim()||'';
-  const attachmentCount=content.querySelectorAll('.connector-attachment-chip').length;
+  const attachmentCount=content.querySelectorAll(':scope > .connector-email-attachments .connector-attachment-chip').length;
   const terminal=card.status==='completed',mounted=document.querySelector('[data-connector-artifact="'+CSS.escape(card.id)+'"]'),settling=terminal&&mounted?.dataset.emailStatus&&mounted.dataset.emailStatus!=='completed';root.classList.toggle('email-terminal',terminal);root.dataset.emailStatus=card.status;
   const glyph=name=>button('',()=>{},'',name).querySelector('svg')||document.createDocumentFragment();
   if(!terminal){
@@ -182,9 +256,10 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
    if(!logo.childNodes.length)logo.append(glyph('envelope'));
    header.prepend(logo);
   }
-  const pinned=el('span','email-pinned');pinned.append(glyph('pin'),el('span','','Pinned'));header.append(pinned);
-  function reflectPin(){pinned.hidden=!model.open||!model.pinned||terminal;}
-  const toggle=el('button','icon-button email-review-toggle');toggle.type='button';toggle.onclick=event=>{if(model.open&&!model.pinned){model.pinned=true;reflectPin();return;}model.open=!model.open;model.pinned=model.open;model.hoverOff=!model.open;paint(event.detail!==0);if(model.open&&event.detail===0)content.focus({preventScroll:true});};
+  const toggle=el('button','icon-button email-review-toggle');toggle.type='button';
+  content.id='email-content-'+card.id;toggle.setAttribute('aria-controls',content.id);
+  toggle.dataset.messageFocus='email-toggle';content.dataset.messageFocus='email-content';
+  toggle.onclick=()=>{model.open=!model.open;paint();};
   const send=[...footer.children].find(b=>b.classList.contains('primary'));
   // A held draft is one card: read it, edit it, discard it or send it here.
   const quick=el('span','email-quick-actions'),draftActions=card.email_send&&pending;
@@ -193,15 +268,12 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
    const iconize=(b,name,label)=>{if(!b)return;b.replaceChildren(glyph(name));b.className='icon-button email-icon-action email-action-'+name;b.setAttribute('aria-label',label);b.title=label;quick.append(b);};
    const edit=byText('Edit draft');
    iconize(edit,'edit','Edit draft');edit?.append(el('span','','Edit'));const discard=byText('Decline');iconize(discard,'close','Discard draft');discard?.append(el('span','','Discard'));
-   if(edit){const openEditor=edit.onclick;edit.onclick=event=>{model.open=true;model.pinned=true;paint(false);return openEditor(event);};}
+   if(edit){const openEditor=edit.onclick;edit.onclick=event=>{model.open=true;paint(false);return openEditor(event);};}
    if(send){send.replaceChildren(glyph('send'),el('span','','Send'));send.classList.add('email-send-icon');send.setAttribute('aria-label','Send email');send.title='Send email';quick.prepend(send);}
   }
-  let hoverTimer=0;
   const options=el('div','email-options-panel');options.popover='auto';options.id='email-options-'+card.id;options.setAttribute('role','group');options.setAttribute('aria-label','Email options');
   for(const action of [...footer.children])if(action!==send&&!quick.contains(action))options.append(action);
   const more=button('',()=>{
-   // A pending hover must not reflow the card and dismiss this popover.
-   clearTimeout(hoverTimer);
    if(options.matches(':popover-open')){options.hidePopover();return;}
    options.showPopover();
    const rect=more.getBoundingClientRect(),box=options.getBoundingClientRect();
@@ -226,38 +298,31 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
    if(discard)final.append(discard);
   }
   header.append(toggle);
-  // Pointer users expand by hovering; touch users tap the summary. Opening on
-  // purpose (tap, chevron, edit) pins it until closed the same way.
-  const setOpen=open=>{if(model.open===open)return;model.open=open;paint();};
-  if(matchMedia('(hover: hover) and (pointer: fine)').matches){
-   root.addEventListener('mouseenter',()=>{clearTimeout(hoverTimer);hoverTimer=setTimeout(()=>{if(root.isConnected&&!model.hoverOff&&!options.matches(':popover-open'))setOpen(true);},120);});
-   root.addEventListener('mouseleave',()=>{clearTimeout(hoverTimer);model.hoverOff=false;hoverTimer=setTimeout(()=>{if(root.isConnected&&!model.pinned&&!editorOpen&&!sending&&!options.matches(':popover-open')&&!root.querySelector(':focus-visible'))setOpen(false);},220);});
-  }
-  // Scrolling the expanded card into view can put the message or footer
-  // under a stationary pointer. A click there pins it too.
-  for(const area of [header,preview,content,footer])area.addEventListener('click',event=>{
+  // Delegate just the summary to the native button. Its disabled state also
+  // protects the editor, and the full message stays selectable while reading.
+  for(const area of [header,preview])area.addEventListener('click',event=>{
    if(event.composedPath().some(n=>n instanceof Element&&n.matches('button,a,input,textarea,select,summary')))return;
-   clearTimeout(hoverTimer);
-   if(area===footer&&!model.open)return;
-   if(model.open&&(!model.pinned||area!==header)){model.pinned=true;reflectPin();return;}
-   model.pinned=!model.open;model.hoverOff=model.open;setOpen(!model.open);
+   toggle.click();
   });
   if(card.retry_unknown){const warning=el('p','connector-outcome-warning','This may already have been sent. Check your Sent folder before sending again.');footer.before(warning);}
   let disclosureMotion=null;
   function paint(animate=true){
    const before=root.isConnected?root.getBoundingClientRect():null;disclosureMotion?.cancel();
    const opening=model.open&&content.hidden;
-   if(!model.open){content.style.removeProperty('max-height');content.classList.remove('email-review-bounded');}
+   if(!model.open)content.style.removeProperty('max-height');
    if(options.matches(':popover-open'))options.hidePopover();
-   reflectPin();content.hidden=!model.open;footer.hidden=terminal&&!model.open;
+   content.hidden=!model.open;footer.hidden=terminal&&!model.open;
    if(send)send.hidden=!card.email_send&&!model.open;
    root.classList.toggle('email-review-open',model.open);toggle.replaceChildren(glyph(model.open?'chevronUp':'chevronDown'));toggle.setAttribute('aria-label',model.open?'Hide full email':'Show full email');toggle.title=model.open?'Hide full email':'Show full email';toggle.setAttribute('aria-expanded',String(model.open));
    preview.replaceChildren();preview.hidden=model.open||terminal;
    if(!preview.hidden){
     const recipients=['to','cc','bcc'].filter(k=>email[k]?.text?.trim()).map(k=>`${fieldNames[k]} ${email[k].text}`).join(' · ');if(recipients)preview.append(el('p','email-notice-recipient',`${recipients}${attachmentCount?' · '+attachmentCount+' '+(attachmentCount===1?'attachment':'attachments'):''}`));if(previewMissing)preview.append(el('p','muted email-preview-missing','The draft needs to be loaded before you can send it.'));
     if(previewText)preview.append(el('p','email-notice-excerpt',previewText.slice(0,360)+(previewText.length>360?'…':'')));
-    const names=[...content.querySelectorAll('.connector-attachment-chip')].map(n=>n.textContent);
-    if(names.length)preview.append(el('p','email-notice-attachments',names.join(' · ')));
+    if(!recipients&&attachmentCount)preview.append(el('p','email-notice-recipient',`${attachmentCount} ${attachmentCount===1?'attachment':'attachments'}`));
+    if(pending&&(card.attachment_review||card.search_link_review)){
+     const what=card.attachment_review?(card.search_link_review?'attachments and the Google search link':'attachments'):'the Google search link';
+     preview.append(el('p','connector-outcome-warning',`Check ${what} before sending.`));
+    }
    }
    if(before&&opening)onEmailOpen?.(root,content,before);
    const after=root.getBoundingClientRect().height;

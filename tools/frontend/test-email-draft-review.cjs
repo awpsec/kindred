@@ -1,4 +1,4 @@
-async function showFull(view){await view.page().mouse.move(0,0);await view.page().waitForTimeout(300);const b=view.getByRole('button',{name:'Show full email',exact:true});await view.getByRole('button',{name:/full email$/}).waitFor();if(await b.count())await b.click();}
+async function showFull(view){const b=view.getByRole('button',{name:'Show full email',exact:true});await view.getByRole('button',{name:/full email$/}).waitFor();if(await b.count())await b.click();}
 async function emailAction(view,name){const action=view.getByRole('button',{name,exact:true});if(!await action.isVisible())await view.getByRole('button',{name:'More email options',exact:true}).click();await action.click();}
 const {chromium,webkit}=require(process.env.KINDRED_PLAYWRIGHT_MODULE||'playwright');
 const {server,token}=require('./fixtures/desktop.cjs');
@@ -40,7 +40,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  await more.focus();await more.press('Enter');await options.waitFor();assert(await view.getByRole('button',{name:'Chat about this',exact:true}).evaluate(n=>n===document.activeElement),'Opening options focuses the first action');
  await page.keyboard.press('Escape');await options.waitFor({state:'hidden'});assert(await more.evaluate(n=>n===document.activeElement),'Escape returns focus to the trigger');
  await more.click();await page.waitForTimeout(250);
- assert(await options.isVisible(),'A pending hover cannot dismiss the email options');
+ assert(await options.isVisible()&&await view.locator('.connector-artifact-content').isHidden(),'Opening options leaves the review collapsed');
  await more.click();await options.waitFor({state:'hidden'});
  await more.click();await view.locator('.email-notice-title').click();await options.waitFor({state:'hidden'});assert.equal(actions.length,0,'Dismissing options cannot send or edit');
 await emailAction(view,'Edit draft');await view.getByRole('form',{name:'Edit email draft'}).getByRole('button',{name:'Close',exact:true}).click();
@@ -53,7 +53,8 @@ await emailAction(view,'Edit draft');await view.getByRole('form',{name:'Edit ema
  assert(await view.getByRole('button',{name:'Send email',includeHidden:true,exact:true}).isDisabled());
  await view.screenshot({path:path.join(output,'email-editor-light.png')});
  await editor.getByLabel('Message',{exact:true}).fill('Updated draft, still not sent.');await editor.getByRole('button',{name:'Save edits',exact:true}).click();await editor.getByRole('alert').waitFor();assert.equal(await editor.getByLabel('Message',{exact:true}).inputValue(),'Updated draft, still not sent.','A revision conflict preserves the unsaved draft');await editor.getByRole('button',{name:'Save edits',exact:true}).click();await view.getByText('Updated draft, still not sent.',{exact:true}).waitFor();
- await view.getByRole('button',{name:'Remove attachments',exact:true}).click();await view.getByText('project-summary.pdf',{exact:true}).waitFor({state:'detached'});
+ await view.locator('.connector-email-attachments > summary').click();
+ await view.getByRole('button',{name:'Remove attachment',exact:true}).click();await view.getByText('project-summary.pdf',{exact:true}).waitFor({state:'detached'});
  assert.equal(card.status,'pending');assert.deepEqual(actions.map(a=>a.action),['edit','edit','remove_attachments']);
  for(const width of [390,1000])for(const scale of [1,1.5]){await page.setViewportSize({width,height:900});await page.evaluate(scale=>document.documentElement.style.setProperty('--text-scale',scale),scale);await page.waitForTimeout(400);const boxes=await Promise.all(['Edit draft','Discard draft','Send email'].map(name=>view.getByRole('button',{name,exact:true}).boundingBox()));assert(boxes.every(Boolean));assert(boxes.every(b=>Math.abs(b.y+b.height/2-boxes[2].y-boxes[2].height/2)<=2),'Edit, Discard and Send share one row');assert(boxes[2].x<boxes[0].x&&boxes[0].x<boxes[1].x,'Send leads and Discard is the trailing action');const card=await view.boundingBox();assert(boxes[1].x+boxes[1].width<=card.x+card.width+1,'Actions stay inside the card');}await page.evaluate(()=>document.documentElement.style.removeProperty('--text-scale'));await page.setViewportSize({width:390,height:900});await view.screenshot({path:path.join(output,'email-draft-mobile.png')});
  await page.setViewportSize({width:320,height:900});await page.evaluate(()=>document.documentElement.style.setProperty('--text-scale',1.5));await more.click();await options.waitFor();
@@ -89,7 +90,7 @@ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)
  card.email.to={text:'primary@example.invalid',editable:false};card.email.cc={text:'copy@example.invalid',editable:false};await page.reload();await send.waitFor();assert.match(await view.locator('.email-notice-recipient').textContent(),/To primary@example.invalid · Cc copy@example.invalid · Bcc review@example.invalid/);
  assert.equal(await view.getByRole('button',{name:'Edit draft',exact:true}).count(),0);
  for(const width of [390,1000,1260]){await page.setViewportSize({width,height:900});await view.screenshot({path:path.join(output,'remote-draft-compact-'+width+'.png')});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
- await showFull(view);await view.getByText('report.docx',{exact:true}).waitFor();assert.equal(await view.getByRole('button',{name:'Remove attachments',exact:true}).count(),0);
+ await showFull(view);await view.locator('.connector-email-attachments > summary').click();await view.getByText('report.docx',{exact:true}).waitFor();assert.equal(await view.getByRole('button',{name:'Remove attachment',exact:true}).count(),0);
  await view.getByRole('button',{name:'Hide full email',exact:true}).click();
  card.draft_contract_changed=true;await page.reload();await send.waitFor();assert(await send.isDisabled(),'A changed provider draft cannot be sent from the old review');await showFull(view);await view.getByText('This draft changed after review. Load the updated preview before sending.',{exact:true}).waitFor();
  card.draft_contract_changed=false;await page.reload();await send.waitFor();
@@ -97,24 +98,34 @@ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)
  assert.equal(actions.at(-1).review_digest,card.review_digest,'Approval binds the exact reviewed draft');
  assert.equal(actions.filter(a=>a.action==='approve').length,1,'Double tap sends one approval');
  assert.deepEqual(card.input,{draft_id:'opaque-draft-id'},'Preview never rewrites provider draft reference');
- // One card: hover shows the full email, the editor sends what is on screen, X discards.
+ // Pointer movement never changes the card. Header, excerpt and keyboard
+ // all operate the same disclosure, separate from the message and actions.
  await page.setViewportSize({width:1260,height:1080});
- Object.assign(card,{status:'pending',remote_draft_preview:false,review_digest:undefined,input:{to:['jordan@example.invalid'],subject:'Hover check',body:'Short note for hover.'}});fields();card.email.from={text:'casey@example.invalid',editable:false};
- await page.reload();const hoverCard=view;await hoverCard.getByRole('button',{name:'Send email',exact:true}).waitFor();
- assert(await hoverCard.locator('.connector-artifact-content').isHidden(),'Starts collapsed');
- await hoverCard.locator('.email-notice-title').hover();await hoverCard.locator('.connector-email-body').waitFor();await page.waitForTimeout(700);assert(await hoverCard.locator('.connector-email-body').isVisible(),'Hover expansion holds steady while the pointer stays on the card');
- await page.mouse.move(5,5);await hoverCard.locator('.connector-artifact-content').waitFor({state:'hidden'});
- await emailAction(hoverCard,'Edit draft');const sendEditor=hoverCard.getByRole('form',{name:'Edit email draft'});await page.mouse.move(5,5);await page.waitForTimeout(400);assert(await sendEditor.isVisible(),'Moving away does not close an open editor');
+ Object.assign(card,{status:'pending',remote_draft_preview:false,review_digest:undefined,input:{to:['jordan@example.invalid'],subject:'Review check',body:'Short note for review.'}});fields();card.email.from={text:'casey@example.invalid',editable:false};
+ await page.reload();await view.getByRole('button',{name:'Send email',exact:true}).waitFor();
+ const content=view.locator('.connector-artifact-content'),title=view.locator('.email-notice-title'),toggle=view.locator('.email-review-toggle');
+ assert(await content.isHidden(),'Starts collapsed');
+ await title.hover();await page.waitForTimeout(350);assert(await content.isHidden(),'Hover leaves the email closed');
+ const initialActions=actions.length;
+ await title.click();await content.waitFor();await page.mouse.move(5,5);await page.waitForTimeout(350);
+ assert(await content.isVisible(),'Click opens the email until explicitly collapsed');
+ await view.locator('.connector-email-body').click();assert(await content.isVisible(),'Reading the body cannot collapse it');
+ await title.click();assert(await content.isHidden(),'One header click collapses the email');
+ await toggle.press('Enter');await content.waitFor();
+ assert(await toggle.evaluate(n=>n===document.activeElement&&n.getAttribute('aria-expanded')==='true'&&!document.getElementById(n.getAttribute('aria-controls')).hidden),'The keyboard toggle keeps focus and identifies the opened content');
+ await toggle.press('Space');await content.waitFor({state:'hidden'});
+ assert.equal(actions.length,initialActions,'Reviewing a draft cannot submit it');
+ await emailAction(view,'Edit draft');const sendEditor=view.getByRole('form',{name:'Edit email draft'});await page.mouse.move(5,5);await page.waitForTimeout(400);assert(await sendEditor.isVisible(),'Moving away does not close an open editor');
+ await title.click();assert(await sendEditor.isVisible()&&await toggle.isDisabled()&&await toggle.getAttribute('aria-expanded')==='true','A disabled header cannot toggle during edits');
  await sendEditor.getByLabel('Message',{exact:true}).fill('Edited and sent from the card.');const before=actions.length;await sendEditor.getByRole('button',{name:'Send',exact:true}).click();
- await hoverCard.getByText('Sending…',{exact:true}).waitFor();assert.deepEqual(actions.slice(before).map(a=>a.action),['edit','approve'],'Send saves the edit, then sends that revision');assert.equal(card.input.body,'Edited and sent from the card.');
- card.status='pending';card.revision++;await page.reload();const discardBefore=actions.length;await hoverCard.getByRole('button',{name:'Discard draft',exact:true}).click();await page.waitForFunction(n=>true,null);await hoverCard.getByText('Cancelled · Not sent',{exact:true}).or(hoverCard.getByText('Declined',{exact:true})).or(hoverCard.locator('.status-denied')).first().waitFor();assert.equal(actions[discardBefore].action,'deny');
+ await view.getByText('Sending…',{exact:true}).waitFor();assert.deepEqual(actions.slice(before).map(a=>a.action),['edit','approve'],'Send saves the edit, then sends that revision');assert.equal(card.input.body,'Edited and sent from the card.');
+ card.status='pending';card.revision++;await page.reload();const discardBefore=actions.length;await view.getByRole('button',{name:'Discard draft',exact:true}).click();await view.getByText('Cancelled · Not sent',{exact:true}).or(view.getByText('Declined',{exact:true})).or(view.locator('.status-denied')).first().waitFor();assert.equal(actions[discardBefore].action,'deny');
  await page.setViewportSize({width:390,height:900});card.status='pending';card.revision++;await page.reload();await page.mouse.move(0,0);
  // Tapping the summary opens and keeps it open; tapping the header closes it.
- await hoverCard.locator('.email-notice-excerpt').click();await page.mouse.move(0,0);await page.waitForTimeout(400);assert(await hoverCard.locator('.connector-email-body').isVisible(),'A tapped card stays open');
- await hoverCard.locator('.email-notice-title').click();await hoverCard.locator('.connector-artifact-content').waitFor({state:'hidden'});
- await hoverCard.screenshot({path:path.join(output,'email-draft-collapsed-mobile.png')});
- // Read a draft in older history just above the floating composer. Leave
- // the mouse still through expansion, the fade and the delayed hover close.
+ await view.locator('.email-notice-excerpt').click();await page.mouse.move(0,0);await page.waitForTimeout(400);assert(await view.locator('.connector-email-body').isVisible(),'A tapped card stays open');
+ await view.locator('.email-notice-title').click();await view.locator('.connector-artifact-content').waitFor({state:'hidden'});
+ await view.screenshot({path:path.join(output,'email-draft-collapsed-mobile.png')});
+ // Check drafts at the composer edge, in history and beside another open email.
  for(const [height,position] of [[900,'near composer'],[600,'near composer'],[900,'fits'],[600,'latest'],[1050,'adjacent']]){
   historySize=position==='latest'?21:41;priorEmail=position==='adjacent';queued=false;
   await page.mouse.move(5,5);await page.setViewportSize({width:1100,height});
@@ -123,10 +134,7 @@ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)
   await page.evaluate(()=>document.fonts.ready);
   if(priorEmail){
    const prior=page.locator('[data-connector-artifact="previous-email"]');
-   // Place the first card high enough that the second remains visible.
-   // Cross directly between them without scrolling the pointer off either.
-   await prior.evaluate(n=>document.querySelector('#content').scrollTop+=n.getBoundingClientRect().top-100);
-   await prior.hover();await prior.locator('.connector-email-body').waitFor();await page.waitForTimeout(300);
+   await prior.locator('.email-notice-title').click();await prior.locator('.connector-email-body').waitFor();await page.waitForTimeout(300);
   }
   const point=await view.evaluate((n,position)=>{
    const chat=document.querySelector('#content'),edge=document.querySelector('#composer-area').getBoundingClientRect().top;
@@ -140,19 +148,21 @@ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)
     opening.observe(n,{attributes:true,attributeFilter:['class']});
    }
    if(position==='fits')chat.scrollTop+=n.getBoundingClientRect().top-120;
-   if(position==='near composer')chat.scrollTop+=n.getBoundingClientRect().bottom-edge+12;
+   if(position==='near composer'||position==='adjacent')chat.scrollTop+=n.getBoundingClientRect().bottom-edge+12;
    const title=n.querySelector('.email-notice-title').getBoundingClientRect();
    return {x:title.left+30,y:title.top+title.height/2,scroll:chat.scrollTop};
   },position);
-  await page.waitForTimeout(300);await page.mouse.move(point.x,point.y);
+  await page.waitForTimeout(300);await page.mouse.move(point.x,point.y);await page.waitForTimeout(300);
+  assert(await content.isHidden(),'Pointer movement cannot expand the review');
+  assert.equal(await page.locator('#content').evaluate(n=>n.scrollTop),point.scroll,'Pointer movement cannot scroll the chat');
+  await page.mouse.click(point.x,point.y);await page.mouse.move(5,5);
   await view.locator('.connector-email-body').waitFor({timeout:3000});await page.waitForTimeout(500);
-  const geometry=()=>view.evaluate((n,{x,y})=>{
+  const geometry=()=>view.evaluate(n=>{
    const chat=document.querySelector('#content'),box=n.getBoundingClientRect();
    return {scroll:chat.scrollTop,gap:chat.scrollHeight-chat.clientHeight-chat.scrollTop,
     top:box.top,header:document.querySelector('.conversation-header').getBoundingClientRect().bottom,
-    bottom:box.bottom,composer:document.querySelector('#composer-area').getBoundingClientRect().top,
-    hover:n.contains(document.elementFromPoint(x,y))};
-  },point);
+    bottom:box.bottom,composer:document.querySelector('#composer-area').getBoundingClientRect().top};
+  });
   const result=await geometry();
   if(position==='fits')assert.equal(result.scroll,point.scroll,'A draft with enough room leaves the chat still');
   else if(!priorEmail)assert(result.scroll>point.scroll,'The chat moves to reveal the expanded draft');
@@ -161,7 +171,7 @@ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)
    assert(result.gap<2,'A tall draft at the end keeps following the latest message');
   }
   assert(result.top>=result.header&&result.bottom<=result.composer,'The whole card fits between the chat header and composer');
-  assert(result.hover,'The expanded draft stays under the stationary pointer');
+  if(priorEmail)assert(await page.locator('[data-connector-artifact=previous-email] .connector-email-body').isVisible(),'Multiple reviews can stay open together');
   if(height===600)assert(await view.locator('.connector-artifact-content').evaluate(n=>n.scrollHeight>n.clientHeight),'Long mail scrolls within the card');
   if(height===600&&position==='near composer'){
    // A newly queued message changes the floating composer's height. A
@@ -169,18 +179,21 @@ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)
    queued=true;await page.evaluate(()=>window.dispatchEvent(new Event('kindred-desktop-resume')));
    await page.locator('#queued-messages .queued-message').waitFor();await page.waitForTimeout(500);
    const queueFit=await geometry();
-   assert(queueFit.composer<result.composer&&queueFit.hover&&queueFit.top>=queueFit.header&&queueFit.bottom<=queueFit.composer,'An arriving queue row leaves the hovered draft and its controls visible');
-   card.revision++;card.input.body='Updated email body.\n'.repeat(45);fields();
+   assert(queueFit.composer<result.composer&&queueFit.top>=queueFit.header&&queueFit.bottom<=queueFit.composer,'An arriving queue row leaves the open draft and its controls visible');
+   await toggle.focus();card.revision++;card.input.body='Updated email body.\n'.repeat(45);fields();
    await page.evaluate(()=>window.dispatchEvent(new Event('kindred-desktop-resume')));
    await view.locator('.connector-email-body').filter({hasText:'Updated email body.'}).waitFor();await page.waitForTimeout(500);
    const revised=await geometry();
-   assert(revised.hover&&revised.top>=revised.header&&revised.bottom<=revised.composer,'A replacement draft stays above the queue and under the pointer');
+   assert(revised.top>=revised.header&&revised.bottom<=revised.composer,'A replacement draft stays above the queue');
+   assert(await toggle.evaluate(n=>n===document.activeElement),'A replacement draft preserves keyboard focus');
   }
-  const actionCount=actions.length;
-  await page.mouse.click(point.x,point.y);await page.mouse.move(5,5);await page.waitForTimeout(400);
-  assert(await view.locator('.connector-email-body').isVisible(),'Clicking the hovered message pins it');
-  assert.equal(actions.length,actionCount,'Pinning a draft cannot submit an action');
+  if(position==='latest'){
+   historySize=41;await page.evaluate(()=>window.dispatchEvent(new Event('kindred-desktop-resume')));
+   await page.getByText('Conversation message 40',{exact:true}).waitFor();await page.waitForTimeout(500);
+   assert((await geometry()).gap<2,'An open draft cannot pull a following chat away from new messages');
+   assert(await content.isVisible(),'New messages leave the review open');
+  }
   await view.locator('.email-notice-title').click();await view.locator('.connector-artifact-content').waitFor({state:'hidden',timeout:2500});
  }
- console.log('Email draft: saving and removing attachments never send; hover fit and pinning, pending state, light/dark/mobile previews passed');
+ console.log('Email draft: saving and removing attachments never send; click-only disclosure and chat fit, pending state, light/dark/mobile previews passed');
 }finally{await browser.close();server.closeAllConnections();server.close();}})().catch(e=>{console.error(e);process.exit(1)});

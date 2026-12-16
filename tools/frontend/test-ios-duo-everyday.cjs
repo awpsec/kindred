@@ -27,7 +27,7 @@ const reports = [];
       const response = await route.fetch(), chat = await response.json();
       const card = {id:'email',bot_id:'piper',kind:'email',connection:'Mail',connector:'gmail',tool:'send_email',
         title:'Schedule for the review',email_send:true,status:'pending',approval_id:'review',revision:1,
-        email:{to:{text:'team@example.invalid'},body:{text:'Here is the schedule. '.repeat(20)}},records:[]};
+        email:{to:{text:'team@example.invalid'},body:{text:'Here is the schedule. '.repeat(20)},attachments:[{name:'schedule.pdf',size:2048},{name:'calendar.ics'}]},records:[]};
       const question = {id:'meeting',bot_id:'piper',question:'Choose a time for the review',status:'pending',
         options:['Today','Tomorrow'],context:'The draft will stay open while you decide.',created:1791302499};
       chat.messages.push({seq:73,sender:'piper',kind:'connector_artifact',text:card.title,connector_artifact:card,created:1791302500},
@@ -138,7 +138,28 @@ const reports = [];
       reports.push(name);
       if (process.env.KINDRED_TEST_ARTIFACTS) await page.screenshot({path:path.join(process.env.KINDRED_TEST_ARTIFACTS,'everyday-'+name+'.png')});
     };
+    const reviewEmail = async () => {
+      const card=page.locator('[data-connector-artifact="email"]'), content=card.locator('.connector-artifact-content');
+      assert(await content.isHidden());
+      await card.locator('.email-notice-excerpt').tap();
+      await content.waitFor();
+      assert(await card.evaluate(n=>{
+        const box=n.getBoundingClientRect();
+        return box.top>=document.querySelector('.conversation-header').getBoundingClientRect().bottom &&
+          box.bottom<=document.querySelector('#composer-area').getBoundingClientRect().top;
+      }),'The expanded review fits above the Duo composer');
+      const files=card.locator('.connector-email-attachments > summary');
+      await files.tap();
+      await card.getByText('schedule.pdf',{exact:true}).waitFor();
+      assert(await files.evaluate(n=>n.getBoundingClientRect().height>=44),'Duo attachment disclosure has a full tap target');
+      assert(await card.evaluate(n=>n.scrollWidth<=n.clientWidth+1 && n.querySelector('.connector-email-attachments').open),'Attachment disclosure fits inside the open email');
+      await files.tap();
+      assert(await content.isVisible());
+      await card.locator('.email-notice-title').tap();
+      await content.waitFor({state:'hidden'});
+    };
     await check('flat',inner);
+    await reviewEmail();
     const pinned = await page.locator('#bots .pinned-bot').evaluate(n => ({
       touch:getComputedStyle(n).touchAction,width:n.clientWidth,height:n.clientHeight,avatar:n.querySelector('.character').clientWidth
     }));
@@ -147,6 +168,7 @@ const reports = [];
     await check('book',inner,book);
     await page.evaluate(()=>KindredChatLayout.set('reader'));
     await check('cover',cover);
+    await reviewEmail();
     await page.evaluate(()=>KindredChatLayout.set('dock'));
     await page.evaluate(()=>__kindredDuoActions.perform('back'));
     await page.locator('#bots .pinned-bot').waitFor();

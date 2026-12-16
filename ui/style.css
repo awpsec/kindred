@@ -4329,16 +4329,16 @@ html[data-input-modality=keyboard] :is(button,a,summary):focus{outline:2px solid
 
 /* Plain disclosures share the same small stroke chevron as our icon buttons.
    Rich summaries supply their own icon and retain their existing layout. */
-details:not(:is(.ai-account,.subscription-account,.saved-computer,.connector-stack,.connector-call,.task-recovery-history,.dictation-engine,.document-stack,.question-details))>summary{
+details:not(:is(.ai-account,.subscription-account,.saved-computer,.connector-stack,.connector-call,.task-recovery-history,.dictation-engine,.document-stack,.question-details,.connector-email-attachments))>summary{
   position:relative;list-style:none;cursor:pointer;padding-inline-start:22px;min-height:20px;line-height:1.5;overflow-wrap:anywhere;
 }
 details>summary::-webkit-details-marker{display:none}
-details:not(:is(.ai-account,.subscription-account,.saved-computer,.connector-stack,.connector-call,.task-recovery-history,.dictation-engine,.document-stack,.question-details))>summary::before{
+details:not(:is(.ai-account,.subscription-account,.saved-computer,.connector-stack,.connector-call,.task-recovery-history,.dictation-engine,.document-stack,.question-details,.connector-email-attachments))>summary::before{
   content:'';position:absolute;left:2px;top:calc(.75em - 7px);width:14px;height:14px;
   background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m9 5 7 7-7 7' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;
   transform:rotate(0);transition:transform .2s cubic-bezier(.2,.8,.2,1);
 }
-details[open]:not(:is(.ai-account,.subscription-account,.saved-computer,.connector-stack,.connector-call,.task-recovery-history,.dictation-engine,.document-stack,.question-details))>summary::before{transform:rotate(90deg)}
+details[open]:not(:is(.ai-account,.subscription-account,.saved-computer,.connector-stack,.connector-call,.task-recovery-history,.dictation-engine,.document-stack,.question-details,.connector-email-attachments))>summary::before{transform:rotate(90deg)}
 .activity>summary::before{margin-top:3px}
 :is(.workspace-before,.connection-tools)>summary::before{margin-top:8px}
 details.continue-task-preview>summary::before{left:12px;margin-top:14px}
@@ -5493,7 +5493,6 @@ html[data-motion=off] :is(.recipient-chip,.recipient-box){transition:none}html[d
 @media(pointer:coarse){.recipient-chip{min-height:34px}.recipient-chip-remove{width:30px;height:30px}}
 @media(max-width:620px){.connector-kind-email>.connector-artifact-content,.connector-kind-email .email-draft-editor{padding:18px}.connector-kind-email>footer{padding:14px}.connector-kind-email>footer>.primary{margin-left:0}.connector-kind-email .connector-email-subject{font-size:17px}}
 
-.connector-email-attachments{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:20px;font-size:12px}.connector-attachment-chip{padding:6px 10px;border:1px solid var(--line);border-radius:7px;overflow-wrap:anywhere;max-width:100%}
 
 .server-admin-dialog .profile-dialog-heading{margin:0;padding:24px 30px;border-bottom:1px solid var(--line);flex:none}
 .server-admin-content{padding:24px 30px;overflow:auto;min-height:0;flex:1}
@@ -6692,10 +6691,9 @@ html[data-motion="off"] .client-update span{transition:none}
 .email-notice-title{min-width:0;font-weight:600}
 .email-notice .connector-card-status{font-size:calc(11px * var(--text-scale,1));max-width:230px}
 .email-notice>.connector-artifact-content{padding:0 18px 12px}
-.email-notice>.email-review-bounded .connector-email-body{max-height:none}
+.email-notice>.connector-artifact-content .connector-email-body{max-height:none}
 .email-notice-preview{padding:0 18px 12px}
 .email-notice-recipient{white-space:normal;overflow-wrap:anywhere;line-height:1.5}
-.email-notice-attachments{margin:9px 0 0;color:var(--muted);font-size:calc(12px * var(--text-scale,1));overflow-wrap:anywhere}
 .email-notice>footer.email-review-footer{display:block;padding:4px 18px 16px}
 .email-notice>footer.email-review-footer[hidden]{display:none}
 .email-review-final{justify-content:flex-start;gap:8px;flex-wrap:wrap}
@@ -6716,7 +6714,7 @@ html[data-motion="off"] .client-update span{transition:none}
 .email-notice>.connector-artifact-header{grid-template-columns:minmax(0,1fr) auto auto;align-items:center}
 .email-notice .email-review-toggle{width:30px;height:30px;padding:0;display:inline-grid;place-items:center;border-radius:8px;color:var(--muted)}
 .email-notice .email-review-toggle:hover{color:var(--fg);background:var(--hover)}
-.email-notice:not(.email-terminal)>.connector-artifact-header,.email-notice:not(.email-review-open)>.email-notice-preview{cursor:pointer}
+.email-notice:not(.connector-editing)>:is(.connector-artifact-header,.email-notice-preview){cursor:pointer}
 .email-quick-actions{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
 .email-quick-actions>.email-icon-action,.email-quick-actions>.email-send-icon{width:34px;height:34px;min-height:34px;padding:0;display:inline-grid;place-items:center;border-radius:50%}
 .email-quick-actions>.email-icon-action{border:1px solid var(--line);background:transparent;color:var(--muted)}
