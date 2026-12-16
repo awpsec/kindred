@@ -35,9 +35,9 @@ const messages=Array.from({length:40},(_,i)=>({seq:i+1,sender:i%2?'user':'piper'
      }
      assert(Math.abs(m.assistantLeft-m.composer.left)<1,'assistant left aligns');
      assert(Math.abs(m.userRight-m.composer.right)<1,'user right aligns');
-     assert(m.composer.width<=960.1&&m.overflow<1,'bounded column without horizontal overflow');
+     assert(m.composer.width<=708.1&&m.overflow<1,'bounded column without horizontal overflow');
      assert(m.gap<2,'stays at newest messages');
-     if(width>=1600&&!pane)assert(Math.abs(m.composer.width-960)<1,'full Grok width');
+     if(width>=1600&&!pane)assert(Math.abs(m.composer.width-708)<1,'full Dock width');
      results.push({width,pane,scrollbar,...m});
      if(output&&scrollbar===5&&width===1600)await page.screenshot({path:path.join(output,`${engine}-desktop${pane?'-pane':''}.png`)});
      if(pane){await page.getByRole('button',{name:'Close bot center',exact:true}).click();await page.waitForTimeout(450);}
@@ -48,7 +48,7 @@ const messages=Array.from({length:40},(_,i)=>({seq:i+1,sender:i%2?'user':'piper'
   assert.deepEqual(errors,[]);await page.close();
   // Compare the new sheet against the previous sheet on phone and wide Duo.
   const css=fs.readFileSync(path.resolve(__dirname,'../../ui/shell-polish.css'),'utf8');
-  const previous=css.replace(/\/\* A shared desktop reading column:[\s\S]*?(?=\/\* Desktop identity)/,'');
+  const previous=css.replace(/\/\* Keep the transcript and composer[\s\S]*?(?=\/\* Chat layout is a per-device)/,'');
   for(const width of [390,600,1280]){
    const samples=[];
    for(const baseline of [true,false]){

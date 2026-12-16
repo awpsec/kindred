@@ -90,8 +90,10 @@ const reports = [];
         return {load:__KINDRED_DUO_FIXTURE.snapshot().loadID,draft:document.querySelector('#prompt').value,
           title:size('#heading'),subtitle:size('#heading-status'),header:box('.conversation-header'),tag:box('#bot-details'),
           identity:glass.controls.find(c=>c.id==='identity'),status:navigationState?.status,
-          area:box('#composer-area'),composer:box('#composer'),edit:box('#queued-messages button'),send:box('#send'),
+          area:box('#composer-area'),composer:box('#composer'),prompt:box('#prompt'),provider:box('#composer .composer-provider'),
+          edit:box('#queued-messages button'),send:box('#send'),
           history:box('#content'),last:box('[data-connector-artifact="email"]'),tray:box('#request-tray'),
+          minimize:box('.request-tray-minimize'),question:box('.request-tray-heading'),
           review:box('.email-review-toggle'),confirm:box('.email-send-icon'),decline:box('.email-action-close'),
           confirmLabel:box('.email-send-icon span'),confirmSize:size('.email-send-icon'),
           queue:box('#queued-messages'),scroll:parseFloat(getComputedStyle(history).paddingBottom),
@@ -118,10 +120,14 @@ const reports = [];
       }
       assert(stats.last.bottom<=stats.area.top-6 && stats.composer.bottom<=bounds.height,why);
       assert(stats.edit.height>=44 && stats.edit.width>=44 && stats.send.height>=44 && stats.send.width>=44,why);
+      assert(stats.edit.top>=stats.queue.top && stats.edit.bottom<=stats.queue.bottom && stats.queue.bottom<=stats.composer.top,why);
+      assert(stats.provider.width>=44 && stats.provider.height>=44 && stats.provider.right<=stats.send.left,why);
+      assert(stats.prompt.bottom<=stats.provider.top+1 && stats.prompt.bottom<=stats.send.top+1,why);
       if (keyboard) assert(stats.send.right<=bounds.width-84,why);
       if (name==='flat-keyboard') assert.equal(stats.layout,'regular',why);
       assert(stats.tray.height>=44 && stats.tray.bottom<=stats.composer.top &&
         (stats.tray.top>=stats.queue.bottom || stats.tray.left>=stats.queue.right),why);
+      if (keyboard) assert(stats.minimize.bottom<=stats.tray.bottom && stats.question.bottom<=stats.tray.bottom,why);
       for (const action of [stats.confirm,stats.decline]) {
         assert(action.width>=44 && action.height>=44 && action.top>=stats.tag.bottom && action.bottom<=stats.area.top,why);
       }
@@ -137,8 +143,11 @@ const reports = [];
       touch:getComputedStyle(n).touchAction,width:n.clientWidth,height:n.clientHeight,avatar:n.querySelector('.character').clientWidth
     }));
     assert.equal(pinned.touch,'pan-y');assert(pinned.width>pinned.height && pinned.avatar<=44,JSON.stringify(pinned));
+    await page.evaluate(()=>KindredChatLayout.set('thread'));
     await check('book',inner,book);
+    await page.evaluate(()=>KindredChatLayout.set('reader'));
     await check('cover',cover);
+    await page.evaluate(()=>KindredChatLayout.set('dock'));
     await page.evaluate(()=>__kindredDuoActions.perform('back'));
     await page.locator('#bots .pinned-bot').waitFor();
     await page.waitForFunction(()=>document.querySelector('#bots .pinned-entry').getBoundingClientRect().right<=innerWidth-84);

@@ -375,10 +375,10 @@ const resources = path.resolve(__dirname,'../../mobile/ios/KindredCompanion/Web'
     await prompt.dispatchEvent('input');
     await prompt.evaluate(node=>node.blur());
     await page.waitForTimeout(350);
-    assert((await page.locator('#composer').boundingBox()).height<=60,'resting composer should stay compact');
-    assert(await page.locator('#composer-hint').isHidden(),'iOS composer omits the provider logo');
+    const idleComposer=await page.locator('#composer').boundingBox(),idleModel=await page.locator('#composer .composer-provider').boundingBox();
     const idlePrompt=await prompt.boundingBox(),idleSend=await page.locator('#send').boundingBox();
-    assert(idlePrompt.x+idlePrompt.width<=idleSend.x+1,'message field uses the provider space without overlapping Send');
+    assert(idleComposer.height<=104&&idlePrompt.y+idlePrompt.height<=idleSend.y+1,'the resting input fits above one row of actions');
+    assert(idleModel.width>=44&&idleModel.height>=44&&idleModel.x+idleModel.width<=idleSend.x,'the model selector has its own touch target');
     await prompt.fill('Keep the iOS draft through rotation.');
     // Keep native select defaults, without running desktop picker listeners.
     await page.evaluate(()=>{const select=document.createElement('select');select.id='ios-picker-test';select.innerHTML='<option>A</option><option>B</option>';document.body.append(select);});

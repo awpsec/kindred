@@ -12,12 +12,19 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   },token);
   await page.route(origin+'/app.js',route=>route.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.resolve(__dirname,'../../ui/app.js'),'utf8')+'\nexport {state,setComputerExpanded,updateDesktopState,hidePane};'}));
   await page.goto(origin);await page.locator('#prompt').waitFor();
-  const settle=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const settle=()=>page.evaluate(async()=>{
+   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+   await Promise.allSettled(document.querySelector('.composer-resize-surface').getAnimations().map(animation=>animation.finished));
+   await new Promise(resolve=>requestAnimationFrame(resolve));
+  });
   for(const width of [1320,1050,850,390])for(const size of [100,150]){
    await page.setViewportSize({width,height:900});await page.evaluate(size=>KindredReadingSize.set(size),size);
    await page.locator('#prompt').fill('Short');await settle();
    assert(!await page.locator('#composer').evaluate(n=>n.classList.contains('is-multiline')));
-   assert(await page.locator('#composer').evaluate(n=>{const form=n.getBoundingClientRect(),editor=n.querySelector('#prompt').getBoundingClientRect(),controls=n.querySelector('#composer-actions').getBoundingClientRect();return form.height<70&&editor.left>=controls.right&&editor.right<=n.querySelector('#composer-hint').getBoundingClientRect().left&&Math.abs(editor.y+editor.height/2-controls.y-controls.height/2)<2;}),'Short desktop drafts share one compact row with the controls');
+   assert(await page.locator('#composer').evaluate(n=>{
+    const form=n.getBoundingClientRect(),editor=n.querySelector('#prompt').getBoundingClientRect(),controls=n.querySelector('#composer-actions').getBoundingClientRect();
+    return form.height>=82&&form.height<106&&editor.bottom<=controls.top&&editor.left<controls.right&&editor.right>n.querySelector('#send').getBoundingClientRect().left;
+   }),'Short drafts stay above the toolbar and span the composer');
    await page.locator('#prompt').fill(Array.from({length:60},(_,i)=>'Line '+i+' of a long draft.').join('\n'));await settle();
    const bounds=await page.evaluate(()=>{
     const rect=id=>document.querySelector(id).getBoundingClientRect().toJSON();
@@ -61,14 +68,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const reversed=await page.evaluate(async()=>{
    const panel=document.querySelector('#computer-panel');window.fixture.setComputerExpanded(true);await new Promise(r=>setTimeout(r,80));const before=panel.getBoundingClientRect();window.fixture.setComputerExpanded(false);const after=panel.getBoundingClientRect();return Math.abs(before.x-after.x)+Math.abs(before.width-after.width);
   });assert(reversed<3,'Reversal jumped '+reversed);await page.waitForTimeout(400);
-  await page.evaluate(()=>window.fixture.setComputerExpanded(true));await page.setViewportSize({width:1000,height:800});await settle();assert.equal(await page.locator('#computer-panel').getAttribute('style'),'');
+  await page.evaluate(()=>window.fixture.setComputerExpanded(true));await page.setViewportSize({width:1000,height:800});await settle();assert.equal(await page.locator('#computer-panel').evaluate(n=>n.style.cssText),'');
   await page.evaluate(()=>{window.fixture.state.general.reduced_motion=true;window.fixture.setComputerExpanded(false);});
   assert.equal(await page.locator('#computer-panel').evaluate(n=>n.getAnimations().length),0);
   await page.evaluate(()=>{window.fixture.state.general.reduced_motion=false;window.fixture.setComputerExpanded(true);window.fixture.hidePane(document.querySelector('#computer-panel'));});
   // hidePane owns a 170ms effect plus a bounded cleanup fallback. Observe
   // completion instead of assuming a 250ms recorder sleep covers both.
   await page.waitForFunction(()=>document.querySelector('#computer-panel').hidden,{},{timeout:1200});
-  assert(await page.locator('#computer-panel').isHidden());assert.equal(await page.locator('#desktop').getAttribute('style'),'');
+  assert(await page.locator('#computer-panel').isHidden());assert.equal(await page.locator('#desktop').evaluate(n=>n.style.cssText),'');
   assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,engine,longComposerRightScrollbar:true,dictationAligned:true,textSizes:[100,150],widths:[390,850,1050,1320],secondaryCompactIcons:true,primaryControlLabelVisible:true,smoothBothDirections:true,reversal:true,resize:true,reducedMotion:true,liveCanvasPreserved:true}));
  }finally{await browser.close();server.close();}
 })().catch(error=>{console.error(error);server.close();process.exitCode=1;});

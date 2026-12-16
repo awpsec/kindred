@@ -85,7 +85,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
       assert.equal(await p.locator('#content').getByText(writes[0].prompt).count(),0);
       assert.equal(await bubble.evaluate(n=>getComputedStyle(n).borderStyle),'dashed');
       const first=await bubble.boundingBox(),form=await p.locator('#composer').boundingBox();
-      assert(Math.abs(first.x+first.width-form.x-form.width)<2);
+      assert(Math.abs(first.x-form.x-10)<2&&Math.abs(first.x+first.width-form.x-form.width+10)<2,
+        'Queued drafts span the composer with equal insets');
+      const queue=await list.boundingBox();
+      assert(Math.abs(queue.y+queue.height-form.y)<=1,'Queue meets the top of the composer');
+      assert(await bubble.evaluate(row=>{
+        const r=row.getBoundingClientRect();
+        return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===row.querySelector('button');
+      }),'An edit can start anywhere on the queued draft');
       assert(first.y+first.height<form.y);
       await bubble.evaluate(n=>n.dataset.testStable='yes');
       for(let i=0;i<12;i++)progress('Adding a new paragraph '+i);

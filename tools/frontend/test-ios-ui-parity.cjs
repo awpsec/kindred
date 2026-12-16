@@ -27,7 +27,7 @@ const bundle=path.resolve(__dirname,'../../mobile/ios/KindredCompanion/Web');
   await page.locator('#content [data-message="61"]').waitFor({state:'attached'});
 
 
-  assert.equal(await page.evaluate(()=>KindredBotMessageStyle.get()),'bubbles');
+  assert.equal(await page.evaluate(()=>KindredBotMessageStyle.get()),'prose');
   await page.locator('#prompt').fill('Keep this draft while changing appearance');
   await page.evaluate(()=>document.querySelector('#settings-button').click());
   const choice=page.getByRole('combobox',{name:'Bot messages',exact:true});await choice.waitFor();
@@ -40,17 +40,23 @@ const bundle=path.resolve(__dirname,'../../mobile/ios/KindredCompanion/Web');
    const account=page.locator('.settings-account input');assert.equal(await account.evaluate(n=>parseFloat(getComputedStyle(n).fontSize)),13*scale);
   }
   await page.evaluate(()=>dispatchEvent(new CustomEvent('kindred-system-text-size',{detail:{scale:1}})));
-  await choice.selectOption('prose');
-  assert.equal(await page.evaluate(()=>localStorage.getItem('kindred-bot-message-style')),'prose');
+  await choice.selectOption('bubbles');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('kindred-bot-message-style')),'bubbles');
+  for (const layout of ['reader','thread','dock']) {
+   await page.locator('.chat-layout-option:has(input[value="'+layout+'"])').tap();
+   assert.equal(await page.locator('html').getAttribute('data-chat-layout'),layout);
+   assert.equal(await choice.isVisible(),layout==='dock');
+   assert.equal(await page.evaluate(()=>KindredBotMessageStyle.get()),layout==='dock'?'bubbles':'prose','Dock keeps its bubble preference');
+  }
   await page.evaluate(()=>document.querySelector('#settings-dialog').close());
   const answer=page.locator('#content .conversation-answer>.message-row.assistant>.message-bubble').last();
-  assert.equal(await answer.evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
+  assert.notEqual(await answer.evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
   assert.equal(await page.locator('#prompt').evaluate(n=>n.value),'Keep this draft while changing appearance');
   await page.reload();await page.locator('#content [data-message="61"]').waitFor({state:'attached'});
-  assert.equal(await page.evaluate(()=>KindredBotMessageStyle.get()),'prose','style survives reload');
+  assert.equal(await page.evaluate(()=>KindredBotMessageStyle.get()),'bubbles','style survives reload');
   await page.evaluate(()=>document.querySelector('#settings-button').click());
-  await choice.selectOption('bubbles');await page.evaluate(()=>document.querySelector('#settings-dialog').close());
-  assert.notEqual(await answer.evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
+  await choice.selectOption('prose');await page.evaluate(()=>document.querySelector('#settings-dialog').close());
+  assert.equal(await answer.evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
   await page.route('**/api/deliverables/parity-*',r=>r.fulfill({contentType:'text/plain',body:'Attachment parity preview'}));
   await page.evaluate(()=>{
    const host=document.createElement('article');host.id='parity-files';host.className='message-group';document.querySelector('#content').append(host);

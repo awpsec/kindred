@@ -805,42 +805,54 @@ kbd {
   margin-top: 6px;
   min-height: 14px;
 }
-/* The queue shares the composer's measured clearance, outside the scrolling
-   transcript. Keep its unused left edge transparent to pointer input. */
+/* The queue is part of Dock but stays outside the editable form. Keep
+   the existing direct children for native text entry and measured clearance. */
 #queued-messages {
+  --queue-surface:color-mix(in srgb,var(--surface) 55%,var(--bg));
   display:flex;
   flex-direction:column;
-  align-items:flex-end;
   gap:6px;
-  max-height:min(22dvh,176px);
+  max-height:max(66px,min(22dvh,146px));
   overflow-y:auto;
   scrollbar-width:thin;
+  padding:9px;
   margin-bottom:8px;
-  pointer-events:none;
+  border:1px solid var(--line);
+  border-radius:20px;
+  background:var(--queue-surface);
 }
-.composer-area:has(#request-tray:not([hidden])) #queued-messages {max-height:min(12dvh,92px)}
+.composer-area:not(:has(>:is(#request-tray,#queue-status):not([hidden]))) #queued-messages {
+  margin-bottom:0;
+  border-radius:20px 20px 0 0;
+  border-bottom:0;
+  box-shadow:0 16px var(--queue-surface);
+}
+.composer-area:has(#request-tray:not([hidden])) #queued-messages {max-height:max(66px,min(12dvh,92px))}
 .queued-message {
   display:flex;
   align-items:center;
-  gap:8px;
+  gap:9px;
   flex:none;
-  max-width:80%;
+  position:relative;
   border:1px dashed color-mix(in srgb,var(--fg) 36%,transparent);
-  border-radius:17px;
-  padding:6px 6px 6px 12px;
-  font-size:var(--every-preview);
+  border-radius:11px;
+  padding:5px 6px 5px 11px;
+  font-size:var(--every-label);
   color:var(--soft);
-  background:var(--bg);
-  pointer-events:auto;
 }
 .queued-message>svg {flex:none;color:var(--muted)}
-.queued-copy {min-width:0;text-align:left;line-height:1.4}
+.queued-copy {flex:1;min-width:0;text-align:left;line-height:1.4}
 .queued-text {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;white-space:pre-wrap;overflow-wrap:anywhere;overflow:hidden}
 .queued-files {display:block;color:var(--muted);font-size:.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .queued-files svg {vertical-align:-2px;margin-right:4px}
-.queued-message .icon-button {flex:none;width:26px;height:26px;padding:5px;border-radius:50%;color:var(--muted)}
-.queued-message .icon-button:is(:hover,:focus-visible) {background:var(--hover);color:var(--fg)}
-@media (max-width:600px){.queued-message{max-width:94%}}
+/* Keep the full-row hit target anchored to the row during a press. */
+#queued-messages .icon-button {position:static;translate:none;flex:none;width:26px;height:26px;padding:5px;border-radius:50%;color:var(--muted)}
+.queued-message .icon-button::after {content:"";position:absolute;inset:0;border-radius:11px}
+.queued-message:is(:hover,:focus-within) {background:var(--hover);color:var(--fg)}
+@media(pointer:coarse){
+  .queued-message {padding:0 0 0 11px}
+  #queued-messages .icon-button {width:44px;height:44px;padding:12px}
+}
 .queue-status {
   display: flex;
   align-items: center;
@@ -3292,7 +3304,18 @@ html[data-motion='off'] .color-option {transition:none;scale:1;}
 #prompt {grid-column:1/-1;grid-row:3;min-height:40px;padding:2px 4px;margin-bottom:9px;}
 .composer-bottom {display:contents;}
 #composer-actions {grid-column:1;grid-row:4;align-self:center;}
-#composer-hint {grid-column:3;grid-row:4;align-self:center;}
+#composer-hint {grid-column:2/4;grid-row:4;align-self:center;min-width:0}
+#composer-hint .composer-provider {
+  display:inline-flex;align-items:center;min-width:0;max-width:100%;height:32px;
+  gap:5px;padding:0 8px 0 4px;border-radius:16px;color:var(--soft);
+  font-size:var(--every-label);font-weight:510;letter-spacing:-.012em;
+}
+#composer-hint .composer-provider:is(:hover,:focus-visible){color:var(--fg);background:var(--hover)}
+.composer-provider .provider-name {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.composer-provider .provider-mark {width:24px}
+.composer-provider>svg {color:var(--muted);flex:none}
+html[data-mobile] #composer-hint .composer-provider {height:44px;min-width:min(100%,44px)}
+
 #send {grid-column:4;grid-row:4;align-self:center;}
 .composer-caption:empty {display:none;}
 .settings-dialog[open] {height:700px;max-height:88dvh;background:var(--bg);}
@@ -5819,8 +5842,7 @@ html[data-motion=off] .request-tray .question-choices{gap:8px}
 
 .request-tray-prev svg{transform:rotate(180deg)}
 
-/* Mobile writing: equal side/bottom insets and bottom alignment keep the touch row
-   stationary when focus opens the resting pill upward. */
+/* Older iOS hosts need a single row until focus. Updated hosts opt in to Dock. */
 html[data-mobile] #composer {
   grid-template-columns:44px minmax(0,1fr) 44px 44px;
   grid-template-rows:auto auto auto 44px;
@@ -5861,6 +5883,17 @@ html[data-mobile] #composer:is(:focus-within,.is-multiline,.is-replying,.has-fil
   grid-column:1/-1;grid-row:3;align-self:start;padding:2px 4px;margin-bottom:6px;min-height:28px;
 }
 html[data-mobile] #composer:is(:focus-within,.is-multiline,.is-replying,.has-files,.is-dictating,.is-answering,.is-request-activating) #composer-hint {display:flex;justify-content:center;}
+html[data-mobile]:is(:not([data-kindred-ios]),[data-ios-dock]) #composer {
+  grid-template-rows:auto auto minmax(28px,auto) 44px;
+  min-height:0;padding:9px 6px 4px;align-content:end;border-radius:16px;
+}
+html[data-mobile]:is(:not([data-kindred-ios]),[data-ios-dock]) #composer #prompt {
+  grid-column:1/-1;grid-row:3;align-self:start;position:relative;
+  min-height:28px;margin-bottom:6px;padding:2px 8px;
+}
+html[data-mobile]:is(:not([data-kindred-ios]),[data-ios-dock]) #composer #composer-hint {
+  display:flex;justify-content:flex-start;
+}
 html[data-mobile] #composer.is-dictating #composer-hint {display:none;}
 html[data-mobile] .composer-area {padding:8px 10px;}
 
@@ -6538,14 +6571,24 @@ html[data-ios-reserved=true] :is(.conversation-header,.composer-area,.computer-p
 .linux-desktop .sidebar-rail:not(.sidebar-peek)>.sidebar .sidebar-top>.search{flex:none;width:30px;height:33px;margin:0}
 }
 
-/* Desktop drafts begin in one row; writing expands above the same controls.
-   Keep native mobile geometry and its 44px touch targets in the adapter. */
-html:not([data-mobile]) #composer {grid-template-rows:auto auto auto 32px;min-height:50px;padding:8px 10px;border-radius:26px;align-items:center;}
-/* Whole-pixel line boxes prevent WebKit grid rounding from feeding resize motion back into layout. */
-html:not([data-mobile]) #prompt {line-height:round(nearest,calc(22px * var(--text-scale,1)),1px);position:relative;grid-column:2;grid-row:4;min-height:22px;padding:0 4px;margin:0;align-self:center;}
-html:not([data-mobile]) #prompt[data-empty="true"]::before {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-html:not([data-mobile]) #composer:is(.is-multiline,.is-replying,.has-files,.is-dictating,.is-answering,.is-request-activating) {grid-template-rows:auto auto minmax(40px,auto) 32px;min-height:98px;padding:10px 12px;border-radius:24px;}
-html:not([data-mobile]) #composer:is(.is-multiline,.is-replying,.has-files,.is-dictating,.is-answering,.is-request-activating) #prompt {grid-column:1/-1;grid-row:3;min-height:40px;padding:2px 4px;margin-bottom:9px;align-self:stretch;}
+/* Dock keeps the full-width draft above one fixed toolbar at every size.
+   Whole-pixel line boxes keep WebKit's text replacement geometry stable. */
+html:not([data-mobile]) #composer {
+  grid-template-rows:auto auto auto 32px;min-height:0;padding:13px 10px 9px;
+  border-radius:16px;align-items:center;
+}
+html:not([data-mobile]) #prompt {
+  grid-column:1/-1;grid-row:3;align-self:stretch;position:relative;
+  line-height:round(nearest,calc(22px * var(--text-scale,1)),1px);
+  min-height:1lh;margin:0 0 10px;padding:0 5px;
+}
+#composer #prompt[data-empty="true"]::before {display:block;max-width:calc(100% - 10px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html:is(:not([data-kindred-ios]),[data-ios-dock]) #composer {border-color:var(--line)}
+html:is(:not([data-kindred-ios]),[data-ios-dock]) #composer:focus-within {border-color:color-mix(in srgb,var(--user-bubble) 62%,var(--line))}
+html:not([data-mobile]) #composer :is(#composer-actions,#composer-hint,#send,.dictation-button,.voice-start) {height:30px}
+html:not([data-mobile]) #composer :is(#composer-actions,#send,.dictation-button,.voice-start) {width:30px}
+html:not([data-mobile]) #composer .dictation-button:not(.is-primary,.is-recording,.is-transcribing){background:transparent}
+html:not([data-mobile]) #composer .dictation-button:not(.is-primary,.is-recording,.is-transcribing):hover{background:var(--hover)}
 .composer-resize-surface{display:none;pointer-events:none;}
 html:not([data-mobile]) #composer.has-resize-surface{isolation:isolate;background:transparent;}
 html:not([data-mobile]) #composer>.composer-resize-surface{display:block;position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--surface);transform-origin:center bottom;}

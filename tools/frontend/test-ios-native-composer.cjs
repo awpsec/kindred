@@ -27,7 +27,12 @@ const {server,token,profileID}=require('./fixtures/duo.cjs');
   assert.equal(await page.locator('#prompt').getAttribute('contenteditable'),'false');
   const call=async(action,extra={})=>{const m=await model();return page.evaluate(c=>__kindredNativeComposer.perform(c),{document:m.document,context:m.composer.context,revision:1,text:'Native 🦋 draft',selection:[15,0],action,...extra});};
 
-  const plus=(await model()).composer.items.find(i=>i.symbol==='plus');assert(plus);
+  const plus=state.composer.items.find(i=>i.symbol==='plus');assert(plus);
+  const provider=state.composer.items.find(i=>i.symbol==='chevron.down');
+  assert.equal(provider?.detail,'Codex','native button uses the compact provider name');
+  assert.match(provider.text,/model settings.*codex/i,'VoiceOver describes what the provider button opens');
+  assert(provider.rect[2]>=44&&provider.rect[3]>=44&&provider.rect[0]>=plus.rect[0]+plus.rect[2]);
+  assert(!state.composer.items.some(item=>item.kind==='image'),'the brand mark is not an attachment');
   assert(await call('action',{id:plus.id}));
   await page.waitForFunction(()=>nativeMessages.some(m=>m.action==='native-menu'&&m.items.some(i=>i.title==='Attach files')));
   const nativeMenu=await page.evaluate(()=>nativeMessages.filter(m=>m.action==='native-menu').at(-1));

@@ -546,6 +546,36 @@ function settingRow(title,control,detail=''){
 }
 function settingSwitch(label,value){const valueField=switchField(label,value);valueField.label.classList.add('setting-row');return valueField;}
 const accentColors=[['bot','Bot based','#7646c8'],['monochrome','Monochrome','#777777'],['blue','Blue','#176bd1'],['green','Green','#16764b'],['orange','Orange','#a94d0c'],['purple','Purple','#7646c8'],['pink','Pink','#b33475']];
+// One still portrait per conversation. Rendering a live avatar in every
+// byline would register an animation and visibility observer for each turn.
+let chatPortraitKey;
+function syncChatPortrait(){
+  const bot=(!state.chat||state.chat.id.startsWith('dm-'))&&state.bot;
+  const key=bot&&JSON.stringify([bot.id,bot.name,bot.profile,document.documentElement.dataset.theme]);
+  if(key===chatPortraitKey)return;
+  chatPortraitKey=key;
+  const style=$('content').style;
+  style.removeProperty('--chat-portrait');
+  style.removeProperty('--chat-portrait-size');
+  if(!bot)return;
+  const face=character({...portrait(bot),animated:false},32);
+  const svg=face.querySelector('svg');
+  if(svg){
+    const image=encodeURIComponent(new XMLSerializer().serializeToString(svg));
+    style.setProperty('--chat-portrait','url("data:image/svg+xml,'+image+'")');
+    style.setProperty('--chat-portrait-size',face.querySelector('.avatar-canvas')?.style.width||'100%');
+  }
+  face._artwork?.destroy();
+}
+function chatByline(name,actions,self){
+  const line=node('div','chat-byline');
+  const face=self?node('span','user-avatar',personInitials(name)):node('span','chat-portrait');
+  face.setAttribute('aria-hidden','true');
+  line.append(face,node('strong','',name));
+  const timestamp=actions.querySelector('time');
+  if(timestamp){const time=timestamp.cloneNode(true);time.className='muted';line.append(time);}
+  return line;
+}
 function applyChatAccent(){
   const root=document.documentElement,choice=accentColors.some(([id])=>id===state.general.accent_color)?state.general.accent_color:'bot';
   // Shared rooms have no single speaker identity. Keep their chrome neutral.
@@ -585,6 +615,7 @@ function applyTheme(){
         ? "dark"
         : "light"
       : theme;
+  syncChatPortrait();
 }
 function applyGeneral() {
   applyChatAccent();
@@ -1551,6 +1582,7 @@ function renderNametagStatus(){
 }
 function renderHeader() {
   applyChatAccent();
+  syncChatPortrait();
   syncSearchReturn();
   documentReview?.sync();
   syncBotCenter();
@@ -1602,17 +1634,31 @@ function renderHeader() {
       b ? "Message " + b.name : "Message",
     );
   renderReplyDraft();
-  const hint=$("composer-hint"),providerKey=b?JSON.stringify([b.provider,providerName(b)]):'';
+  const hint=$("composer-hint"),providerKey=b?JSON.stringify([b.id,b.provider,providerName(b)]):'';
   if(hint.dataset.providerKey!==providerKey){
     hint.dataset.providerKey=providerKey;hint.replaceChildren();
     if (b) {
-      const mark=node("span", "provider-mark"); mark.title=providerName(b); mark.setAttribute("aria-label",providerName(b)); mark.setAttribute("role","img");
+      // Reuse the bot editor so account, model and effort share one save path.
+      const provider=button('',()=>{
+        if(state.bot?.id!==b.id)return;
+        openDetails('settings');
+        if(state.view!=='settings')return;
+        const section=$('details-content').querySelector('[data-bot-settings-group="model"]');
+        if(!section)return;
+        section.open=true;
+        section.querySelector('summary').focus({preventScroll:true});
+        section.scrollIntoView({block:'nearest'});
+      },'composer-provider');
+      provider.title='Model settings · '+providerName(b);
+      provider.setAttribute('aria-label',provider.title);
+      const mark=node('span','provider-mark');mark.setAttribute('aria-hidden','true');
       if (b.provider==="codex") {
         for (const color of ["white","black"]) { const img=node("img", "openai-logo openai-"+color); img.src="/openai-"+color+".svg"; img.alt=""; mark.append(img); }
       } else if (["claude-code","openrouter","kimi-code"].includes(b.provider)) {
         const symbol=node("span","provider-symbol");symbol.dataset.provider=b.provider;symbol.setAttribute("aria-hidden","true");mark.append(symbol);
       } else mark.append(icon("network",18));
-      hint.append(mark);
+      provider.append(mark,node('span','provider-name',providerName(b)),icon('chevronDown',13));
+      hint.append(provider);
     }
   }
   // Delivery and manual-control status already have dedicated controls above the composer.
@@ -2891,16 +2937,46 @@ function themePreviews(theme){
   sync();theme.addEventListener('change',sync);
   return {grid,sync};
 }
+function chatLayoutChoices(messageStyle,messageStyleRow){
+  const root=node('fieldset','chat-layout-picker'),tiles=node('div','chat-layout-options');
+  root.dataset.devicePreference='true';
+  root.append(node('legend','','Chat layout'),tiles);
+  for(const [value,label,symbol,description] of [
+    ['dock','Dock','chat','Your messages in bubbles, with compact artifact previews.'],
+    ['reader','Reader','book','Left-aligned text with larger replies and wide artifact previews.'],
+    ['thread','Thread','list','Names, times and replies grouped along a vertical line.']
+  ]){
+    const tile=node('label','chat-layout-option'),input=node('input');
+    input.type='radio';input.name='chat-layout';input.value=value;
+    input.setAttribute('aria-description',description);
+    input.onchange=()=>{if(input.checked)window.KindredChatLayout.set(value);};
+    tile.append(input,icon(symbol,17),node('span','',label));tiles.append(tile);
+  }
+  const sync=()=>{
+    const layout=window.KindredChatLayout.get();
+    for(const radio of root.querySelectorAll('input'))radio.checked=radio.value===layout;
+    messageStyleRow.hidden=layout!=='dock';
+    messageStyle.value=window.KindredBotMessageStyle.get();
+  };
+  sync();
+  window.addEventListener('kindred-message-style-change',sync,{signal:settingsRequest.signal});
+  return root;
+}
 function appearancePreview(){
   // Use a familiar face and sample copy. Never pull private messages into Settings.
   const bot=state.bot||state.bots.find(b=>!profile(b).archived);
-  const sample=node('div','appearance-preview'),row=node('div','appearance-identity'),copy=node('div');
+  const sample=node('div','appearance-preview'),row=node('div','appearance-identity');
   sample.setAttribute('role','group');sample.setAttribute('aria-label','Sample conversation');
+  const owner=node('div','appearance-owner');
+  owner.append(icon('user',20),node('b','','You'),node('span','appearance-time','9:36 AM'));
+  row.append(character({...portrait(bot),animated:false},29),node('strong','',bot?.name||'Kindred'),node('span','appearance-time','9:37 AM'));
   const wave=node('span','everyday-wave'),status=node('span','appearance-status','Updating the client report');
   wave.setAttribute('aria-hidden','true');status.prepend(wave);
-  copy.append(node('strong','',bot?.name||'Kindred'),status);
-  row.append(character({...portrait(bot),animated:false},window.__KINDRED_MOBILE?41:34),copy);
-  sample.append(row,node('p','appearance-sent','When is feedback due?'),node('p','appearance-reply','Your feedback is due Thursday.'));
+  const report=node('div','appearance-report'),cover=node('span','chat-artifact-cover'),title=node('span','','Weekly client report');
+  cover.setAttribute('aria-hidden','true');report.append(cover,title,icon('arrow',16));
+  const answer=node('div','appearance-answer');
+  answer.append(node('p','appearance-reply','Your feedback is due Thursday.'),report,status);
+  sample.append(owner,node('p','appearance-sent','When is feedback due?'),row,answer);
   return sample;
 }
 async function settingsGeneral(revision) {
@@ -2947,7 +3023,7 @@ async function settingsGeneral(revision) {
     : select([['100','100%'],['115','115%'],['125','125%'],['150','150%']],String(window.KindredReadingSize.get()));
   if(!window.KindredReadingSize.systemManaged){textSize.setAttribute('aria-label','Text size');textSize.onchange=()=>window.KindredReadingSize.set(textSize.value);}
   const textRow=settingRow('Text size',textSize);textRow.classList.toggle('system-text-size',window.KindredReadingSize.systemManaged);textRow.dataset.devicePreference='true';
-  appearance.body.append(textRow,messageStyleRow,motion.label,node('h4','','Preview'),appearancePreview());
+  appearance.body.append(textRow,motion.label,chatLayoutChoices(messageStyle,messageStyleRow),appearancePreview(),messageStyleRow);
   const versions=settingsPane('Versions');versions.root.dataset.devicePreference='true';
   const clientVersion=node('span'),serverVersion=node('span'),updateStatus=node('p','muted small'),installationStatus=node('p','muted small');
   installationStatus.dataset.installationStatus='';installationStatus.setAttribute('role','status');
@@ -5344,38 +5420,13 @@ function resizeComposer(refit=false) {
   const empty=String(!text.trim());
   if(editor.dataset.empty!==empty)editor.dataset.empty=empty;
   if(editor.style.height!=='auto')editor.style.height='auto';dictationUI?.render();voiceUI?.render();syncQuestionComposer();
-  // Marked dictation/IME text still needs room before commit. Keep its DOM
-  // and selection intact; only defer collapsing the grid until commit.
-  // Native adapters retain their existing compact/expanded policy.
+  // Dock has one writing width. Never collapse or move a live editor to
+  // measure it, particularly during macOS autocorrection or composition.
   if(!document.documentElement.hasAttribute('data-mobile')){
-    const chat=state.token+':'+composerChatId();
-    if(form.dataset.layoutChat!==chat){form.dataset.layoutChat=chat;form.classList.remove('is-multiline');}
-    if(!text){if(editor.dataset.composing!=='true')form.classList.remove('is-multiline');return;}
-    if(!form.getClientRects().length||form.matches('.is-replying,.has-files,.is-dictating'))return;
-    if(form.classList.contains('is-multiline')){
-      if(editor.dataset.composing==='true')return;
-      // Adding to the end cannot make this draft fit a smaller row. Avoid
-      // compact/expanded probes on every key while typing a wrapped line.
-      if(!refit&&previousText&&text.startsWith(previousText))return;
-      const expanded=getComputedStyle(editor);
-      if(text.includes('\n')||editor.scrollHeight>Math.ceil(parseFloat(expanded.minHeight))+1)return;
-      if(macComposer){
-        // A line may fit above the controls but not between them. Measuring by
-        // collapsing the live editor briefly gives AppKit the wrong text rect.
-        // Grid column two remains available for measurement in both layouts.
-        const column=parseFloat(getComputedStyle(form).gridTemplateColumns.split(' ')[1]);
-        const room=column-parseFloat(expanded.paddingLeft)-parseFloat(expanded.paddingRight);
-        // A block left by deleting a newline occupies the entire row. Measure
-        // the text inside it, leaving the current native selection untouched.
-        let row=editor;
-        while(row.childElementCount===1&&row.firstElementChild.matches('div,p'))row=row.firstElementChild;
-        const line=document.createRange();line.selectNodeContents(row);
-        if(line.getBoundingClientRect().width>room)return;
-      }
-      form.classList.remove('is-multiline');
-    }
-    const css=getComputedStyle(editor),line=parseFloat(css.lineHeight)+parseFloat(css.paddingTop)+parseFloat(css.paddingBottom);
-    form.classList.toggle('is-multiline',text.includes('\n')||editor.scrollHeight>Math.ceil(line)+1);
+    const expanded=form.classList.contains('is-multiline');
+    if(expanded&&(editor.dataset.composing==='true'||(!refit&&previousText&&text.startsWith(previousText))))return;
+    const wrapped=!!text&&(text.includes('\n')||editor.scrollHeight>Math.ceil(parseFloat(getComputedStyle(editor).lineHeight))+1);
+    if(wrapped!==expanded)form.classList.toggle('is-multiline',wrapped);
     return;
   }
   if(!form.getClientRects().length||form.matches('.is-replying,.has-files,.is-dictating')){
@@ -8041,7 +8092,7 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
       group.append(artifactUpdateRow(m.workspace_artifact,chatArtifactOptions()));
       area.append(group);previousSender=null;continue;
     }
-    if(m.workspace_artifact){const group=node('article','message-group');group.dataset.message=String(m.seq);group.append(workspaceArtifactCard(m.workspace_artifact,chatArtifactOptions()));area.append(group);previousSender=null;continue;}
+    if(m.workspace_artifact){const group=node('article','message-group chat-artifact');group.dataset.message=String(m.seq);group.append(workspaceArtifactCard(m.workspace_artifact,chatArtifactOptions()));area.append(group);previousSender=null;continue;}
     if(m.kind==='model_change'){
       area.append(modelChangeNotice(m));previousSender=null;sequenceAvatar=null;continue;
     }
@@ -8176,6 +8227,15 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
       const actions=messageActions(chat.id,m);if(attachmentOnly)actions.querySelector('[data-message-action="copy"]')?.remove();row.classList.add('has-message-actions');
       if(isUser&&!chat.shared&&(queuedMessageWaiting(m)||state.queueEdits.has(chat.id+':'+m.seq))){
         const edit=iconButton('edit','Edit queued message',()=>editQueuedMessage(m,chat.id));edit.dataset.messageFocus='edit';edit.dataset.messageAction='edit';actions.append(edit);actions.classList.add('has-queued-edit');
+      }
+      if(isUser||group.classList.contains('conversation-answer')){
+        group.classList.add('chat-post');
+        group.classList.toggle('chat-post-self',isUser);
+        // Group replies already have participant-specific names and avatars.
+        if(!groupMessage){
+          const name=isUser?(state.general.name||'You'):(bot?.name||m.sender_name||state.bot?.name||'Kindred');
+          group.append(chatByline(name,actions,isUser));
+        }
       }
       const anchor=node('div','message-actions-anchor');anchor.append(actions);
       if(isUser)row.prepend(anchor);else row.append(anchor);
@@ -9836,6 +9896,7 @@ function transitionPaneLayout(change){
   const parts=[...form.querySelectorAll(':scope > :not(.composer-bottom), :scope > .composer-bottom > *')].filter(n=>n!==surface&&n.getClientRects().length).map(n=>({node:n,rect:n.getBoundingClientRect()}));
   // Capture the current presentation before canceling: rapid reversals continue
   // from where the previous transition actually reached.
+  const reversing=!!paneLayoutMotion;
   paneLayoutMotion?.cancel();stopComposerMotion();
   change();layoutPanes();
   const after=paneLayoutSnapshot();
@@ -9845,7 +9906,7 @@ function transitionPaneLayout(change){
   if(!moving.length){settleChat();return;}
   const shell=$('app'),reserve=node('div','pane-layout-reservation');reserve.setAttribute('aria-hidden','true');
   shell.querySelector('.conversation').after(reserve);
-  // One final layout, then compositor-only movement. Animating the reservation
+  // One final chat layout, then translate the chat. Animating the reservation
   // width rewrapped every message and refitted the editor on every frame.
   reserve.style.width=Math.max(0,after.shell.right-after.chat.right)+'px';
   const timing={duration:240,easing:'cubic-bezier(.22,1,.36,1)',fill:'both'},animations=[],restores=[];
@@ -9857,7 +9918,13 @@ function transitionPaneLayout(change){
     restores.push(()=>{const externallyHidden=panel.hidden;panel.style.cssText=style;panel.classList.remove('pane-layout-frame');panel.hidden=hidden||externallyHidden;panel.inert=inert||externallyHidden;});
     panel.hidden=false;panel.classList.add('pane-layout-frame');
     Object.assign(panel.style,{left:end.x+'px',top:end.y+'px',width:end.width+'px',height:end.height+'px'});
-    play(panel,[{transform:`translate(${start.x-end.x}px,${start.y-end.y}px)`},{transform:'none'}]);
+    // The fixed pane can resize independently of the chat reservation. When
+    // reversing expansion, preserve both displayed edges through the turn.
+    const from={transform:`translate(${start.x-end.x}px,${start.y-end.y}px)`},to={transform:'none'};
+    if(reversing&&prior.visible&&target.visible&&Math.abs(start.width-end.width)>.5){
+      from.width=start.width+'px';to.width=end.width+'px';
+    }
+    play(panel,[from,to]);
   }
   for(let i=0;i<targets.length;i++){
     const n=targets[i],end=n.getBoundingClientRect(),start=positions[i];
@@ -11978,7 +12045,8 @@ function placeMessageActions(group){
   const row=group?.querySelector(':scope>.message-row.has-message-actions'),anchor=row?.querySelector(':scope>.message-actions-anchor');
   const pill=anchor?.firstElementChild,bubble=row?.querySelector(':scope>.message-bubble,:scope>.question-card');
   if(!pill||!bubble||getComputedStyle(pill).position!=='absolute')return;
-  const a=anchor.getBoundingClientRect(),b=bubble.getBoundingClientRect(),width=pill.offsetWidth,inset=12,user=row.classList.contains('user');
+  const a=anchor.getBoundingClientRect(),b=bubble.getBoundingClientRect(),width=pill.offsetWidth,inset=12;
+  const user=row.classList.contains('user')&&window.KindredChatLayout.get()==='dock';
   let left=user?b.left+inset:b.right-inset-width;
   if(width+inset*2>b.width)left=user?b.right-width:b.left;
   pill.style.right='auto';pill.style.left=Math.round(left-a.left)+'px';

@@ -269,7 +269,7 @@ final class NativeComposer: UIView, UITextViewDelegate {
             if node.superview !== parent { node.removeFromSuperview();parent.addSubview(node) }
             if let button=node as? CommandButton { button.apply(item) }
             else if let button=node as? UIButton {
-                let key=[item.symbol,item.text,String(item.primary),String(Double(item.font)),String(next.dark),item.background?.description ?? "",item.foreground?.description ?? ""]
+                let key=[item.symbol,item.text,item.detail,String(item.primary),String(Double(item.font)),String(next.dark),item.background?.description ?? "",item.foreground?.description ?? ""]
                 if contentKeys[item.id] != key {
                 var config=item.primary ? UIButton.Configuration.filled() : .plain()
                 config.baseBackgroundColor = item.primary ? (item.background ?? .label) : .clear
@@ -277,8 +277,14 @@ final class NativeComposer: UIView, UITextViewDelegate {
                 config.cornerStyle = .capsule;config.contentInsets = .zero
                 if item.kind=="suggestion" { config.titleAlignment = .leading }
                 if item.primary { config.background.backgroundInsets = NSDirectionalEdgeInsets(top:7,leading:7,bottom:7,trailing:7) }
-                if item.symbol.isEmpty {
-                    config.title=item.text;config.titleLineBreakMode = item.kind=="suggestion" ? .byWordWrapping : .byTruncatingTail
+                let modelButton = item.kind=="button" && item.symbol=="chevron.down"
+                if item.symbol.isEmpty || modelButton {
+                    if modelButton {
+                        config.image=UIImage(systemName:item.symbol,withConfiguration:UIImage.SymbolConfiguration(pointSize:10,weight:.medium))
+                        config.imagePlacement = .trailing;config.imagePadding=5
+                        config.baseForegroundColor = .secondaryLabel
+                    }
+                    config.title=modelButton ? item.detail : item.text;config.titleLineBreakMode = item.kind=="suggestion" ? .byWordWrapping : .byTruncatingTail
                     config.titleTextAttributesTransformer=UIConfigurationTextAttributesTransformer { attributes in
                         var attributes=attributes;attributes.font = .systemFont(ofSize:item.font);return attributes
                     }

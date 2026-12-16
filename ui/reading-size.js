@@ -42,16 +42,44 @@
  window.addEventListener('storage',event=>{if(event.key===key||event.key===null)update(event.newValue);});
 })();
 
-// Bubble styling is a presentation preference on this device, like type size.
+// Layout and the Dock reply style belong to this device. Apply them before
+// first paint so restoring a conversation measures the correct message heights.
 (()=>{
- const key='kindred-bot-message-style';
- let value='bubbles';try{if(localStorage.getItem(key)==='prose')value='prose';}catch{}
- const apply=()=>document.documentElement.dataset.botMessageStyle=value;
- apply();window.KindredBotMessageStyle={get:()=>value,set:next=>{
-  if(!['prose','bubbles'].includes(next))return;
-  window.dispatchEvent(new Event('kindred-message-style-before-change'));
-  value=next;apply();try{localStorage.setItem(key,value);}catch{}
-  window.dispatchEvent(new Event('kindred-message-style-change'));
+ const layoutKey='kindred-chat-layout',styleKey='kindred-bot-message-style';
+ const layouts=['dock','reader','thread'],styles=['prose','bubbles'];
+ const read=key=>{try{return localStorage.getItem(key);}catch{return null;}};
+ const save=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
+ const validLayout=value=>layouts.includes(value)?value:'dock';
+ const validStyle=value=>styles.includes(value)?value:'prose';
+ let layout=validLayout(read(layoutKey)),dockStyle=validStyle(read(styleKey));
+ const style=(view,choice)=>view==='dock'?choice:'prose';
+ function apply(){
+  const root=document.documentElement;
+  root.dataset.chatLayout=layout;
+  root.dataset.botMessageStyle=style(layout,dockStyle);
+ }
+ function change(nextLayout,nextStyle){
+  const detail={layout:nextLayout,previousLayout:layout,style:style(nextLayout,nextStyle),previousStyle:style(layout,dockStyle)};
+  const changed=layout!==nextLayout||detail.style!==detail.previousStyle;
+  if(changed)window.dispatchEvent(new CustomEvent('kindred-message-style-before-change',{detail}));
+  layout=nextLayout;dockStyle=nextStyle;
+  if(changed){
+   apply();
+   window.dispatchEvent(new CustomEvent('kindred-message-style-change',{detail}));
+  }
+ }
+ apply();
+ window.KindredChatLayout={get:()=>layout,set:value=>{
+  if(!layouts.includes(value))return;
+  change(value,dockStyle);save(layoutKey,value);
  }};
- window.addEventListener('storage',e=>{if(e.key===key||e.key===null){window.dispatchEvent(new Event('kindred-message-style-before-change'));value=e.newValue==='prose'?'prose':'bubbles';apply();window.dispatchEvent(new Event('kindred-message-style-change'));}});
+ window.KindredBotMessageStyle={get:()=>style(layout,dockStyle),set:value=>{
+  if(!styles.includes(value))return;
+  change(layout,value);save(styleKey,value);
+ }};
+ window.addEventListener('storage',e=>{
+  if(e.key===layoutKey)change(validLayout(e.newValue),dockStyle);
+  else if(e.key===styleKey)change(layout,validStyle(e.newValue));
+  else if(e.key===null)change('dock','prose');
+ });
 })();

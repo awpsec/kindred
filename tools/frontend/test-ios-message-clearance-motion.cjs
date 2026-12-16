@@ -79,10 +79,43 @@ const near=(a,b,why)=>assert(Math.abs(a-b)<1,`${why}: ${a} != ${b}`);
     await page.evaluate(()=>setDock(1200));await page.waitForTimeout(60);
     near((await page.evaluate(()=>messageSample())).right,start.right,reduce+' keeps fixed margin');
    }
+   // Only Dock reserves extra leading space for the right-aligned user bubble.
+   // Reader and Thread keep both authors inside the same rail-safe column.
+   const checkLayouts=async edge=>{
+    const composerHeight=(await page.locator('#composer').boundingBox()).height;
+    for(const layout of ['reader','thread','dock']){
+     await page.evaluate(value=>KindredChatLayout.set(value),layout);
+     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+     const rows=await page.evaluate(()=>{
+      const sample=group=>{
+       const r=group.getBoundingClientRect(),b=group.querySelector('.message-bubble').getBoundingClientRect();
+       return {left:r.left,right:r.right,bubbleLeft:b.left,bubbleRight:b.right,byline:!!group.querySelector('.chat-byline')?.offsetHeight};
+      };
+      return {user:sample(document.querySelector('#content [data-message="61"]')),reply:sample(document.querySelector('#content>.conversation-answer.chat-post:not(.same-author)')),
+       draft:document.querySelector('#prompt').value,composer:document.querySelector('#composer').getBoundingClientRect().height};
+     });
+     const {user,reply}=rows;
+     for(const row of [user,reply]){
+      assert(edge==='right'?row.right<=376.5:row.left>=89,layout+' clears the '+edge+' rail');
+      assert(row.bubbleRight<=row.right+1&&row.bubbleLeft>=row.left-1,'message content stays inside the safe lane');
+     }
+     if(layout==='dock')assert(user.left>reply.left+28,'Dock reserves a leading gap');
+     else {
+      near(user.left,reply.left,layout+' aligns leading margins');
+      near(user.bubbleLeft,reply.bubbleLeft,layout+' aligns the two text panels');
+      assert.equal(reply.byline,layout==='thread','Thread keeps author headers');
+     }
+     near(rows.composer,composerHeight,'all three layouts share the same input height');
+     assert.equal(rows.draft,'Retained draft');
+     if(process.env.KINDRED_TEST_ARTIFACTS)await page.screenshot({path:path.join(process.env.KINDRED_TEST_ARTIFACTS,'ios-'+edge+'-'+layout+'.png')});
+    }
+   };
+   await checkLayouts('right');
    await page.evaluate(()=>{Object.assign(__KINDRED_IOS_LAYOUT,{railSide:'left',leftInset:84,rightInset:0});Object.assign(__KINDRED_IOS_TOOLBAR,{x:22,y:170});dispatchEvent(new CustomEvent('kindred-ios-layout',{detail:__KINDRED_IOS_LAYOUT}));dispatchEvent(new Event('kindred-ios-toolbar'));});
    await page.waitForFunction(()=>document.documentElement.dataset.iosRailSide==='left'&&parseFloat(document.querySelector('.conversation').style.getPropertyValue('--ios-message-lane-left'))>0);
    assert(await page.locator('#content .message-group').evaluateAll(nodes=>nodes.every(n=>n.getBoundingClientRect().left>=89)),'both authors clear a leading dock after rotation');
-   assert.deepEqual(errors,[]);reports.push({side,fixedReadingLane:true,scrollNeverRewraps:true,keyboard:true,reducedMotion:true,draftPreserved:true});await page.close();
+   await checkLayouts('left');
+   assert.deepEqual(errors,[]);reports.push({side,layouts:3,fixedReadingLane:true,scrollNeverRewraps:true,keyboard:true,reducedMotion:true,draftPreserved:true});await page.close();
   }
   console.log(JSON.stringify({passed:true,reports}));
  } finally {await browser.close();server.closeAllConnections();server.close();}

@@ -20,8 +20,8 @@ html[data-kindred-ios] .conversation-history { overflow:hidden; }
 html[data-kindred-ios][data-ios-duo=true]:not([data-ios-duo-inner=true]) #content { overscroll-behavior-y:none; }
 html[data-kindred-ios] .conversation>.composer-area { position:absolute; inset:auto 0 0; flex:none; display:flex; flex-direction:column; background:transparent; pointer-events:none; padding-bottom:calc(8px + var(--ios-safe-bottom)); }
 html[data-kindred-ios] .conversation .messages { padding-top:calc(var(--ios-chat-top,64px) + 8px); padding-bottom:calc(var(--ios-chat-bottom,62px) + 12px); scroll-padding-top:calc(var(--ios-chat-top,64px) + 8px); scroll-padding-bottom:calc(var(--ios-chat-bottom,62px) + 12px); }
-/* Shared mobile rules own idle, focused and dictating composer geometry. */
-html[data-kindred-ios] #composer #composer-hint { display:none !important; }
+/* Older servers send a decorative logo instead of a model selector. */
+html[data-kindred-ios]:not([data-chat-layout]) #composer #composer-hint { display:none !important; }
 html[data-kindred-ios] :is(#screen-picker,#screen-picker *) { -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
 /* Menu data stays available to the native adapter, without a desktop flash. */
 html[data-kindred-ios] :is([role=menu],#new-menu,.deliverable-menu,.themed-select-menu),
@@ -411,13 +411,38 @@ html[data-kindred-ios][data-ios-native-sidebar=true][data-ios-native-sidebar-rai
    A full tabletop already reserves its entire lower segment in the grid. */
 html[data-kindred-ios]:is(:not([data-ios-fold=horizontal]),[data-ios-upper-composer]) .conversation>#composer-area:has(>:is(#request-tray,#queued-messages,#queue-status):not([hidden])) {
   /* Keep room for the latest message and a full row of review actions. */
-  max-height:max(180px,min(49%,calc(100% - max(var(--ios-chat-top,0px),var(--ios-top-controls,0px)) - 98px)));
+  max-height:max(var(--ios-tray-min,180px),min(49%,calc(100% - max(var(--ios-chat-top,0px),var(--ios-top-controls,0px)) - 98px)));
   justify-content:flex-end;
 }
 html[data-kindred-ios] #composer-area>#composer { flex:none; }
+/* The queue scrolls to its last item. Leave space for the whole 44pt
+   Edit target plus both borders and the Dock inset, even with a question. */
+html[data-kindred-ios][data-chat-layout] #composer-area>#queued-messages {
+  --ios-queue-inset:9px;
+  min-height:calc(max(44px,21px * var(--text-scale,1)) + 4px + 2 * var(--ios-queue-inset));
+  padding-block:var(--ios-queue-inset);
+}
+html[data-kindred-ios][data-chat-layout] #queued-messages .queued-message { padding-block:0; }
+html[data-kindred-ios][data-chat-layout] #composer-area:has(>#request-tray:not([hidden])):has(>#queued-messages:not([hidden])) {
+  --ios-tray-min:240px;
+}
 @media (max-height:480px) {
   html[data-kindred-ios] #composer-area:has(>:is(#request-tray,#queued-messages):not([hidden])) #composer #prompt {
     max-height:1lh;
+  }
+  /* Reduce whitespace, keeping both input rows and every tap target. */
+  html[data-kindred-ios][data-chat-layout] #composer-area:has(>#request-tray:not([hidden])):has(>#queued-messages:not([hidden])) {
+    --ios-tray-min:208px;
+  }
+  html[data-kindred-ios][data-chat-layout] #composer-area>#queued-messages { --ios-queue-inset:1px; }
+  html[data-kindred-ios][data-chat-layout] #composer-area>#request-tray:not([hidden]) { padding-block:1px; }
+  html[data-kindred-ios][data-chat-layout] #request-tray .request-tray-header { margin-bottom:4px; gap:4px; align-items:center; }
+  html[data-kindred-ios][data-chat-layout] #request-tray .request-tray-heading { margin-block:0; line-height:1.3; }
+  html[data-kindred-ios][data-chat-layout] #composer-area:has(>:is(#request-tray,#queued-messages):not([hidden])) #composer {
+    grid-template-rows:auto auto minmax(26px,auto) 44px; padding-block:4px 0;
+  }
+  html[data-kindred-ios][data-chat-layout] #composer-area:has(>:is(#request-tray,#queued-messages):not([hidden])) #composer #prompt {
+    min-height:26px; padding-block:1px; margin-bottom:0;
   }
   html[data-kindred-ios][data-ios-duo=true][data-large-text] .conversation-header:has(~ #composer-area>:is(#request-tray,#queued-messages):not([hidden])) { display:none; }
 }
@@ -426,9 +451,10 @@ html[data-kindred-ios] #composer-area>#composer { flex:none; }
 @media (min-width:640px) and (max-height:480px) {
   html[data-kindred-ios][data-ios-duo-inner=true] .conversation>#composer-area:has(>#request-tray:not([hidden])):has(>#queued-messages:not([hidden])):has(>#queue-status[hidden]) {
     display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); column-gap:8px;
-    grid-template-rows:minmax(56px,1fr) auto; max-height:max(130px,min(49%,calc(100% - var(--ios-chat-top,64px) - 98px)));
+    grid-template-rows:minmax(56px,1fr) auto; max-height:max(var(--ios-grid-min,130px),min(49%,calc(100% - var(--ios-chat-top,64px) - 98px)));
     align-items:end;
   }
+  html[data-kindred-ios][data-chat-layout][data-ios-duo-inner=true] #composer-area { --ios-grid-min:150px; }
   html[data-kindred-ios][data-ios-duo-inner=true] #composer-area>#composer { grid-column:1/-1; }
   html[data-kindred-ios][data-ios-duo-inner=true] #composer-area>#request-tray:not([hidden]) {
     padding-block:1px; align-self:stretch;
@@ -443,7 +469,7 @@ html[data-kindred-ios] #queued-messages .queued-message .icon-button {
   flex:none; width:44px; height:44px; padding:12px; border-radius:50%;
 }
 html[data-kindred-ios] #queued-messages { min-height:max(46px,calc(21px * var(--text-scale,1) + 2px)); }
-html[data-kindred-ios] .queued-message { max-width:96%; padding:0 0 0 12px; border-radius:20px; }
+html[data-kindred-ios]:not([data-chat-layout]) .queued-message { max-width:96%; padding:0 0 0 12px; border-radius:20px; }
 html[data-kindred-ios][data-large-text] .queued-text,
 html[data-kindred-ios] #composer-area:has(>#request-tray:not([hidden])) .queued-text { -webkit-line-clamp:1; }
 html[data-kindred-ios] #queue-status .queue-actions button { min-width:44px; min-height:44px; }
@@ -557,12 +583,12 @@ html[data-kindred-ios][data-ios-outer-landscape=true] .conversation>.composer-ar
   right:auto; width:min(100%,640px); left:50%; transform:translateX(-50%);
 }
 
-/* Focusing a single line opens UIKit's keyboard, not a second empty input row.
-   Drafts, attachments, replies and questions still grow to their natural size. */
-html[data-kindred-ios] #composer:is(:focus-within,[data-ios-native-focused]):not(:is(.is-multiline,.is-replying,.has-files,.is-dictating,.is-answering,.is-request-activating)) {
+/* Legacy servers use a one-row idle composer. Keep the shared Dock rows
+   stable as UIKit takes focus and drives editing on current servers. */
+html[data-kindred-ios]:not([data-chat-layout]) #composer:is(:focus-within,[data-ios-native-focused]):not(:is(.is-multiline,.is-replying,.has-files,.is-dictating,.is-answering,.is-request-activating)) {
   grid-template-rows:auto auto auto minmax(44px,auto); min-height:56px; padding:5px 10px; align-content:start; border-radius:28px;
 }
-html[data-kindred-ios] #composer:is(:focus-within,[data-ios-native-focused]):not(:is(.is-multiline,.is-replying,.has-files,.is-dictating,.is-answering,.is-request-activating)) #prompt {
+html[data-kindred-ios]:not([data-chat-layout]) #composer:is(:focus-within,[data-ios-native-focused]):not(:is(.is-multiline,.is-replying,.has-files,.is-dictating,.is-answering,.is-request-activating)) #prompt {
   grid-column:2/4; grid-row:4; align-self:center; min-height:24px; padding:0 4px; margin:0;
 }
 
@@ -584,7 +610,7 @@ html[data-kindred-ios][data-motion=off] #app>:is(.computer-panel,.details-panel)
   html[data-kindred-ios] #app>:is(.computer-panel,.details-panel) { transition:none; }
 }
 
-html[data-kindred-ios] #composer:not(:is(.is-multiline,.is-replying,.has-files,.is-dictating,.is-answering,.is-request-activating)) {
+html[data-kindred-ios]:not([data-chat-layout]) #composer:not(:is(.is-multiline,.is-replying,.has-files,.is-dictating,.is-answering,.is-request-activating)) {
   grid-template-rows:auto auto auto minmax(44px,auto);
 }
 
@@ -631,7 +657,7 @@ html[data-kindred-ios][data-ios-duo=true][data-ios-message-flow] #content>:is(.a
  margin-left:calc(var(--ios-message-lane-left,0px) + max(0px,(var(--ios-activity-available) - 560px) / 2));
  margin-right:auto;
 }
-html[data-kindred-ios][data-ios-message-flow] #content>[data-ios-user-message] {
+html[data-kindred-ios][data-ios-message-flow]:is(:not([data-chat-layout]),[data-chat-layout=dock]) #content>[data-ios-user-message] {
  /* Keep user messages right aligned within the same fixed reading lane. */
  --ios-user-leading-gap:clamp(32px,12%,56px);
  width:calc(100% - var(--ios-message-lane-left,0px) - var(--ios-message-lane-right,0px) - var(--ios-user-leading-gap));

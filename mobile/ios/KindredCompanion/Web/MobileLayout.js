@@ -3,6 +3,8 @@
   const html = document.documentElement;
   if (!window.__KINDRED_MOBILE || html.dataset.kindredIos) return;
   html.dataset.kindredIos = 'true';
+  // Older native hosts have only one input row and no model button.
+  html.dataset.iosDock = 'true';
   html.dataset.mobile = 'true';
   document.querySelector('#prompt')?.setAttribute('enterkeyhint','enter');
   // SVG animation frames cannot change navigation, menus or pane geometry.

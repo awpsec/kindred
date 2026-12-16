@@ -65,7 +65,11 @@ window.__kindredCreateNativeComposer=({documentID,schedule,allowed,beforeAction=
     const suggestions=[form.querySelector('#mention-options:not([hidden])'),commandMenu?.hidden?null:commandMenu].find(visible);
     for(const button of form.querySelectorAll('button')){
       if(!visible(button)||button.closest('#mention-options,.command-options'))continue;
-      const id=key(button);actions.set(id,button);items.push({id,kind:'button',...actionColors(button),text:(button.getAttribute('aria-label')||button.title||button.textContent).slice(0,4000),symbol:symbol(button),rect:rect(button),font:parseFloat(getComputedStyle(button).fontSize)||16,enabled:!button.disabled,dimmed:button.classList.contains('is-setup'),primary:!button.classList.contains('is-setup')&&(button.id==='send'||button.classList.contains('voice-start')||button.classList.contains('is-primary')&&!form.classList.contains('voice-ready'))});
+      // UIKit draws the compact model name separately from its VoiceOver label.
+      // At the largest text sizes the web control may leave only an icon.
+      const provider=button.classList.contains('composer-provider'),name=provider&&button.querySelector('.provider-name');
+      const detail=name&&visible(name)&&name.clientWidth>0?name.textContent.trim().slice(0,128):'';
+      const id=key(button);actions.set(id,button);items.push({id,kind:'button',...actionColors(button),text:(button.getAttribute('aria-label')||button.title||button.textContent).slice(0,4000),symbol:provider?(detail?'chevron.down':'slider.horizontal.3'):symbol(button),...(detail?{detail}:{}),rect:rect(button),font:parseFloat(getComputedStyle(detail?name:button).fontSize)||16,enabled:!button.disabled,dimmed:button.classList.contains('is-setup'),primary:!button.classList.contains('is-setup')&&(button.id==='send'||button.classList.contains('voice-start')||button.classList.contains('is-primary')&&!form.classList.contains('voice-ready'))});
     }
     // Non-editing foreground (reply excerpts, filenames and dictation status).
     const walker=document.createTreeWalker(form,NodeFilter.SHOW_TEXT);
@@ -88,7 +92,8 @@ window.__kindredCreateNativeComposer=({documentID,schedule,allowed,beforeAction=
       }
     }
     for(const image of form.querySelectorAll('img')){
-      if(!visible(image)||!image.complete||!image.naturalWidth)continue;
+      // Brand marks are part of the model button, never file thumbnails.
+      if(image.closest('.composer-provider')||!visible(image)||!image.complete||!image.naturalWidth)continue;
       try{let encoded=images.get(image);if(!encoded||encoded.src!==image.currentSrc){const canvas=document.createElement('canvas');canvas.width=80;canvas.height=80;canvas.getContext('2d').drawImage(image,0,0,80,80);encoded={src:image.currentSrc,data:canvas.toDataURL('image/jpeg',.8).split(',')[1]};images.set(image,encoded);}
         items.push({id:key(image),kind:'image',text:image.alt||'',image:encoded.data,symbol:'',rect:rect(image),font:13});}catch{}
     }
