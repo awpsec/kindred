@@ -19,6 +19,9 @@ const {server,token,profileID}=require('./fixtures/duo.cjs');
   },{token,profileID,css:fs.readFileSync(path.join(dir,'MobileLayout.css'),'utf8'),native:fs.readFileSync(path.join(dir,'NativeComposer.js'),'utf8'),layout:fs.readFileSync(path.join(dir,'MobileLayout.js'),'utf8')});
   const base='http://127.0.0.1:'+server.address().port;
   await page.route(base+'/app.js',route=>route.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.resolve(__dirname,'../../ui/app.js'),'utf8')+'\nwindow.nativeAccent=(color)=>{state.general.accent_color="bot";state.bot.profile.color=color;applyChatAccent();};'}));
+  await page.route(base+'/api/providers',r=>r.fulfill({json:{providers:[{id:'codex',name:'Codex',kind:'subscription'}]}}));
+  await page.route(base+'/api/codex/account',r=>r.fulfill({json:{account:{type:'chatgpt'}}}));
+  await page.route(base+'/api/codex/models',r=>r.fulfill({json:{data:[{model:'test',displayName:'Test model',reasoning:true}]}}));
   await page.goto(base+'/#kindred-chat=dm-piper');
   await page.waitForFunction(()=>document.querySelector('#composer').hasAttribute('data-ios-native-composer'));
   const model=()=>page.evaluate(()=>nativeMessages.filter(m=>m.composer).at(-1));
@@ -29,18 +32,25 @@ const {server,token,profileID}=require('./fixtures/duo.cjs');
 
   const plus=state.composer.items.find(i=>i.symbol==='plus');assert(plus);
   const provider=state.composer.items.find(i=>i.symbol==='chevron.down');
-  assert.equal(provider?.detail,'Codex','native button uses the compact provider name');
+  assert.match(provider?.detail,/test.*High/i,'native button shows the selected model and reasoning effort');
   assert.equal(provider.provider,'codex','the UIKit composer receives the provider mark');
   assert.match(provider.text,/model settings.*codex/i,'VoiceOver describes what the provider button opens');
   assert(provider.rect[2]>=44&&provider.rect[3]>=44&&provider.rect[0]>=plus.rect[0]+plus.rect[2]);
   assert(!state.composer.items.some(item=>item.kind==='image'),'the brand mark is not an attachment');
   assert(await call('action',{id:provider.id}));
   const picker=page.locator('dialog.composer-model-picker[open]');
-  await picker.waitFor();
-  const sheet=await picker.boundingBox();
-  assert(sheet.x>=0&&sheet.y>=0&&sheet.x+sheet.width<=951&&sheet.y+sheet.height<=669);
-  await picker.getByRole('button',{name:'Cancel'}).click();
-  await page.waitForFunction(()=>document.querySelector('#composer').hasAttribute('data-ios-native-composer'));
+  async function checkPicker(){
+    await picker.locator('.model-picker-providers button[data-provider="codex"][aria-pressed="true"]').waitFor();
+    await picker.locator('button[data-model="test"][aria-pressed="true"]').waitFor();
+    await picker.locator('button[data-level="high"][aria-pressed="true"]').waitFor();
+    const sheet=await picker.boundingBox(),view=page.viewportSize(),insets=await page.evaluate(()=>__KINDRED_IOS_LAYOUT);
+    assert(sheet.x>=0&&sheet.y>=0&&sheet.x+sheet.width<=view.width-insets.rightInset&&sheet.y+sheet.height<=view.height-insets.bottomInset,
+      'picker must clear the Duo rail and home indicator: '+JSON.stringify({sheet,view,insets}));
+    await picker.locator('button[data-level="low"]').click();
+    await picker.getByRole('button',{name:'Cancel'}).click();
+    await page.waitForFunction(()=>document.querySelector('#composer').hasAttribute('data-ios-native-composer'));
+  }
+  await checkPicker();
   assert(await call('action',{id:plus.id}));
   await page.waitForFunction(()=>nativeMessages.some(m=>m.action==='native-menu'&&m.items.some(i=>i.title==='Attach files')));
   const nativeMenu=await page.evaluate(()=>nativeMessages.filter(m=>m.action==='native-menu').at(-1));
@@ -66,6 +76,11 @@ const {server,token,profileID}=require('./fixtures/duo.cjs');
   await page.evaluate(()=>{Object.assign(__KINDRED_IOS_LAYOUT,{isDuoInner:false,isPortrait:true,viewportHeight:678});dispatchEvent(new CustomEvent('kindred-ios-layout',{detail:__KINDRED_IOS_LAYOUT}));});
   await page.waitForFunction(()=>!document.querySelector('#app').dataset.mobileResizing);
   assert.equal(await page.locator('#prompt').evaluate(n=>n.value),'Native 🦋 draft');assert((await page.locator('#composer').boundingBox()).width<top.width);
+  const folded=(await model()).composer.items.find(i=>i.provider==='codex');
+  assert(await call('action',{id:folded.id,revision:3}));await checkPicker();
+  assert.equal(await page.locator('#prompt').evaluate(n=>n.value),'Native 🦋 draft');
+  // Opening the modal resigns the native editor. Simulate the next tap to resume editing.
+  assert(await call('focus',{focused:true,revision:3}));
   assert(await call('send',{revision:3}));await page.waitForFunction(()=>document.querySelector('#prompt').value==='');
   const response=await fetch(base+'/fixture/state'),receipt=await response.json();assert.equal(receipt.messages['dm-piper'],74,'one real fixture send adds one user and one bot message');
   assert.equal(await page.locator('.ios-reading-indicator').count(),0);
