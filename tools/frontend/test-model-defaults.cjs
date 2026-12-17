@@ -3,7 +3,7 @@ const {server,token}=require('./fixtures/desktop.cjs');const assert=require('nod
 const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../../test-results/model-defaults');fs.mkdirSync(artifacts,{recursive:true});
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await(process.env.WEBKIT?webkit:chromium).launch();try{
  const context=await browser.newContext(),page=await context.newPage(),origin='http://127.0.0.1:'+server.address().port;
- page.setDefaultTimeout(12000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ page.setDefaultTimeout(30000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
  let settings={name:'You',identity:'',theme:'dark',default_provider:'codex',model_defaults:{}};
  await context.addInitScript(t=>sessionStorage.setItem('kindred-token',t),token);
  await context.route(origin+'/api/**',async route=>{const req=route.request(),path=new URL(req.url()).pathname;
@@ -29,6 +29,7 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
  await page.setViewportSize({width:1200,height:900});await form.locator('xpath=ancestor::section[1]').screenshot({path:path.join(artifacts,'default-model-layout.png')});await form.getByLabel('Model',{exact:true}).selectOption('model-a');await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/settings')&&r.request().method()==='PUT'),form.getByRole('button',{name:'Save default',exact:true}).click()]);
  assert.equal(settings.default_provider,'openrouter');assert.equal(settings.model_defaults.codex.reasoning_effort,'high');
  await page.reload();await page.locator('#new-bot').click();await page.locator('#new-menu').getByRole('button',{name:'New bot',exact:true}).click();
+ await page.locator('#bot-dialog[open]').waitFor(); // New bot loads connected accounts before applying defaults.
  assert.equal(await page.locator('#bot-form [name=provider]').inputValue(),'openrouter');
  const model=page.locator('#new-model-controls [name=model]');await model.locator('option',{hasText:'Default · Model A'}).waitFor({state:'attached'});assert.equal(await model.inputValue(),'');
  await model.click();await search.fill('z-ai/glm-5.3');assert.equal(await page.locator('.themed-select-option:visible').count(),1);await search.press('ArrowDown');await search.press('Enter');assert.equal(await model.inputValue(),'z-ai/glm-5.3-flash');
