@@ -12,7 +12,7 @@ final class ComposerUIKitTests: XCTestCase, WebSessionHost {
     private static let fixtureMatches = """
         window.__sendSurfaceFixture?.['style.css']==='e29666667ffddbd7c5de7e14f6c313f326cd8786291b0042f727596f7c00679c' &&
         window.__sendSurfaceFixture?.['shell-polish.css']==='811744191efc91174d60cfa1ddcdc7b784665716b350ac462ab4a177579c301e' &&
-        window.__sendSurfaceFixture?.['app.js']==='8394ff7aa8cfffbe1889be501638e662011bfc4181817130bcd6d8997aa96260' &&
+        window.__sendSurfaceFixture?.['app.js']==='5748d85aefd10ab4caeda8d3061ff9ec9283fa9b63eabd10afedb7c59dc8c4de' &&
         window.__sendSurfaceFixture?.['progress.css']==='aea4114658b07235f85211b4c0fe904208389bd9b9814fbbe9b269ec3cde5f21' &&
         window.__sendSurfaceFixture?.['commands.js']==='f396e4df7d346efbdb26405542cc4a179ebb42136416c65dc2d4489c498a4396' &&
         window.__sendSurfaceFixture?.['dictation.js']==='51a7f4a83d82144f249f736224304d82532dad385eb0ebe366afb2e956060d19' &&

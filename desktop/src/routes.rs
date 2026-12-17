@@ -281,6 +281,10 @@ pub async fn connection_routes(
         .map_err(|_| "Route information unavailable.")?
         .clone();
     let rows = if let Some(router) = &connections.router {
+        #[cfg(target_os = "macos")]
+        if refresh && let Some(inv) = &inventory {
+            mac_network::request_access(inv);
+        }
         router.rows().await
     } else {
         let mut rows = vec![
@@ -351,6 +355,8 @@ pub(crate) fn start(app: tauri::AppHandle, url: &Url) -> Option<Url> {
         let mut last_saved = 0;
         let mut previous = initial;
         let mut retry = 2;
+        #[cfg(target_os = "macos")]
+        let mut prompted = false;
         loop {
             let token = app.state::<Desktop>().session_token();
             if let Some(router) = &router {
@@ -366,6 +372,14 @@ pub(crate) fn start(app: tauri::AppHandle, url: &Url) -> Option<Url> {
             }
             let (status, delay) = if let Some(inventory) = learned {
                 if let Some(r) = &router {
+                    #[cfg(target_os = "macos")]
+                    if !prompted
+                        && let Some(inv) = &inventory
+                        && inv.addresses.iter().any(|a| lan(a.ip()))
+                    {
+                        mac_network::request_access(inv);
+                        prompted = true;
+                    }
                     r.install(inventory.clone()).await;
                 }
                 if previous != inventory || now().saturating_sub(last_saved) > 3600 {

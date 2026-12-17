@@ -9,8 +9,9 @@ the local network lets them reach each other.
 - **In use** is the selected path for new connections. **Ready** is a
   verified alternative. The time beside it includes the HTTPS health check.
   Healthy transfers can finish on their original connection.
-- **Checking** means a check is pending. **Unreachable** means the address
-  did not pass its latest check. The ordinary server name can appear as
+- **Checking** means a check is pending. If a check fails, the row shows
+  the reason when available. **HTTPS failed** or **Unverified server** means
+  this path could not be verified. The ordinary server name can appear as
   **Unverified** when no advertised route is available.
 - Use **Refresh routes** to request new addresses and recheck them. Switching
   is automatic even with Settings closed. Refresh does not change the server,
@@ -19,9 +20,14 @@ the local network lets them reach each other.
 Before switching tailnets for the first time, sign in over the working
 connection and confirm a LAN row says **In use** or **Ready**. If all LAN
 rows are unreachable, check that you're on the server's trusted network.
-On macOS check **System Settings → Privacy & Security → Local Network** for
-Kindred. A guest network may block other devices. Away from home you'll
-still need a path to the server.
+On macOS, allow Kindred when the system asks for Local Network access.
+If the prompt never appears, open **System Settings → Privacy & Security →
+Local Network**. Turn Kindred on. If it’s missing, click **+** and choose
+Kindred from Applications. Return to Kindred to recheck both paths.
+A successful Terminal check does not confirm the app has this permission.
+See [Apple’s local network guidance](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy).
+A guest network may block other devices. Away from home you’ll still need
+a path to the server.
 
 On a Linux host using Tailscale Serve, follow the matching server repository’s
 `docs/LAN_ROUTES.md` to enable a dedicated LAN listener on trusted interfaces.
@@ -47,7 +53,9 @@ itself cannot provide LAN fallback.
   does not search subnets or change system DNS, proxy or VPN settings.
 - While signed in, Kindred checks selected and connected paths about every
   three seconds and idle alternatives about every fifteen seconds. It also
-  rechecks on focus and network availability signals. A new connection can
+  retries transiently failed LAN paths while Tailscale is selected and
+  rechecks on focus and network availability signals. On macOS it also
+  rechecks on system wake and network changes. A new connection can
   use cached addresses even when the original DNS name stops resolving.
 - A loopback listener accepts HTTPS CONNECT for the saved name and port only.
   It passes encrypted traffic to the selected address. A failed connection

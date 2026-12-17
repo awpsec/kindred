@@ -32,6 +32,22 @@ pub(super) fn watch(app: tauri::AppHandle) {
     });
 }
 
+// Apple TN3179: connecting (without sending on) a datagram socket gives
+// macOS a chance to present the first-use alert. Only use LAN destinations
+// from this server's validated inventory. This never verifies a route.
+pub(super) fn request_access(inventory: &super::Inventory) {
+    use socket2::{Domain, Socket, Type};
+    for addr in &inventory.addresses {
+        if !super::lan(addr.ip()) {
+            continue;
+        }
+        let peer = socket2::SockAddr::from(*addr);
+        if let Ok(socket) = Socket::new(Domain::for_address(*addr), Type::DGRAM, None) {
+            let _ = socket.connect(&peer);
+        }
+    }
+}
+
 pub(super) async fn denied(address: SocketAddr) -> bool {
     tokio::task::spawn_blocking(move || {
         let ip = CString::new(address.ip().to_string()).unwrap();

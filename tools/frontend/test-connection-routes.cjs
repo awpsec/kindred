@@ -102,7 +102,12 @@ const {server, token} = require('./fixtures/desktop.cjs');
     ]) {
       await report(code,label);
       assert.equal(await privacy.count(), 0);
-      assert.doesNotMatch(await group.textContent(), /Internal native error|Local Network/);
+      assert.doesNotMatch(await group.textContent(), /Internal native error|Local Network off/);
+      if (['accessDenied','noRoute'].includes(code)) {
+        assert.match(await group.getByRole('status').textContent(), /missing, click \+ and choose Kindred from Applications/);
+      } else {
+        assert.doesNotMatch(await group.textContent(), /Local Network/);
+      }
     }
     await page.setViewportSize({width:345,height:695});
     await page.evaluate(() => {

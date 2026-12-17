@@ -3036,7 +3036,7 @@ async function settingsNetwork(revision) {
   list.setAttribute('aria-label','Routes to this server');
   group.body.append(origin,list);
   const mac=window.__KINDRED_DESKTOP?.platform==='macos';
-  const directions='In System Settings → Privacy & Security → Local Network, turn on Kindred.';
+  const directions='In System Settings → Privacy & Security → Local Network, turn on Kindred. If it’s missing, click + and choose Kindred from Applications.';
   const fallback='Couldn’t open System Settings. '+directions;
   let returning=false,openFailed=false;
   const privacy=button('Open Privacy & Security',async()=>{
@@ -3108,8 +3108,8 @@ async function settingsNetwork(revision) {
     }else if(failed.some(r=>r.failure==='tls')){
       hint='Kindred couldn’t verify the HTTPS connection. Check the server name and certificate.';
     }else if(local.length&&local.every(r=>r.state==='unreachable')){
-      if(mac&&local.every(r=>!r.failure)){
-        hint+=' On the same network as the server? Check Kindred in System Settings → Privacy & Security → Local Network.';
+      if(mac&&local.every(r=>!r.failure||r.failure==='accessDenied'||r.failure==='noRoute')){
+        hint+=' On the same network as the server? '+directions;
       }else if(local.some(r=>r.failure==='accessDenied')){
         hint='Check whether your network settings or firewall allow Kindred to reach the server.';
       }else if(local.some(r=>r.failure==='refused'||r.failure==='http')){
