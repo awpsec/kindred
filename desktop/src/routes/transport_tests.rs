@@ -33,8 +33,8 @@ async fn healthy_lan_wins_over_faster_tailnet_without_churn_between_lan_peers() 
     let r = router();
     let id = uuid::Uuid::new_v4().to_string();
     assert!(r.install(routes(&id, vec![tail, wifi, wired])).await);
-    let fast = Some(Duration::from_millis(1));
-    let slow = Some(Duration::from_millis(450));
+    let fast = Ok(Duration::from_millis(1));
+    let slow = Ok(Duration::from_millis(450));
     {
         let mut state = r.state.lock().await;
         assert!(state.record(tail, fast));
@@ -56,12 +56,39 @@ async fn healthy_lan_wins_over_faster_tailnet_without_churn_between_lan_peers() 
         assert_eq!(row["state"], status);
     }
     let mut state = r.state.lock().await;
-    assert!(state.record(wired, None));
+    assert!(state.record(wired, Err(Failure::Timeout)));
     assert_eq!(state.active, Some(wifi));
-    assert!(state.record(wifi, None));
+    assert!(state.record(wifi, Err(Failure::NoRoute)));
     assert_eq!(state.active, Some(tail));
+    assert!(state.due(&wired) && state.due(&wifi));
+    drop(state);
+    let rows = r.rows().await;
+    assert_eq!(rows[0]["failure"], "noRoute");
+    assert_eq!(rows[1]["failure"], "timeout");
+    let mut state = r.state.lock().await;
     assert!(state.record(wired, slow));
     assert_eq!(state.active, Some(wired));
+    assert!(!state.due(&wifi));
+    drop(state);
+    assert!(r.rows().await[0]["failure"].is_null());
+}
+
+#[test]
+fn socket_errors_never_imply_a_mac_privacy_decision() {
+    for (kind, label) in [
+        (io::ErrorKind::HostUnreachable, "noRoute"),
+        (io::ErrorKind::NetworkUnreachable, "noRoute"),
+        (io::ErrorKind::PermissionDenied, "accessDenied"),
+        (io::ErrorKind::TimedOut, "timeout"),
+        (io::ErrorKind::ConnectionRefused, "refused"),
+        (io::ErrorKind::Other, "connection"),
+    ] {
+        let error = io::Error::new(kind, "private transport details");
+        assert_eq!(
+            serde_json::to_value(Failure::socket(&error)).unwrap(),
+            label
+        );
+    }
 }
 
 #[tokio::test]
@@ -83,8 +110,8 @@ async fn retiring_a_dns_peer_notifies_even_when_lan_stays_active() {
     assert!(r.install(routes(&id, vec![old, lan])).await);
     {
         let mut state = r.state.lock().await;
-        assert!(state.record(old, Some(Duration::from_millis(1))));
-        assert!(state.record(lan, Some(Duration::from_millis(80))));
+        assert!(state.record(old, Ok(Duration::from_millis(1))));
+        assert!(state.record(lan, Ok(Duration::from_millis(80))));
         assert_eq!(state.active, Some(lan));
     }
     // Learning a better path must leave the existing stream alone.
@@ -110,7 +137,7 @@ async fn cold_start_rechecks_cached_paths_after_hostname_failure() {
     {
         let mut state = r.state.lock().await;
         state.inventory = routes(&uuid::Uuid::new_v4().to_string(), vec![address]);
-        state.record(address, None);
+        state.record(address, Err(Failure::NoRoute));
         state.last_check = Some(Instant::now());
     }
     let dialer = r.clone();
@@ -123,7 +150,7 @@ async fn cold_start_rechecks_cached_paths_after_hostname_failure() {
         r.state
             .lock()
             .await
-            .record(address, Some(Duration::from_millis(1)))
+            .record(address, Ok(Duration::from_millis(1)))
     );
     r.checked.send_replace(());
     let (stream, _) = timeout(Duration::from_secs(2), dial)
@@ -333,6 +360,43 @@ mod tls {
     }
 
     #[tokio::test]
+    async fn last_path_lost_rechecks_skipped_standby_before_dns() {
+        let (ca, tls) = fixture();
+        let id = uuid::Uuid::new_v4().to_string();
+        let (a, first, _) = endpoint(tls.clone(), id.clone(), "first").await;
+        let (b, second, _) = endpoint(tls, id.clone(), "backup").await;
+        let mut r = router();
+        r.test_ca = Some(ca);
+        let r = Arc::new(r);
+        {
+            let mut state = r.state.lock().await;
+            state.inventory = routes(&id, vec![a, b]);
+            state.record(a, Ok(Duration::from_millis(5)));
+            state.record(b, Err(Failure::Timeout));
+            assert!(!state.due(&b));
+        }
+        r.foreground.store(true, Ordering::Relaxed);
+        first.abort();
+        let _ = first.await;
+        r.check_paths(false).await;
+        assert!(!r.state.lock().await.can_dial());
+        assert_eq!(
+            r.rows()
+                .await
+                .iter()
+                .find(|row| row["address"] == a.to_string())
+                .unwrap()["failure"],
+            "refused"
+        );
+        timeout(Duration::from_secs(1), r.check_now.notified())
+            .await
+            .unwrap();
+        r.check_paths(true).await;
+        assert_eq!(r.state.lock().await.active, Some(b));
+        second.abort();
+    }
+
+    #[tokio::test]
     async fn verified_routes_survive_dns_loss_and_fail_over_without_replaying_writes() {
         let (ca, tls) = fixture();
         let id = uuid::Uuid::new_v4().to_string();
@@ -345,10 +409,10 @@ mod tls {
         r.proxy = format!("http://{}", listener.local_addr().unwrap())
             .parse()
             .unwrap();
-        assert!(!r.probe(a, &id).await, "untrusted TLS");
+        assert_eq!(r.probe(a, &id).await, Err(Failure::Tls));
         r.test_ca = Some(ca.clone());
-        assert!(!r.probe(wrong, &id).await, "different installation");
-        assert!(r.probe(a, &id).await);
+        assert_eq!(r.probe(wrong, &id).await, Err(Failure::Identity));
+        assert_eq!(r.probe(a, &id).await, Ok(()));
         // Inject loopback only in the test, below production inventory validation.
         assert!(r.install(routes(&id, vec![wrong, a])).await);
         let router = Arc::new(r);

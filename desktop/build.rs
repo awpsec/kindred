@@ -16,6 +16,14 @@ fn main() {
         );
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/routes/mac_network.m");
+        cc::Build::new()
+            .file("src/routes/mac_network.m")
+            .flag("-fobjc-arc")
+            .flag("-fblocks")
+            .compile("kindred_mac_network");
+        println!("cargo:rustc-link-lib=framework=Network");
+        println!("cargo:rustc-link-lib=framework=AppKit");
         let out = std::env::var("OUT_DIR").expect("Build output directory");
         let target = std::env::var("TARGET").expect("Build target");
         assert!(std::process::Command::new("python3")
@@ -68,6 +76,7 @@ fn main() {
             "window_action",
             "start_desktop",
             "connection_routes",
+            "open_local_network_settings",
             "notification_status",
             "wake_notifications",
             "take_notification_open",

@@ -2019,6 +2019,7 @@ version = "0.93.2"
 dependencies = [
  "base64 0.22.1",
  "brotli-decompressor",
+ "cc",
  "fs2",
  "gtk",
  "libc",

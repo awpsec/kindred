@@ -1541,6 +1541,7 @@ dialog.composer-model-picker::backdrop{background:#0002;backdrop-filter:none}
 .connection-routes .route-latency{font-size:var(--every-time);font-variant-numeric:tabular-nums}
 .connection-routes .route-latency:empty{display:none}
 .connection-routes .settings-group-note{font-size:var(--every-label);line-height:1.5}
+.connection-routes .route-settings{max-width:100%;margin:10px 3px 0;font-size:var(--every-label)}
 .connection-routes .icon-button.is-busy>.icon{visibility:hidden}
 @container routes (max-width:22em){
   .connection-routes .route-row{grid-template-columns:18px minmax(0,1fr);align-items:start;column-gap:9px}

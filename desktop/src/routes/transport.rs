@@ -10,6 +10,7 @@ use tokio::{
 };
 
 const DIAL: Duration = Duration::from_millis(1500);
+const PROBE_TIMEOUT: Duration = Duration::from_millis(2500);
 const CHECK: Duration = Duration::from_secs(3);
 const STANDBY: Duration = Duration::from_secs(15);
 const LAN_HEAD_START: Duration = Duration::from_millis(120);
@@ -17,10 +18,72 @@ const LAN_HEAD_START: Duration = Duration::from_millis(120);
 // None means the ordinary DNS route to the saved origin.
 type Target = Option<SocketAddr>;
 
+// Never pass request URLs, TLS details or response bodies to the WebView.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Failure {
+    #[cfg(target_os = "macos")]
+    LocalNetworkDenied,
+    AccessDenied,
+    NoRoute,
+    Refused,
+    Timeout,
+    Tls,
+    Http,
+    Identity,
+    Connection,
+}
+
+impl Failure {
+    fn socket(error: &io::Error) -> Self {
+        use io::ErrorKind::*;
+        match error.kind() {
+            PermissionDenied => Self::AccessDenied,
+            HostUnreachable | NetworkUnreachable | AddrNotAvailable => Self::NoRoute,
+            ConnectionRefused => Self::Refused,
+            TimedOut => Self::Timeout,
+            _ => Self::Connection,
+        }
+    }
+
+    fn request(error: reqwest::Error) -> Self {
+        use std::error::Error;
+        if error.is_timeout() {
+            return Self::Timeout;
+        }
+        let mut cause = error.source();
+        for _ in 0..16 {
+            let Some(current) = cause else { break };
+            if let Some(io) = current.downcast_ref::<io::Error>() {
+                let failure = Self::socket(io);
+                if failure != Self::Connection {
+                    return failure;
+                }
+            }
+            // rustls can be wrapped in an opaque connector or io error.
+            let message = current.to_string().to_ascii_lowercase();
+            if [
+                "certificate",
+                "tls",
+                "ssl",
+                "handshake",
+                "invalidcontenttype",
+            ]
+            .iter()
+            .any(|part| message.contains(part))
+            {
+                return Self::Tls;
+            }
+            cause = current.source();
+        }
+        Self::Connection
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Probe {
     checked: Instant,
-    latency: Option<Duration>,
+    outcome: Result<Duration, Failure>,
 }
 
 #[derive(Default)]
@@ -39,36 +102,62 @@ impl State {
     fn preferred(&self) -> Target {
         self.probes
             .iter()
-            .filter(|(_, p)| p.latency.is_some() && p.checked.elapsed() < STANDBY + CHECK + DIAL)
+            .filter(|(_, p)| {
+                p.outcome.is_ok() && p.checked.elapsed() < STANDBY + CHECK + PROBE_TIMEOUT
+            })
             // Preserve a healthy path within a tier. A small latency change
             // between wired and wireless addresses must not restart chat.
             .min_by_key(|(addr, p)| {
                 (
                     !lan(addr.ip()),
                     self.active != Some(**addr),
-                    p.latency,
+                    p.outcome.ok(),
                     **addr,
                 )
             })
             .map(|(addr, _)| *addr)
     }
 
-    fn record(&mut self, address: SocketAddr, latency: Option<Duration>) -> bool {
+    fn record(&mut self, address: SocketAddr, outcome: Result<Duration, Failure>) -> bool {
         self.probes.insert(
             address,
             Probe {
                 checked: Instant::now(),
-                latency,
+                outcome,
             },
         );
         let previous = self.active;
         self.active = self.preferred();
-        let retired = latency.is_none()
+        let retired = outcome.is_err()
             && self
                 .tunnels
                 .remove(&address)
                 .is_some_and(|tx| tx.receiver_count() != 0);
         retired || previous != self.active
+    }
+
+    fn due(&self, addr: &SocketAddr) -> bool {
+        let Some(probe) = self.probes.get(addr) else {
+            return true;
+        };
+        let Some(active) = self.active else {
+            return true;
+        };
+        // A transiently unavailable LAN is a preferred candidate, not a
+        // healthy standby. Try again next round while using the VPN. Leave
+        // explicit denials and identity failures on the slower schedule.
+        active == *addr
+            || self.tunnels.contains_key(addr)
+            || probe.checked.elapsed() >= STANDBY
+            || (lan(addr.ip())
+                && !lan(active.ip())
+                && matches!(
+                    probe.outcome,
+                    Err(Failure::NoRoute
+                        | Failure::Timeout
+                        | Failure::Connection
+                        | Failure::Refused)
+                ))
     }
 
     fn can_dial(&self) -> bool {
@@ -191,17 +280,18 @@ impl Router {
                 let probe = state
                     .probes
                     .get(&address)
-                    .filter(|p| p.checked.elapsed() < STANDBY + CHECK + DIAL);
+                    .filter(|p| p.checked.elapsed() < STANDBY + CHECK + PROBE_TIMEOUT);
                 let status = match probe {
                     None => "checking",
-                    Some(p) if p.latency.is_none() => "unreachable",
+                    Some(p) if p.outcome.is_err() => "unreachable",
                     _ if state.active == Some(address) => "active",
                     _ => "ready",
                 };
                 rows.push(serde_json::json!({
                     "kind": if lan(address.ip()) {"lan"} else {"tailscale"},
                     "address": address.to_string(), "state": status,
-                    "latencyMs": probe.and_then(|p| p.latency).map(|d| d.as_millis().max(1)),
+                    "failure": probe.and_then(|p| p.outcome.err()),
+                    "latencyMs": probe.and_then(|p| p.outcome.ok()).map(|d| d.as_millis().max(1)),
                 }));
             }
         }
@@ -219,11 +309,14 @@ impl Router {
         let capacity = Arc::new(Semaphore::new(64));
         let monitor = self.clone();
         tokio::spawn(async move {
+            let mut next = Instant::now() + CHECK;
             loop {
+                // Bound the interval between rounds even when a peer times out.
                 let force = tokio::select! {
                     _ = monitor.check_now.notified() => true,
-                    _ = sleep(CHECK) => false,
+                    _ = tokio::time::sleep_until(next) => false,
                 };
+                next = Instant::now() + CHECK;
                 monitor.check_paths(force).await;
             }
         });
@@ -243,16 +336,15 @@ impl Router {
         }
     }
 
-    async fn probe(&self, address: SocketAddr, id: &str) -> bool {
+    async fn probe(&self, address: SocketAddr, id: &str) -> Result<(), Failure> {
         let mut url = self.origin.clone();
         url.set_path("/health");
-        if url.set_port(Some(address.port())).is_err() {
-            return false;
-        }
+        url.set_port(Some(address.port()))
+            .map_err(|_| Failure::Connection)?;
         let builder = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(DIAL)
+            .timeout(PROBE_TIMEOUT)
             .resolve(url.domain().unwrap(), address);
         #[cfg(test)]
         let builder = if let Some(ca) = &self.test_ca {
@@ -260,29 +352,33 @@ impl Router {
         } else {
             builder
         };
-        let Ok(client) = builder.build() else {
-            return false;
-        };
+        let client = builder.build().map_err(Failure::request)?;
         // No token, cookies or redirects. Keep the original SNI and Host even
         // when the advertised service listens on another private port.
-        client
+        let response = client
             .get(url)
             .header(reqwest::header::HOST, &self.authority)
             .send()
             .await
-            .is_ok_and(|r| {
-                r.status() == reqwest::StatusCode::OK
-                    && r.headers()
-                        .get("x-kindred-server-id")
-                        .is_some_and(|h| h == id)
-            })
+            .map_err(Failure::request)?;
+        if response.status() != reqwest::StatusCode::OK {
+            return Err(Failure::Http);
+        }
+        if !response
+            .headers()
+            .get("x-kindred-server-id")
+            .is_some_and(|h| h == id)
+        {
+            return Err(Failure::Identity);
+        }
+        Ok(())
     }
 
     // One set of probes per origin, outside the state lock. Publish each
     // successful route immediately and let the other probes finish, so the
     // standby is known before the VPN disappears. Only probe advertised peers.
     async fn check_paths(self: &Arc<Self>, force: bool) {
-        let (revision, id, addresses) = {
+        let (revision, id, addresses, partial) = {
             let mut state = self.state.lock().await;
             state.tunnels.retain(|_, tx| tx.receiver_count() > 0);
             if !force
@@ -298,22 +394,14 @@ impl Router {
                 .addresses
                 .iter()
                 .copied()
-                .filter(|addr| {
-                    force
-                        || state.active.is_none()
-                        || state.active == Some(*addr)
-                        || state.tunnels.contains_key(addr)
-                        || state
-                            .probes
-                            .get(addr)
-                            .is_none_or(|p| p.checked.elapsed() >= STANDBY)
-                })
+                .filter(|addr| force || state.due(addr))
                 .collect::<Vec<_>>();
+            let partial = addresses.len() < inv.addresses.len();
             let id = inv.server_id.clone();
             // An earlier all-failed result cannot authorize DNS fallback
             // while the current round is still finding a working path.
             state.last_check = None;
-            (state.revision, id, addresses)
+            (state.revision, id, addresses, partial)
         };
         let mut checks = JoinSet::new();
         let has_lan = addresses.iter().any(|a| lan(a.ip()));
@@ -322,8 +410,23 @@ impl Router {
             let id = id.clone();
             checks.spawn(async move {
                 let start = Instant::now();
-                let rtt = router.probe(address, &id).await.then(|| start.elapsed());
-                if has_lan && !lan(address.ip()) && rtt.is_some() {
+                let rtt = router.probe(address, &id).await.map(|_| start.elapsed());
+                #[cfg(target_os = "macos")]
+                let rtt = if lan(address.ip())
+                    && matches!(
+                        rtt,
+                        Err(Failure::NoRoute
+                            | Failure::AccessDenied
+                            | Failure::Connection
+                            | Failure::Timeout)
+                    )
+                    && super::mac_network::denied(address).await
+                {
+                    Err(Failure::LocalNetworkDenied)
+                } else {
+                    rtt
+                };
+                if has_lan && !lan(address.ip()) && rtt.is_ok() {
                     sleep(LAN_HEAD_START.saturating_sub(start.elapsed())).await;
                 }
                 (address, rtt)
@@ -346,6 +449,12 @@ impl Router {
         }
         let mut state = self.state.lock().await;
         if state.revision == revision {
+            // If the last usable path died in a partial round, the previously
+            // failed standbys may be back. Verify them before falling back to DNS.
+            if partial && state.active.is_none() {
+                self.recheck();
+                return;
+            }
             state.last_check = Some(Instant::now());
             self.checked.send_replace(());
         }
@@ -449,7 +558,7 @@ impl Router {
                     // A dial raced a probe. Invalidate that batch and immediately
                     // use a verified standby without waiting on the failed peer.
                     state.revision += 1;
-                    if state.record(addr, None) {
+                    if state.record(addr, Err(Failure::socket(&e))) {
                         self.changed.notify_one();
                     }
                     state.last_check = None;

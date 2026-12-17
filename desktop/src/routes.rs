@@ -1,6 +1,8 @@
 //! Keep the WebView, cookies, IPC permissions and native clients on one HTTPS
 //! origin. Only the TCP destination changes. The local listener accepts CONNECT
 //! for that origin alone and never terminates TLS or replays HTTP requests.
+#[cfg(target_os = "macos")]
+mod mac_network;
 mod transport;
 
 use crate::{desktop::Desktop, local_files, profiles};
@@ -229,6 +231,27 @@ pub(crate) fn resumed(app: &tauri::AppHandle) {
     }
 }
 
+// Only a fixed System Settings pane can be opened, never an arbitrary scheme.
+#[tauri::command]
+pub async fn open_local_network_settings(
+    window: crate::surface::Surface,
+    state: tauri::State<'_, Desktop>,
+) -> Result<(), String> {
+    crate::desktop::trusted(&window, &state)?;
+    if state.session_token().is_empty() {
+        return Err("Sign in to view routes.".into());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        open::that_detached(
+            "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension",
+        )
+        .map_err(|_| "Open Privacy & Security in System Settings.".to_owned())
+    }
+    #[cfg(not(target_os = "macos"))]
+    Err("Local Network settings are only available on macOS.".into())
+}
+
 // Only the signed-in main view can ask about its own server. No arbitrary
 // host, address, token or proxy configuration crosses the command boundary.
 #[tauri::command]
@@ -308,6 +331,10 @@ pub(crate) fn start(app: tauri::AppHandle, url: &Url) -> Option<Url> {
             initial.clone(),
         )),
     });
+    #[cfg(target_os = "macos")]
+    if router.is_some() {
+        mac_network::watch(app.clone());
+    }
     if let Some(listener) = router.clone() {
         let handle = app.clone();
         tauri::async_runtime::spawn(async move {

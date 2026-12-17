@@ -20,11 +20,17 @@ const {server, token} = require('./fixtures/desktop.cjs');
       window.__KINDRED_DESKTOP = {platform:'macos'};
       if (location.search !== '?legacy') window.__KINDRED_CONNECTION_ROUTES = true;
       window.calls = [];
+      window.settingsCalls = [];
       window.snapshot = {origin:'https://kindred.example.test', discovery:'current', routes:[
         {kind:'lan', address:'192.168.1.5:443', state:'active', latencyMs:0},
         {kind:'tailscale', address:'100.64.2.5:443', state:'ready', latencyMs:18},
       ]};
       window.__TAURI__ = {core:{invoke:async (command, args) => {
+        if (command === 'open_local_network_settings') {
+          settingsCalls.push(args);
+          if (window.failOpen) throw new Error('Internal native error');
+          return null;
+        }
         if (command !== 'connection_routes') return null;
         calls.push(args);
         if (window.failRead) throw new Error('Internal native error');
@@ -39,7 +45,9 @@ const {server, token} = require('./fixtures/desktop.cjs');
     const tab = page.locator('#settings-nav [data-settings-page=network]');
     const group = page.locator('#settings-content .connection-routes');
     const rows = group.locator('.route-row');
+    const privacy = group.getByRole('button',{name:'Open Privacy & Security'});
     const count = () => page.evaluate(() => calls.length);
+    const forced = () => page.evaluate(() => calls.filter(c => c.refresh).length);
     const open = async suffix => {
       await page.goto(origin + suffix);
       await page.locator('#identity-button').click();
@@ -58,7 +66,7 @@ const {server, token} = require('./fixtures/desktop.cjs');
     assert.deepEqual(await rows.locator('code').allTextContents(), ['192.168.1.5:443','100.64.2.5:443']);
     assert.deepEqual(await rows.locator('.route-state').allTextContents(), ['In use','Ready']);
     assert.deepEqual(await rows.locator('.route-latency').allTextContents(), ['0 ms','18 ms']);
-    assert.deepEqual(await page.evaluate(() => calls[0]), {refresh:false});
+    assert.deepEqual(await page.evaluate(() => calls[0]), {refresh:true});
     assert.doesNotMatch(await group.getByRole('status').textContent(), /Local Network/);
 
     // Poll without any bridge event. A later event must also update the visible routes immediately.
@@ -76,6 +84,26 @@ const {server, token} = require('./fixtures/desktop.cjs');
     assert.match(await group.getByRole('status').textContent(), /saved routes/i);
     assert.match(await group.getByRole('status').textContent(), /Privacy & Security → Local Network/);
 
+    assert.equal(await forced(), 1);
+    assert.equal(await privacy.count(), 0);
+
+    // Sanitize diagnostics and update a row even if its underlying state stays the same.
+    const report = async (failure,label) => {
+      await page.evaluate(code => {
+        snapshot.routes[0].failure = code;
+        window.dispatchEvent(new Event('kindred-routes-updated'));
+      },failure);
+      await rows.first().getByText(label,{exact:true}).waitFor({timeout:1800});
+    };
+    for (const [code,label] of [
+      ['accessDenied','Access denied'], ['noRoute','No route'], ['timeout','Timed out'],
+      ['tls','HTTPS failed'], ['identity','Unverified server'], ['connection','Connection failed'],
+      ['Internal native error','Unreachable'], ['refused','Connection refused'],
+    ]) {
+      await report(code,label);
+      assert.equal(await privacy.count(), 0);
+      assert.doesNotMatch(await group.textContent(), /Internal native error|Local Network/);
+    }
     await page.setViewportSize({width:345,height:695});
     await page.evaluate(() => {
       document.documentElement.dataset.theme = 'light';
@@ -84,8 +112,40 @@ const {server, token} = require('./fixtures/desktop.cjs');
       window.dispatchEvent(new Event('kindred-routes-updated'));
     });
     await group.getByText(/fd00/).waitFor({timeout:1800});
+    await report('http','Health check failed');
     assert(await group.evaluate(el => [...el.querySelectorAll('.route-row,code,.route-status,.route-origin')]
       .every(n => n.scrollWidth <= n.clientWidth + 1 && n.getBoundingClientRect().right <= innerWidth)));
+
+    // macOS confirmed a Local Network denial. Only explicit clicks open System Settings.
+    await report('localNetworkDenied','Local Network off');
+    await privacy.waitFor();
+    assert.match(await group.getByRole('status').textContent(), /Privacy & Security → Local Network, turn on Kindred/);
+    assert.deepEqual(await page.evaluate(() => settingsCalls), []);
+    assert(await privacy.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
+    await privacy.click();
+    assert.deepEqual(await page.evaluate(() => settingsCalls), [{}]);
+    await page.evaluate(() => {
+      snapshot.routes[0].state = 'active';
+      snapshot.routes[1].state = 'ready';
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('kindred-desktop-resume'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await rows.first().getByText('In use').waitFor({timeout:1800});
+    assert.equal(await forced(), 2);
+    assert.equal(await privacy.count(), 0);
+    assert.doesNotMatch(await group.getByRole('status').textContent(), /Local Network/);
+
+    // If the OS could not open Settings, keep plain instructions and suppress repeat actions.
+    await page.evaluate(() => {snapshot.routes[0].state = 'unreachable'; window.failOpen = true;});
+    await report('localNetworkDenied','Local Network off');
+    await privacy.click();
+    await group.getByText(/Couldn’t open System Settings/).waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event('kindred-routes-updated')));
+    assert.equal(await privacy.count(), 0);
+    assert.match(await group.getByRole('status').textContent(), /Privacy & Security → Local Network, turn on Kindred/);
+    assert.doesNotMatch(await group.textContent(), /Internal native error/);
+    assert.deepEqual(await page.evaluate(() => settingsCalls), [{},{}]);
 
     // A delayed read cannot overwrite a manual refresh or paint into a different page.
     const delayRead = async () => {
@@ -103,7 +163,7 @@ const {server, token} = require('./fixtures/desktop.cjs');
     });
     await group.getByRole('button',{name:'Refresh routes'}).click();
     await group.getByText('Server name').waitFor();
-    assert.deepEqual(await page.evaluate(() => calls.filter(c => c.refresh)), [{refresh:true}]);
+    assert.equal(await forced(), 3);
     await page.evaluate(() => window.resumeRead());
     assert.equal(await rows.count(), 1);
     assert.equal(await rows.locator('.route-state').textContent(), 'Unverified');
@@ -134,9 +194,20 @@ const {server, token} = require('./fixtures/desktop.cjs');
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     assert.equal(await count(), closed+1);
     assert.deepEqual(await page.evaluate(() => calls.at(-1)), {refresh:true});
+    // A Mac-specific Settings action must never appear on other platforms.
+    await page.setViewportSize({width:1100,height:800});
+    await open('/');
+    await page.evaluate(() => {
+      window.__KINDRED_DESKTOP.platform = 'windows';
+      Object.assign(snapshot.routes[0], {state:'unreachable',failure:'localNetworkDenied',latencyMs:null});
+    });
+    await tab.click();
+    await group.getByText('Access denied').waitFor();
+    assert.equal(await privacy.count(), 0);
+    assert.doesNotMatch(await group.getByRole('status').textContent(), /System Settings/);
     assert.deepEqual(configRequests, []);
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({passed:true,engine:engine.name(),polling:true,routeSwitch:true,staleReadsIgnored:true,legacyHidden:true}));
+    console.log(JSON.stringify({passed:true,engine:engine.name(),polling:true,routeSwitch:true,diagnostics:true,macPrivacy:true,staleReadsIgnored:true,legacyHidden:true}));
   } finally {
     await browser.close();
     server.closeAllConnections();

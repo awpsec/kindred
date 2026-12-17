@@ -3035,11 +3035,35 @@ async function settingsNetwork(revision) {
   note.setAttribute('role','status');
   list.setAttribute('aria-label','Routes to this server');
   group.body.append(origin,list);
-  group.root.append(note);
+  const mac=window.__KINDRED_DESKTOP?.platform==='macos';
+  const directions='In System Settings → Privacy & Security → Local Network, turn on Kindred.';
+  const fallback='Couldn’t open System Settings. '+directions;
+  let returning=false,openFailed=false;
+  const privacy=button('Open Privacy & Security',async()=>{
+    if(!current()||privacy.hidden)return;
+    returning=true;
+    try{await settingsWait(nativeInvoke('open_local_network_settings'),'Settings did not open.');}
+    catch{
+      returning=false;
+      if(!current()||privacy.hidden)return;
+      openFailed=true;
+      privacy.hidden=true;
+      note.textContent=fallback;
+    }
+  },'outline-button route-settings','external');
+  privacy.hidden=true;
+  group.root.append(note,privacy);
   $('settings-content').replaceChildren(group.root);
 
   const kinds={lan:['network','LAN'],tailscale:['lock','Tailscale'],hostname:['link','Server name']};
   const states={active:'In use',ready:'Ready',unreachable:'Unreachable',checking:'Checking',unverified:'Unverified'};
+  // Native probes only report a category. Unknown or older results stay generic.
+  const failures=new Map([
+    ['localNetworkDenied',mac?'Local Network off':'Access denied'],['accessDenied','Access denied'],
+    ['noRoute','No route'],['refused','Connection refused'],['timeout','Timed out'],
+    ['tls','HTTPS failed'],['http','Health check failed'],['identity','Unverified server'],
+    ['connection','Connection failed'],
+  ]);
   const hints={
     pending:'Looking for private routes…',
     current:'Kindred prefers LAN when available and switches routes automatically.',
@@ -3051,7 +3075,7 @@ async function settingsNetwork(revision) {
   function render({origin:server,discovery,routes}){
     if(origin.textContent!==server)origin.textContent=server;
     // Keep selectable addresses and live labels stable across latency updates.
-    routes.forEach(({kind,address,state,latencyMs},index)=>{
+    routes.forEach(({kind,address,state,latencyMs,failure},index)=>{
       const [symbol,label]=kinds[kind];
       let row=list.children[index];
       if(row?.dataset.kind!==kind||row.querySelector('code').textContent!==address){
@@ -3063,18 +3087,36 @@ async function settingsNetwork(revision) {
         if(row)row.replaceWith(next);else list.append(next);
         row=next;
       }
-      if(row.dataset.state!==state){
-        row.dataset.state=state;
-        row.querySelector('.route-state').textContent=states[state];
-      }
+      if(row.dataset.state!==state)row.dataset.state=state;
+      const status=row.querySelector('.route-state');
+      const message=state==='unreachable'?failures.get(failure)||states.unreachable:states[state];
+      if(status.textContent!==message)status.textContent=message;
       const time=row.querySelector('.route-latency'),text=Number.isFinite(latencyMs)?latencyMs+' ms':'';
       if(time.textContent!==text)time.textContent=text;
     });
     while(list.children.length>routes.length)list.lastElementChild.remove();
     let hint=hints[discovery]||hints.unavailable;
     const local=routes.filter(r=>r.kind==='lan');
-    if(window.__KINDRED_DESKTOP?.platform==='macos'&&local.length&&local.every(r=>r.state==='unreachable')){
-      hint+=' On the same network as the server? Check Kindred in System Settings → Privacy & Security → Local Network.';
+    const failed=routes.filter(r=>r.state==='unreachable');
+    const denied=mac&&failed.some(r=>r.kind==='lan'&&r.failure==='localNetworkDenied');
+    if(!denied)openFailed=false;
+    privacy.hidden=!denied||openFailed;
+    if(denied){
+      hint=openFailed?fallback:directions;
+    }else if(failed.some(r=>r.failure==='identity')){
+      hint='Kindred couldn’t verify the server’s identity and won’t use that route.';
+    }else if(failed.some(r=>r.failure==='tls')){
+      hint='Kindred couldn’t verify the HTTPS connection. Check the server name and certificate.';
+    }else if(local.length&&local.every(r=>r.state==='unreachable')){
+      if(mac&&local.every(r=>!r.failure)){
+        hint+=' On the same network as the server? Check Kindred in System Settings → Privacy & Security → Local Network.';
+      }else if(local.some(r=>r.failure==='accessDenied')){
+        hint='Check whether your network settings or firewall allow Kindred to reach the server.';
+      }else if(local.some(r=>r.failure==='refused'||r.failure==='http')){
+        hint='Check that the server accepts LAN connections on the listed port. Kindred will keep trying.';
+      }else{
+        hint='Check that this device can reach the server on the same LAN. Kindred will keep trying.';
+      }
     }
     if(note.textContent!==hint)note.textContent=hint;
   }
@@ -3085,7 +3127,7 @@ async function settingsNetwork(revision) {
     if(!current()||document.hidden)return;
     const request=++sequence;
     let snapshot;
-    try{snapshot=await settingsWait(nativeInvoke('connection_routes',{refresh}),'Route check timed out.',12000);}
+    try{snapshot=await settingsWait(nativeInvoke('connection_routes',{refresh:refresh||request===1}),'Route check timed out.',12000);}
     catch{snapshot={origin:location.origin,discovery:'unavailable',routes:[]};}
     if(!current()||request!==sequence)return;
     render(snapshot);
@@ -3094,7 +3136,15 @@ async function settingsNetwork(revision) {
   const update=()=>void read();
   window.addEventListener('kindred-route-changed',update,{signal});
   window.addEventListener('kindred-routes-updated',update,{signal});
-  document.addEventListener('visibilitychange',update,{signal});
+  // A single trip to System Settings can fire all three return signals.
+  const resume=()=>{
+    if(!returning||!current()||document.hidden)return;
+    returning=false;
+    void read(true);
+  };
+  window.addEventListener('focus',resume,{signal});
+  window.addEventListener('kindred-desktop-resume',resume,{signal});
+  document.addEventListener('visibilitychange',()=>returning?resume():update(),{signal});
   signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
   await read();
 }
