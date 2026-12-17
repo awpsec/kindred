@@ -51,6 +51,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   count=1;history=false;run.status='completed';run.finished=now;run.output='Records checked.';await p.reload();await p.locator('[data-message="20"]').waitFor();
   if(width===390)assert.equal(await p.evaluate(()=>document.documentElement.dataset.mobile),'true','Completed brief history also exercises iOS rendering');
   assert.equal(await p.locator('.summary-progress').count(),0,'A brief completed task stays ordinary chat');
+  assert(await p.locator('[data-message="3"] > .chat-byline').isVisible(),'The first progress paragraph introduces the bot');
+  assert(await p.locator('[data-message="20"] > .chat-byline').isHidden(),'The final answer continues the same turn');
   assert.equal(await p.locator('.progress-update-time').count(),0,'Historical brief updates and final answers have no elapsed badge');
   assert.equal(await p.locator('[data-message="3"] .message-text-content').innerText(),'Verified record 1.');
   assert.deepEqual(errors,[]);await context.close();console.log(JSON.stringify({passed:true,engine,width,entrances:true,noReplay:true,draftCaret:true,scrollAnchor:true,bottomFollow:true,midflight,reducedMotion:true}));

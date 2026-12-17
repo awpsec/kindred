@@ -22,10 +22,30 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await page.goto(origin);await page.locator('.progress-commentary').first().waitFor();
   assert.equal(await page.locator('.summary-progress').count(),0);assert.equal(await page.locator('.progress-commentary:visible').count(),2);assert(await page.locator('.work-line').isVisible(),'brief work retains the normal live indicator');passed++;
   if(out)await page.screenshot({path:path.join(out,engine+'-brief-'+width+'-running.png')});
-  finished=true;await page.reload();await page.getByText('The mailbox review is complete.',{exact:true}).waitFor();assert.equal(await page.locator('.progress-commentary:visible').count(),2);assert.equal(await page.locator('.summary-progress').count(),0);passed++;
+  assert.equal(await page.locator('.in-chat-work .work-caption').innerText(),'Working','Active turn with a delayed activity poll');
+  const checkByline=async()=>{
+   for(const layout of ['thread','reader','dock']){
+    await page.evaluate(view=>KindredChatLayout.set(view),layout);
+    const lines=page.locator('#content > [data-run="short"] > .chat-byline:visible');
+    assert.equal(await lines.count(),layout==='reader'?0:1,layout+' byline count');
+    if(layout!=='reader'){
+     assert.equal(await lines.locator('strong').innerText(),'Piper');
+     assert.equal(await lines.locator('time').getAttribute('datetime'),new Date((now-60)*1000).toISOString());
+     assert(await lines.evaluate(n=>n.parentElement.dataset.message==='2'&&n.getBoundingClientRect().bottom<=n.parentElement.querySelector('.message-row').getBoundingClientRect().top+1),'Byline precedes the first inline update');
+    }
+    const offsets=await page.locator('#content > [data-run="short"] .message-row.assistant .message-bubble').evaluateAll(ns=>ns.map(n=>n.getBoundingClientRect().left));
+    assert(Math.max(...offsets)-Math.min(...offsets)<1,'Progress and answer align in '+layout);
+   }
+  };
+  await checkByline();
+  finished=true;await page.evaluate(()=>window.briefRefresh());await page.locator('[data-message="4"]').waitFor();await checkByline();
+  await page.reload();await page.getByText('The mailbox review is complete.',{exact:true}).waitFor();assert.equal(await page.locator('.progress-commentary:visible').count(),2);assert.equal(await page.locator('.summary-progress').count(),0);passed++;
+  await checkByline();
   if(out)await page.screenshot({path:path.join(out,engine+'-brief-'+width+'-completed.png')});
   await page.reload();await page.locator('.progress-commentary').first().waitFor();assert.equal(await page.locator('.summary-progress').count(),0);passed++;
   seconds=200;await page.reload();await page.locator('.summary-progress:not(.brief-progress)').waitFor();assert.equal(await page.locator('.summary-progress-author').innerText(),'Piper');passed++;
+  assert.equal(await page.locator('.task-commentary .chat-byline').count(),0);
+  assert(await page.locator('[data-message="4"] > .chat-byline').isVisible(),'A collapsed job leaves the final answer attributed');
   seconds=90;staged=true;await page.reload();await page.locator('.task-staged').waitFor();assert.equal(await page.locator('.brief-progress').count(),0);passed++;
   staged=false;mode='balanced';await page.reload();await page.locator('.message-bubble').filter({hasText:'Getting connector schemas.'}).waitFor();assert.equal(await page.locator('.summary-progress').count(),0);passed++;
   mode='summaries';quiet=true;await page.reload();await page.getByText('The mailbox review is complete.',{exact:true}).waitFor();assert.equal(await page.locator('.summary-progress').count(),0);passed++;

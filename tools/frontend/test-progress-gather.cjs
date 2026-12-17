@@ -32,13 +32,16 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   assert.notEqual(await background(),'rgba(0, 0, 0, 0)','Bubble preference still applies');
   await page.evaluate(()=>KindredBotMessageStyle.set('prose'));
   if(out)await page.screenshot({path:path.join(out,engine+'-'+width+'-inline.png')});
-  unrelated=true;otherCount=3;await page.evaluate(()=>window.gatherRefresh());assert.equal(await page.locator('.summary-progress').count(),0,'Separate tasks never combine their counts');passed++;otherCount=1;unrelated=false;await page.evaluate(()=>window.gatherRefresh());
+  unrelated=true;otherCount=3;await page.evaluate(()=>window.gatherRefresh());assert.equal(await page.locator('.summary-progress').count(),0,'Separate tasks never combine their counts');
+  assert.deepEqual(await page.locator('#content > .progress-commentary > .chat-byline:visible').evaluateAll(ns=>ns.map(n=>n.parentElement.dataset.message)),['3','18'],'Each distinct turn starts with its own byline');
+  passed++;otherCount=1;unrelated=false;await page.evaluate(()=>window.gatherRefresh());
   await page.locator('#prompt').fill('Keep this unsent draft');await page.evaluate(()=>{window.originalUpdates=[...document.querySelectorAll('.progress-commentary[data-progress-candidate="client-review"]')];window.gatherAnimations=[];});
   count=4;await page.evaluate(()=>window.gatherRefresh());await page.locator('[data-progress-group="client-review"]').waitFor();await page.waitForTimeout(300);
   if(out)await page.screenshot({path:path.join(out,engine+'-'+width+'-gathered.png')});
   attention=true;unrelated=true;await page.evaluate(()=>window.gatherRefresh());
   assert.equal(await page.locator('.summary-progress').count(),1);assert.equal(await page.locator('[data-task-commentary="client-review"]:visible').count(),0);assert(await page.getByText('A separate task update.',{exact:false}).isVisible());assert(await page.locator('[data-message="22"]').isVisible());assert(await page.locator('[data-message="human-task-review-login"]').getByRole('button',{name:'Take over',exact:true}).isVisible());assert.equal(await page.locator('#prompt').innerText(),'Keep this unsent draft');assert(await page.locator('#prompt').evaluate(n=>n===document.activeElement));
   assert(await page.evaluate(()=>originalUpdates.every(n=>n.isConnected)),'Existing commentary nodes survive gathering');
+  assert.equal(await page.locator('.task-commentary .chat-byline').count(),0,'Gathered rows drop their inline bylines');
   const animations=await page.evaluate(()=>gatherAnimations);assert(animations.length>0,'Live promotion animates');assert(animations.every(a=>a.frames.every(f=>Object.keys(f).every(k=>['opacity','transform'].includes(k)))),'Only compositor properties animate');passed++;
   if(out)await page.screenshot({path:path.join(out,engine+'-'+width+'-attention.png')});
   await page.locator('[data-progress-group="client-review"] summary').click();await page.getByText(texts[0],{exact:false}).waitFor();assert.equal(await page.locator('[data-task-commentary="client-review"]:visible').count(),4);passed++;

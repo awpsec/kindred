@@ -1003,6 +1003,7 @@ function queuedWork(botId,chatId) {
   const helping=helperWork(botId),starting=!pause&&!runs.some(active)&&!helping?.waiting&&!helping?.run.delegation.resuming?queued[0]:null;
   return {pause,starting,waiting:queued.filter(r=>r.id!==starting?.id&&(!chatId||r.chat_id===chatId)).length};
 }
+const WORKING_STATUS='Working',THINKING_STATUS='Thinking it through';
 function updateWorkLabel(label) {
   const a=state.activities[label.dataset.activityLabel]||{},r=reaction(label.dataset.activityLabel);
   const age=state.activityReadAt?(Date.now()-state.activityReadAt)/1000:0,stale=age>15;
@@ -1029,6 +1030,9 @@ function updateWorkLabel(label) {
   delete label.dataset.providerRetry;
   const delegation=delegationContext(run),helping=helperWork(label.dataset.activityLabel);
   let caption=pending?(queue.pause?'Waiting for control':starting?'Waiting to start':helping?.name?'Waiting for '+(state.bots.find(b=>b.id===run.bot_id)?.name||'this bot')+' to finish work for '+helping.name:'Waiting for the current task'):current?r.label:'Waiting for the current task';
+  // The running turn can arrive a poll before its activity. Avoid showing
+  // the idle avatar's fallback caption on an active reply.
+  if(current&&run?.status==='running'&&!a.label)caption=a.shape==='think'?THINKING_STATUS:WORKING_STATUS;
   if(run?.status==='awaiting_user'&&pendingHumanTask(run.bot_id)&&!pending)caption='Needs you';
   if(delegation)caption=delegation.caption+(!delegation.waiting&&!run.delegation.resuming&&caption&&!['Working','Idle','Resting'].includes(caption)?' · '+caption:'');
   const lost=activityConnectionLost();
@@ -1037,7 +1041,7 @@ function updateWorkLabel(label) {
   // Writing is provisional until a reply arrives. Do not surface a
   // speculative “Typing…” label between tool calls and the actual answer.
   const writing=current&&run?.status==='running'&&a.shape==='think'&&a.model_progress_state==='writing'&&!urgent;
-  if(writing)caption=label.querySelector('.work-caption')?.textContent||'Thinking it through';
+  if(writing)caption=label.querySelector('.work-caption')?.textContent||THINKING_STATUS;
   if(run?.status==='completed'&&run.output?.trim())caption=label.querySelector('.work-caption')?.textContent||'Preparing a response';
   settleWorkPresentation(label,lost?'Connection lost · last known: '+(caption||'Waiting to start'):caption,writing?(label.closest('[data-work-line]')?.dataset.phase||'dots'):thinking?'dots':'avatar',urgent);
   let timer=label.querySelector('.work-timer');
@@ -1311,7 +1315,9 @@ function botProgress(id,chatId){
   const needsYou=!!run&&!offline&&(run.status==='awaiting_user'||phase==='waiting for you');
   const review=needsYou||!!run&&!offline&&(run.status==='awaiting_approval'||phase==='awaiting approval');
   const live=!offline&&!review&&run?.status==='running'&&!delegation?.waiting&&phase!=='reconnecting';
-  return {label,run,thinking,needsYou,tone:review?'review':live?'working':'idle',
+  // The header and sidebar summarize ordinary work. Keep step descriptions
+  // in the transcript, and preserve handoffs and last-known connection details.
+  return {label:live&&!delegation?WORKING_STATUS:label,run,thinking,needsYou,tone:review?'review':live?'working':'idle',
     started:live&&current?(activity.run_created_at||activity.started_at):null};
 }
 function updateHeadingStatus(){
@@ -1324,7 +1330,7 @@ function updateHeadingStatus(){
     tone=progress.tone;
     if(tone==='working'){
       const minutes=progress.started?Math.floor((Date.now()/1000-progress.started)/60):0;
-      label='Working'+(minutes>0?' · '+minutes+' min':'');
+      label=WORKING_STATUS+(minutes>0?' · '+minutes+' min':'');
     }else if(tone==='review')label=progress.needsYou?'Needs you':'Needs review';
     else if(progress.run)label=progress.label[0].toUpperCase()+progress.label.slice(1);
   }else if(state.chat){
@@ -8873,6 +8879,9 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
       isUser = chat.shared?m.mine===true:m.sender === "user";
     const groupMessage=!isUser&&!chat.id.startsWith('dm-');
     if(groupMessage)group.classList.add('group-message');
+    // A separate bot turn can follow without an intervening user message.
+    const previousRun=area.lastElementChild?.dataset.run;
+    if(!groupMessage&&!isUser&&m.run_id&&previousRun&&m.run_id!==previousRun)previousSender=null;
     if(previousSender!==m.sender)sequenceAvatar=null;
     if (groupMessage && previousSender !== m.sender) {
       const who = node("div", "message-author");
@@ -8904,19 +8913,30 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
       row.append(bubble);
     } else row.append(markdown(m.text));
     const bubble=row.lastElementChild;
-    // Outcomes read as prose; progress, handoffs and decisions keep their own
-    // surfaces. Group-chat bylines and avatars remain in place.
-    if(!isUser&&['message','assistant','result','voice_recap'].includes(m.kind)&&(!isProgressMember(m)||m.progress?.phase==='final_answer'))group.classList.add('conversation-answer');
+    const commentary=!isUser&&m.kind==='assistant'&&isProgressMember(m);
     // Live previews keep their transcript ancestry and stay visible when text
     // updates gather. Reparenting an iframe reloads it even if its node survives.
-    if(!isUser&&m.kind==='assistant'&&isProgressMember(m)){group.classList.add('progress-commentary');group.dataset.progressCandidate=m.progress.group_id;if(summaries.get(m.progress.group_id)?.includes(m)&&!m.files?.length&&!bubble.querySelector('[data-shard-signature],[data-file-signature],[data-visual-signature],.chat-media,iframe,video,audio')){group.classList.add('task-commentary');group.dataset.taskCommentary=m.progress.group_id;const tracker=taskTrackers.get(m.progress.group_id);if(tracker)group.hidden=!tracker.querySelector('details').open;}if(group.classList.contains('task-commentary')){
-      // Elapsed time belongs to the expanded job timeline, not inline chat updates.
-      appendProgressTimestamp(bubble,m,entry,runs.find(r=>r.id===m.run_id)||state.details.get(m.run_id)?.run);
-      const stamp=bubble.querySelector('.progress-update-time');if(stamp)bubble.append(stamp);
-      const timeline=m.progress.activity?.timeline||summaries.get(m.progress.group_id)?.find(item=>item.progress?.activity?.timeline)?.progress.activity.timeline||[];
-      const run=runs.find(r=>r.id===m.run_id)||state.details.get(m.run_id)?.run;
-      const tools=taskUpdateTools(timeline.filter(item=>item.message_seq===m.seq),entry,m.progress.group_id+':'+m.seq,run?.progress_started||run?.created);if(tools)bubble.append(tools);
-    }}
+    if(commentary){
+      const key=m.progress.group_id,items=summaries.get(key);
+      group.classList.add('progress-commentary');
+      group.dataset.progressCandidate=key;
+      if(items?.includes(m)&&!m.files?.length&&!bubble.querySelector('[data-shard-signature],[data-file-signature],[data-visual-signature],.chat-media,iframe,video,audio')){
+        group.classList.add('task-commentary');
+        group.dataset.taskCommentary=key;
+        const tracker=taskTrackers.get(key);
+        if(tracker)group.hidden=!tracker.querySelector('details').open;
+        // Elapsed time belongs to the expanded job timeline, not inline chat updates.
+        appendProgressTimestamp(bubble,m,entry,statusRun);
+        const stamp=bubble.querySelector('.progress-update-time');if(stamp)bubble.append(stamp);
+        const timeline=m.progress.activity?.timeline||items.find(item=>item.progress?.activity?.timeline)?.progress.activity.timeline||[];
+        const tools=taskUpdateTools(timeline.filter(item=>item.message_seq===m.seq),entry,key+':'+m.seq,statusRun?.progress_started||statusRun?.created);
+        if(tools)bubble.append(tools);
+      }
+    }
+    // Inline updates start the same post as the reply. A long job owns its
+    // own byline, so its expanded notes must never hide the answer's author.
+    const inlineUpdate=commentary&&!groupMessage&&!group.classList.contains('task-commentary');
+    if(!isUser&&['message','assistant','result','voice_recap'].includes(m.kind)&&(!commentary||inlineUpdate))group.classList.add('conversation-answer');
     if(!isUser&&m.kind!=='question')foldLongMessage(bubble,String(m.seq),entry);
     if(m.reply_to)bubble.prepend(quotedMessage(chat.id,m.reply_to));
     if(m.reactions?.length)bubble.append(messageReactions(chat.id,m));
@@ -9219,7 +9239,10 @@ function preserveProgressCommentary(previous,next){
   if(!previous.matches('.progress-commentary')||!next.matches('.progress-commentary')||previous.dataset.message!==next.dataset.message||previous.dataset.progressCandidate!==next.dataset.progressCandidate)return false;
   if(previous.querySelector('[data-shard-signature],[data-file-signature],[data-visual-signature],.chat-media'))return false;
   previous.className=next.className;previous.hidden=next.hidden;
-  if(next.dataset.taskCommentary)previous.dataset.taskCommentary=next.dataset.taskCommentary;else delete previous.dataset.taskCommentary;
+  if(next.dataset.taskCommentary){
+    previous.dataset.taskCommentary=next.dataset.taskCommentary;
+    previous.querySelector(':scope > .chat-byline')?.remove();
+  }else delete previous.dataset.taskCommentary;
   return preserveOrdinaryMessage(previous,next);
 }
 function normalizeActionToolbar(copy){
@@ -9458,6 +9481,8 @@ function prepareProgressGather(target,desired,animate){
     const bounds=target.getBoundingClientRect();
     const visible=rows.slice(-3).filter(row=>row.textContent.length<=12000&&!row.querySelector('iframe,video,audio,img,canvas,[data-shard-signature],[data-file-signature],[data-visual-signature],.chat-media')).map(row=>{
       const ghost=row.cloneNode(true);
+      // The temporary copy no longer has the preceding post that hid its byline.
+      if(row.matches('.chat-post + .chat-post.same-author'))ghost.querySelector(':scope > .chat-byline')?.remove();
       if(row._progressArrival||row._replyArrival){
         const paint=row.querySelector(':scope > .message-row'),copy=ghost.querySelector(':scope > .message-row'),style=getComputedStyle(paint);
         copy.style.transform=style.transform;copy.style.opacity=style.opacity;

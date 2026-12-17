@@ -13,7 +13,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
    const now=Date.now(),run={id:'phase-test',bot_id:'piper',chat_id:'dm-piper',status:'running',created:now/1000};
    state.allRuns=[run];state.activities={piper:{run_id:run.id,status:'running',shape:'think'}};state.activityReadAt=now;
    const row=document.createElement('span');row.dataset.sidebarActivity='piper';row.dataset.idlePreview='Last answer';document.body.append(row);
-   const result=[],capture=name=>{updateSidebarActivity(row);result.push({name,text:row.textContent,dots:row.querySelectorAll('.sidebar-activity-dots').length,moving:!!row.querySelector('.is-moving')});};
+   const result=[],capture=name=>{updateSidebarActivity(row);result.push({name,text:row.querySelector('.sidebar-activity-label')?.textContent||row.textContent,dots:row.querySelectorAll('.sidebar-activity-dots').length,moving:!!row.querySelector('.is-moving')});};
    capture('reasoning');state.activities.piper.model_progress_state='writing';capture('streaming');delete state.activities.piper.model_progress_state;
    capture('reasoning again');state.activityReadAt=now-16000;capture('stale same label');state.activityReadAt=now;
    state.activities.piper.shape='read';capture('reading');state.activities.piper.shape='terminal';capture('command');
@@ -24,7 +24,11 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
    capture('restored');run.status='completed';capture('finished');row.remove();return result;
   });
   for(const r of states)assert.equal(r.dots,['reasoning','reasoning again','restored'].includes(r.name)?1:0,JSON.stringify(r));
-  assert.match(states.find(r=>r.name==='approval').text,/approval/);assert.match(states.find(r=>r.name==='reading').text,/reading/);assert.equal(states.at(-1).text,'Last answer');
+  assert.match(states.find(r=>r.name==='approval').text,/approval/);
+  for(const name of ['reasoning','streaming','reading','command','different run','restored']){
+   assert.equal(states.find(r=>r.name===name).text,'Working',name);
+  }
+  assert.equal(states.at(-1).text,'Last answer');
   assert.deepEqual(errors,[]);console.log(JSON.stringify({engine,states}));
  }finally{await browser.close();server.closeAllConnections();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close();});

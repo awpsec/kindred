@@ -19,6 +19,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await p.addInitScript(t=>sessionStorage.setItem('kindred-token',t),token);await p.goto(origin);await p.locator('.in-chat-work').waitFor();
   const refresh=()=>p.evaluate(()=>workRefresh()),phase=()=>p.locator('.in-chat-work').getAttribute('data-phase');
   assert.equal(await phase(),'dots');
+  assert.equal(await p.locator('.in-chat-work .work-caption').innerText(),'Thinking it through');
+  assert.equal(await p.locator('#heading-status').textContent(),'Working');
+  assert.equal(await p.locator('[data-sidebar-activity="piper"] .sidebar-activity-label').textContent(),'Working');
   await p.evaluate(()=>{window.originalWork=document.querySelector('.in-chat-work');window.originalSlot=originalWork.querySelector('.work-visual');window.originalAvatar=originalSlot.querySelector('.character');window.originalLabel=originalWork.querySelector('.work-label');});
   for(const mode of ['dock','thread','reader']){
     const result=await p.evaluate(mode=>{
