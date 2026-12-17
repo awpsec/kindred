@@ -17,11 +17,30 @@ fn main() {
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rerun-if-changed=src/routes/mac_network.m");
-        cc::Build::new()
+        let mut network = cc::Build::new();
+        network
             .file("src/routes/mac_network.m")
             .flag("-fobjc-arc")
             .flag("-fblocks")
             .compile("kindred_mac_network");
+        // Rust links with -nodefaultlibs. The Objective-C @available guards
+        // need the version checks from the same Clang runtime as the object.
+        let resources = network
+            .get_compiler()
+            .to_command()
+            .arg("-print-resource-dir")
+            .output()
+            .expect("Could not locate the macOS Clang resource directory");
+        assert!(resources.status.success(), "Clang resource lookup failed");
+        let resources = String::from_utf8(resources.stdout).expect("Invalid Clang resource path");
+        let runtime = std::path::Path::new(resources.trim()).join("lib/darwin");
+        assert!(
+            runtime.join("libclang_rt.osx.a").is_file(),
+            "Missing macOS Clang runtime in {}",
+            runtime.display()
+        );
+        println!("cargo:rustc-link-search=native={}", runtime.display());
+        println!("cargo:rustc-link-lib=static=clang_rt.osx");
         println!("cargo:rustc-link-lib=framework=Network");
         println!("cargo:rustc-link-lib=framework=AppKit");
         let out = std::env::var("OUT_DIR").expect("Build output directory");
