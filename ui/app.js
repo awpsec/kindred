@@ -2705,7 +2705,10 @@ function openComposerModelPicker(trigger) {
   if(!bot||!trigger.isConnected||document.querySelector('dialog[open]'))return;
   const original=JSON.stringify(modelSelection(bot));
   const [initialProvider,initialAccount]=modelSelection(bot);
+  // provider/account is the slot being browsed; pick is the slot whose model
+  // is chosen. Browsing never changes the choice: only a model click does.
   let provider=initialProvider,account=initialAccount,saving=false;
+  const pick={provider,account};
   let connected={accounts:[],pending:true},shown=[];
   const drafts=new Map(),chosenAccounts=new Map([[provider,account]]);
   const dialog=node('dialog','composer-model-picker'),body=node('div','model-picker-body');
@@ -2746,6 +2749,7 @@ function openComposerModelPicker(trigger) {
   footer.append(accounts,cancel,done);
   body.append(columns,error,footer);dialog.append(body);
   const current=()=>drafts.get(accountCacheKey(provider,account));
+  const picked=()=>drafts.get(accountCacheKey(pick.provider,pick.account));
   const term=()=>search.value.trim().toLowerCase();
   const selected=list=>list.querySelector('[aria-pressed=true]');
   const active=()=>dialog.open&&state.token===token;
@@ -2784,7 +2788,7 @@ function openComposerModelPicker(trigger) {
     (force?controls.populate(true):controls.ready).then(()=>{
       draft.metadata=new Map(controls.catalogue().map(m=>[m.model,m]));
       draft.loading=false;
-      if(active()&&!saving&&(draft===current()||term()))paint();
+      if(active()&&!saving&&(draft===current()||draft===picked()||term()))paint();
     });
     return draft;
   }
@@ -2793,7 +2797,6 @@ function openComposerModelPicker(trigger) {
     chosenAccounts.set(provider,account);
     search.value='';models.scrollTop=0;error.textContent='';
     catalogue(slot);
-    composerModelLabel(trigger,provider,'','','',slot.a.nickname);
   }
   function drawProviders(){
     providerList.replaceChildren();
@@ -2805,6 +2808,7 @@ function openComposerModelPicker(trigger) {
         if(!e.detail)reveal(selected(providerList),true);
       });
       row.dataset.provider=id;
+      if(id===pick.provider)row.dataset.current='true';
       row.append(composerProviderMark(id,slot.p.name),node('span','model-picker-name',slot.p.name));
       providerList.append(row);
     }
@@ -2835,6 +2839,7 @@ function openComposerModelPicker(trigger) {
   function choose(index,keyboard){
     const entry=shown[index];if(!entry)return;
     const {draft,value}=entry,{model}=draft.controls;
+    pick.provider=draft.slot.p.id;pick.account=draft.slot.a.id;
     activate(draft.slot);
     if(model.value!==value){model.value=value;model.onchange();}
     if(draft.metadata.get(value)?.advanced)draft.expanded=true;
@@ -2842,7 +2847,7 @@ function openComposerModelPicker(trigger) {
     if(keyboard)reveal(selected(models),true);
   }
   function drawModels(){
-    const query=term(),draft=current(),top=models.scrollTop;
+    const query=term(),draft=current(),chosen=picked(),top=models.scrollTop;
     clear.hidden=!search.value;slash.hidden=!clear.hidden;
     const normalize=s=>s.toLowerCase().replace(/[\s._/\-]+/g,'');
     const words=query.split(/\s+/).map(normalize);
@@ -2856,7 +2861,7 @@ function openComposerModelPicker(trigger) {
       for(const option of model.options){
         const {value}=option,info=source.metadata.get(value);
         if(option.disabled||(!value&&model.required))continue;
-        const pressed=source===draft&&value===model.value;
+        const pressed=source===chosen&&value===model.value;
         if(!query&&info?.advanced&&!source.expanded&&!pressed)continue;
         const label=option.text;
         if(query){
@@ -2912,6 +2917,7 @@ function openComposerModelPicker(trigger) {
     levels.replaceChildren();
     const draft=current();
     if(draft?.loading)return;
+    if(draft!==picked()){levels.append(node('span','model-picker-placeholder','Choose a model'));return;}
     const {effort,model}=draft?.controls||{};
     if(!draft?.controls.loaded()||model.validity.customError||(model.required&&!model.value)){
       levels.append(node('span','model-picker-placeholder','Choose a model'));return;
@@ -2946,12 +2952,12 @@ function openComposerModelPicker(trigger) {
     });
   }
   function preview(){
-    const draft=current();
+    const draft=picked();
     if(!draft||draft.loading||!draft.controls.loaded())return;
     const {model,effort,help}=draft.controls;
     if(!help.hidden&&!error.textContent)error.textContent=help.textContent;
     if(!model.validity.valid||!effort.validity.valid)return;
-    composerModelLabel(trigger,provider,model.value,effort.value,model.selectedOptions[0]?.text,draft.slot.a.nickname);
+    composerModelLabel(trigger,pick.provider,model.value,effort.value,model.selectedOptions[0]?.text,draft.slot.a.nickname);
   }
   function paint(){
     // An unrelated provider can finish connecting mid-navigation.
@@ -2972,10 +2978,10 @@ function openComposerModelPicker(trigger) {
 
   async function finish(){
     if(saving)return;
-    const draft=current();
+    const draft=picked();
     if(!draft){dialog.close();return;}
     const {model,effort}=draft.controls;
-    const next=[provider,account,model.value,effort.value];
+    const next=[pick.provider,pick.account,model.value,effort.value];
     if(JSON.stringify(next)===original){dialog.close();return;}
     if(draft.loading||!draft.controls.loaded()||!model.validity.valid||!effort.validity.valid){
       error.textContent=draft.loading?'Wait for models to load.':'Choose an available model and effort, or cancel.';
@@ -2987,7 +2993,7 @@ function openComposerModelPicker(trigger) {
       await saveComposerModel(bot,token,original,next);
       const saved=$('composer-hint').querySelector('.composer-provider');
       if(active()&&state.bot?.id===bot.id&&saved)
-        composerModelLabel(saved,provider,model.value,effort.value,model.selectedOptions[0]?.text,draft.slot.a.nickname);
+        composerModelLabel(saved,pick.provider,model.value,effort.value,model.selectedOptions[0]?.text,draft.slot.a.nickname);
       dialog.close();
     }catch(e){
       if(active())paint();

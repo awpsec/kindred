@@ -1417,6 +1417,9 @@ dialog.composer-model-picker::backdrop{background:#0002;backdrop-filter:none}
 .model-picker-body .model-picker-choice[aria-pressed=true]{background:var(--mp-selected);font-weight:555}
 .model-picker-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .model-picker-providers button[aria-pressed=true]::before{position:absolute;content:'';left:-9px;width:3px;border-radius:0 4px 4px 0;background:var(--mp-accent);height:19px}
+/* While browsing another provider, a dot marks where the chosen model lives. */
+.model-picker-providers button[data-current]:not([aria-pressed=true])::after{position:absolute;content:'';right:10px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:var(--mp-accent)}
+.composer-model-picker:not([data-layout=desktop]) .model-picker-providers button[data-current]:not([aria-pressed=true])::after{right:5px;top:7px;margin-top:0}
 .model-picker-body .provider-mark{width:20px;height:20px}
 .model-picker-initials{font-size:10px;font-weight:650;letter-spacing:-.03em;background:var(--mp-chip);border:1px solid var(--mp-edge);border-radius:6px}
 .model-picker-body .provider-symbol{width:100%;height:100%}

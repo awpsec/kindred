@@ -74,6 +74,14 @@ const out=process.env.KINDRED_TEST_ARTIFACTS;
     assert.equal(await provider('openrouter').count(),0);
     assert.equal(await model('hidden').count(),0);
     const desktop=await frame();
+    // Browsing another provider shows its models without choosing one.
+    const label=await trigger.innerText();
+    await provider('opencode').click();await model('api-17').waitFor();await selected(provider('opencode'));
+    assert.equal(await options.locator('[aria-pressed=true]').count(),0,'browsing does not select a model');
+    await menu.locator('.model-picker-levels').getByText('Choose a model').waitFor();
+    assert.equal(await trigger.getAttribute('data-provider'),'codex');assert.equal(await trigger.innerText(),label);
+    assert.equal(await provider('codex').getAttribute('data-current'),'true');
+    await provider('codex').click();await selected(model('test'));await selected(level('high'));
     await level('medium').click();await frame(desktop);
     assert.equal(writes.length,0);
     saved.profile.label='Updated elsewhere';
@@ -102,18 +110,20 @@ const out=process.env.KINDRED_TEST_ARTIFACTS;
     await selected(account(''));await model('personal-only').waitFor();
     await account('team').click();await model('work-only').waitFor();
     assert.equal(await model('personal-only').count(),0);
-    await done.click();await menu.getByText(/Choose an available model/i).waitFor();
-    assert.equal(writes.length,1,'account without a default requires an explicit model');
+    assert.equal(await options.locator('[aria-pressed=true]').count(),0,'browsing an account keeps the chosen model');
+    assert.match(await trigger.innerText(),/Sonnet/);
     await model('work-only').press('Control+2');await selected(model('opus'));
     await menu.getByText(/Requires usage credits/i).waitFor();
     assert.equal(await model('fixed').count(),0);
     await menu.locator('.model-picker-versions').click();await model('fixed').waitFor();
     await level('high').click();await columns(false);await frame(desktop);
 
-    // Drafts are scoped to an account, including the remembered effort.
-    await account('').click();await model('personal-only').waitFor();await selected(model('sonnet'));
+    // Only the chosen account shows a choice; providers remember the account browsed.
+    await account('').click();await model('personal-only').waitFor();
+    assert.equal(await options.locator('[aria-pressed=true]').count(),0);
     await account('team').click();await model('work-only').waitFor();await selected(model('opus'));
-    await provider('codex').click();await selected(level('low'));
+    await provider('codex').click();await menu.locator('.model-picker-levels').getByText('Choose a model').waitFor();
+    assert.equal(await options.locator('[aria-pressed=true]').count(),0);
     await provider('claude-code').click();await selected(account('team'));await selected(level('high'));
     assert.equal(writes.length,1);await frame(desktop);
     if(out)await page.screenshot({path:path.join(out,'desktop.png')});
@@ -154,6 +164,6 @@ const out=process.env.KINDRED_TEST_ARTIFACTS;
     await page.mouse.click(3,3);await menu.getByText(/changed elsewhere/i).waitFor();
     assert.equal(writes.length,3);await page.keyboard.press('Escape');await closed();
     assert.equal(await prompt.evaluate(n=>n.value),'Keep my draft');
-    assert.deepEqual(errors,[]);console.log(engine,'fixed desktop and phone picker, keyboard search, provider and account drafts, versions, apply, cancel and save error passed');
+    assert.deepEqual(errors,[]);console.log(engine,'fixed desktop and phone picker, keyboard search, provider and account drafts, versions, apply, cancel, browse-only providers and save error passed');
   }finally{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 })().catch(e=>{console.error(e);process.exitCode=1;});

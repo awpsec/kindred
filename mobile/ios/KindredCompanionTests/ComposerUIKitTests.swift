@@ -11,8 +11,8 @@ import XCTest
 final class ComposerUIKitTests: XCTestCase, WebSessionHost {
     private static let fixtureMatches = """
         window.__sendSurfaceFixture?.['style.css']==='e29666667ffddbd7c5de7e14f6c313f326cd8786291b0042f727596f7c00679c' &&
-        window.__sendSurfaceFixture?.['shell-polish.css']==='43e5b6564a302e8f7f0a7a6bdc6dc8d641bd0dc0e51d33a0a27eac9a32a3437f' &&
-        window.__sendSurfaceFixture?.['app.js']==='513404506bdbb970392a3bea98f8ae8b2294c6ade6d42d74447748bad68b7982' &&
+        window.__sendSurfaceFixture?.['shell-polish.css']==='5dd3174eb2d7b5e1c2447ad71a10753f14c2e615a71e20b81a367e507ab7b46c' &&
+        window.__sendSurfaceFixture?.['app.js']==='d6a4643bfa6f3c31d72824f5d3774b1a5df1fbd067f712c40c6fea78bbcbab56' &&
         window.__sendSurfaceFixture?.['progress.css']==='aea4114658b07235f85211b4c0fe904208389bd9b9814fbbe9b269ec3cde5f21' &&
         window.__sendSurfaceFixture?.['commands.js']==='f396e4df7d346efbdb26405542cc4a179ebb42136416c65dc2d4489c498a4396' &&
         window.__sendSurfaceFixture?.['dictation.js']==='51a7f4a83d82144f249f736224304d82532dad385eb0ebe366afb2e956060d19' &&
