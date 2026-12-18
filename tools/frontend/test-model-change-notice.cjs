@@ -45,7 +45,9 @@ const out=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../../test
   assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert(await row.evaluateAll(rows=>rows.every(el=>el.scrollWidth<=el.clientWidth)));
   await p.screenshot({path:path.join(out,engine+'-model-narrow.png')});
-  assert.deepEqual(writes.filter(n=>!['/settings/timezone/initialize','/codex/account','/provider-cli/claude-code/account','/provider-cli/kimi-code/account'].includes(n)),[],'Notices add no catalog requests or mutation beyond normal startup');assert.deepEqual(errors,[]);
+  // The composer looks up its model's display name once; reloads reuse it.
+  assert(writes.filter(n=>n==='/codex/models').length<=1,'Composer label fetches the catalogue at most once: '+writes);
+  assert.deepEqual(writes.filter(n=>!['/settings/timezone/initialize','/codex/account','/codex/models','/provider-cli/claude-code/account','/provider-cli/kimi-code/account'].includes(n)),[],'Notices add no catalog requests or mutation beyond normal startup');assert.deepEqual(errors,[]);
   console.log(JSON.stringify({passed:true,engine,livePoll:true,reload:true,secondClient:true,providerMarks:true,narrowLargeText:true,untrustedLabels:true,readOnly:true}));
  } finally {await browser.close();await new Promise(r=>server.close(r));}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});

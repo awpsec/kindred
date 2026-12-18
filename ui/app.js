@@ -1654,7 +1654,7 @@ function renderHeader() {
     if(b){
       const provider=button('',()=>openComposerModelPicker(provider),'composer-provider');
       provider.setAttribute('aria-haspopup','dialog');provider.setAttribute('aria-expanded','false');
-      composerModelLabel(provider,b.provider,b.model,b.reasoning_effort);
+      composerBotLabel(provider,b);
       hint.append(provider);
     }
   }
@@ -2419,7 +2419,40 @@ async function newBot(proposal = null) {
   $("bot-form").elements.provider.onchange = (e) =>
     models.changeProvider(e.target.value,e.target.dataset.accountId);
 }
-const modelCache = new Map();
+const modelCache = new Map(), modelNames = new Map();
+// The name a person sees for a catalogue entry, as the model picker lists it.
+function modelDisplayName(m) {
+  return (m.selectionKind==='fixed'&&m.advanced?m.versionLabel:'')||m.displayName||m.model;
+}
+// Names shown on composer labels survive reloads, so a catalogue (which can
+// start a provider session) is fetched only for a model not labelled before.
+const shownModelNames=(()=>{
+  try{const saved=JSON.parse(localStorage.getItem('kindred-model-names')||'{}');
+    return new Map(Object.entries(saved).filter(([,v])=>typeof v==='string'));}catch{return new Map();}
+})();
+function rememberModelName(key,name){
+  if(shownModelNames.get(key)===name)return;
+  shownModelNames.delete(key);shownModelNames.set(key,name);
+  while(shownModelNames.size>40)shownModelNames.delete(shownModelNames.keys().next().value);
+  try{localStorage.setItem('kindred-model-names',JSON.stringify(Object.fromEntries(shownModelNames)));}catch{}
+}
+// Label the composer with the catalogue's display name, not the raw model id.
+function composerBotLabel(trigger,bot) {
+  const [provider,account,model,effort]=modelSelection(bot);
+  const key=accountCacheKey(provider,account)+'\n'+model;
+  const known=model&&(modelNames.get(key)||shownModelNames.get(key));
+  composerModelLabel(trigger,provider,model,effort,known);
+  if(known)rememberModelName(key,known);
+  if(!model||known)return;
+  loadModels(provider,false,account).then(()=>{
+    const name=modelNames.get(key);
+    if(!name)return;
+    rememberModelName(key,name);
+    // An open picker owns the label; it restores this one when it closes.
+    if(trigger.isConnected&&trigger.getAttribute('aria-expanded')!=='true')
+      composerModelLabel(trigger,provider,model,effort,name);
+  }).catch(()=>{});
+}
 function accountCacheKey(provider, id) { return id ? provider+'#'+id : provider; }
 function accountApi(provider,action,id='',payload={}) {
   if(provider==='codex')return api('/codex/'+action+(id?'?account_id='+encodeURIComponent(id):''),'POST',payload);
@@ -2433,7 +2466,11 @@ async function loadModels(provider, refresh = false, accountId='') {
     provider.startsWith('custom-')&&refresh ? "POST" : "GET",
     provider.startsWith('custom-')&&refresh ? {} : undefined,
   ))
-    .then((result) => {if(result.catalog?.error)notice(result.catalog.error+(result.data?.length?' Using the saved catalogue.':''),true);return result.data || [];})
+    .then((result) => {
+      if(result.catalog?.error)notice(result.catalog.error+(result.data?.length?' Using the saved catalogue.':''),true);
+      for(const m of result.data||[])modelNames.set(key+'\n'+m.model,modelDisplayName(m));
+      return result.data || [];
+    })
     .catch((e) => {
       modelCache.delete(key);
       throw e;
@@ -2951,13 +2988,14 @@ function openComposerModelPicker(trigger) {
       levels.append(row);
     });
   }
+  const shownName=model=>model.value&&modelNames.get(accountCacheKey(pick.provider,pick.account)+'\n'+model.value)||model.selectedOptions[0]?.text;
   function preview(){
     const draft=picked();
     if(!draft||draft.loading||!draft.controls.loaded())return;
     const {model,effort,help}=draft.controls;
     if(!help.hidden&&!error.textContent)error.textContent=help.textContent;
     if(!model.validity.valid||!effort.validity.valid)return;
-    composerModelLabel(trigger,pick.provider,model.value,effort.value,model.selectedOptions[0]?.text,draft.slot.a.nickname);
+    composerModelLabel(trigger,pick.provider,model.value,effort.value,shownName(model),draft.slot.a.nickname);
   }
   function paint(){
     // An unrelated provider can finish connecting mid-navigation.
@@ -2993,7 +3031,7 @@ function openComposerModelPicker(trigger) {
       await saveComposerModel(bot,token,original,next);
       const saved=$('composer-hint').querySelector('.composer-provider');
       if(active()&&state.bot?.id===bot.id&&saved)
-        composerModelLabel(saved,pick.provider,model.value,effort.value,model.selectedOptions[0]?.text,draft.slot.a.nickname);
+        composerModelLabel(saved,pick.provider,model.value,effort.value,shownName(model),draft.slot.a.nickname);
       dialog.close();
     }catch(e){
       if(active())paint();
@@ -3051,15 +3089,11 @@ function openComposerModelPicker(trigger) {
     dialog.style.top=Math.max(top,y)+'px';
   }
   const observer=new ResizeObserver(position);
-  const savedContent=[...trigger.childNodes],savedTitle=trigger.title;
   dialog.onclose=()=>{
     observer.disconnect();window.visualViewport?.removeEventListener('resize',position);
     window.visualViewport?.removeEventListener('scroll',position);
     trigger.setAttribute('aria-expanded','false');
-    if(trigger.isConnected){
-      trigger.replaceChildren(...savedContent);trigger.dataset.provider=initialProvider;
-      trigger.title=savedTitle;trigger.setAttribute('aria-label',savedTitle);
-    }
+    if(trigger.isConnected)composerBotLabel(trigger,state.bot?.id===bot.id?state.bot:bot);
     dialog.remove();
   };
   document.body.append(dialog);dialog.showModal();trigger.setAttribute('aria-expanded','true');

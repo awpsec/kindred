@@ -67,6 +67,9 @@ const out=process.env.KINDRED_TEST_ARTIFACTS;
       assert(folded?middle.y+middle.height<=right.y+1:middle.x+middle.width<=right.x+1,'effort beside models on wide screens, below on phones');
     }
     await prompt.fill('Keep my draft');
+    // The composer names the model as the catalogue does, not by its raw id.
+    await page.locator('.composer-provider',{hasText:'Test model'}).waitFor();
+    assert.match(await trigger.innerText(),/^Test model · High/);
     await trigger.click();await model('test').waitFor();await provider('claude-code').waitFor();
     await selected(provider('codex'));await selected(model('test'));await selected(level('high'));
     await provider('opencode').waitFor();
@@ -139,7 +142,7 @@ const out=process.env.KINDRED_TEST_ARTIFACTS;
     await provider('opencode').click();await model('api-17').click();await frame(phone);
     assert(await menu.evaluate(n=>n.scrollWidth<=n.clientWidth&&n.scrollTop===0));
     await page.keyboard.press('Escape');await closed();
-    assert.equal(writes.length,2);assert.equal(await trigger.getAttribute('data-provider'),'claude-code');
+    assert.equal(writes.length,2);assert.match(await trigger.innerText(),/^Opus · High/);assert.equal(await trigger.getAttribute('data-provider'),'claude-code');
     // A search result may arrive during a rejected save. Reopen with a cold catalogue
     // and finish that fetch while the picker is busy, then select the late provider.
     let releaseCatalogue,releaseSave;
@@ -164,6 +167,6 @@ const out=process.env.KINDRED_TEST_ARTIFACTS;
     await page.mouse.click(3,3);await menu.getByText(/changed elsewhere/i).waitFor();
     assert.equal(writes.length,3);await page.keyboard.press('Escape');await closed();
     assert.equal(await prompt.evaluate(n=>n.value),'Keep my draft');
-    assert.deepEqual(errors,[]);console.log(engine,'fixed desktop and phone picker, keyboard search, provider and account drafts, versions, apply, cancel, browse-only providers and save error passed');
+    assert.deepEqual(errors,[]);console.log(engine,'fixed desktop and phone picker, keyboard search, provider and account drafts, versions, apply, cancel, browse-only providers, display names and save error passed');
   }finally{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 })().catch(e=>{console.error(e);process.exitCode=1;});
