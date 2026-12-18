@@ -4203,7 +4203,9 @@ function subscriptionControls(row,provider,account,refreshUsage) {
       const data=await subscriptionStatus(provider,force,id);
       if(!row.card.isConnected||started!==revision)return;
       row.status(data.connected,data.preparing?'Setting up':data.setup==='failed'?'Setup failed':undefined);
-      signIn.hidden=!!data.connected;signOut.hidden=!data.connected;
+      // Sign out stays available for any saved sign-in, even one that is not
+      // usable (expired, another account type), so it can be cleared and redone.
+      signIn.hidden=!!data.connected;signOut.hidden=!data.connected&&!data.account&&!data.email;
       if(data.connected)row.body.querySelector('.login-info')?.remove();
       // Keep setup failures and provider diagnostics. The sign-in button already explains the idle state.
       const detail=data.message || '';
@@ -4214,6 +4216,8 @@ function subscriptionControls(row,provider,account,refreshUsage) {
     }catch(e){
       if(!row.card.isConnected||started!==revision)return;
       row.status(false,'Unavailable');message.textContent=e.message;
+      // The status is unknown: offer both ways out.
+      signIn.hidden=false;signOut.hidden=false;
     }
   };
   const signIn=button('Sign in',async()=>{
@@ -4241,7 +4245,11 @@ function subscriptionControls(row,provider,account,refreshUsage) {
   });
   const signOut=button('Sign out',async()=>{
     if(!confirm('Sign out of '+(account?.nickname || provider.name)+'?'))return;
-    await accountApi(provider.id,'logout',id);await check();
+    revision++;
+    try{await accountApi(provider.id,'logout',id);}
+    catch(e){message.textContent=e.message||'Sign-out failed.';throw e;}
+    accountStatuses.delete(accountCacheKey(provider.id,id));planLimits.delete(accountCacheKey(provider.id,id));savePlanLimits();
+    await check();
   });
   signOut.hidden=true;actions.append(signIn,button('Check connection',check),signOut);
   if(['claude-code','codex'].includes(provider.id)) {

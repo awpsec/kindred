@@ -14,7 +14,7 @@ async function check(mobile,duo) {
     const page=await browser.newPage({viewport:mobile?{width:390,height:800}:{width:1200,height:900},hasTouch:mobile,isMobile:mobile});
     page.setDefaultTimeout(10000);
     const errors=[],modelAccounts=[],writes=[],claudeCalls=[],codexCalls=[];
-    let workLimitsUnavailable=false,workConnected=true,serviceConnected=false;
+    let workLimitsUnavailable=false,workConnected=true,serviceConnected=false,workStatusFails=false,workApiKey=false;
     const service='37cbfb37-57f1-4b2b-ac57-eebd152d9fe3';
     page.on('pageerror',e=>errors.push(e.message));
     const ui=name=>fs.readFileSync(path.join(root,'mobile/ios/KindredCompanion/Web',name),'utf8');
@@ -41,6 +41,8 @@ async function check(mobile,duo) {
       if(workLimitsUnavailable && id===work && url.pathname.endsWith('/usage'))return r.fulfill({status:503,json:{error:'Temporarily unavailable'}});
       if(url.pathname.endsWith('/logout')){workConnected=false;return r.fulfill({json:{}});}
       if(url.pathname.endsWith('/account') && id===work && !workConnected)return r.fulfill({json:{account:null}});
+      if(url.pathname.endsWith('/account') && id===work && workStatusFails)return r.fulfill({status:503,json:{error:'Codex is not responding'}});
+      if(url.pathname.endsWith('/account') && id===work && workApiKey)return r.fulfill({json:{account:{type:'apiKey'}}});
       if(url.pathname.endsWith('/login'))return r.fulfill({json:{userCode:'TEST',verificationUrl:'https://example.test/activate'}});
       if(url.pathname.endsWith('/models')){modelAccounts.push(id);return r.fulfill({json:{data:[{model:'test',displayName:'Test model',isDefault:true,supportedReasoningEfforts:[{reasoningEffort:'high'}]}]}});}
       return r.fulfill({json:{account:{type:'chatgpt',email:id?'work@example.test':'personal@example.test'},limits:{rateLimits:{primary:{usedPercent:id?100:10,windowDurationMins:300}}}}});
@@ -113,8 +115,15 @@ async function check(mobile,duo) {
     await team.getByText('Codex account connectors',{exact:true}).click();
     await team.getByText('No connectors were returned',{exact:false}).waitFor();
     assert(codexCalls.some(([path,id])=>path.endsWith('/connectors') && id===work));
+    // A sign-in that isn't usable, or a status that can't be read, can still be signed out.
+    const check=team.getByRole('button',{name:'Check connection',exact:true});
+    workApiKey=true;await check.click();await team.getByRole('button',{name:'Sign in',exact:true}).waitFor();await signOut.waitFor();workApiKey=false;
+    workStatusFails=true;await check.click();await team.getByText('Codex is not responding').waitFor();
+    assert(await signOut.isVisible()&&await team.getByRole('button',{name:'Sign in',exact:true}).isVisible(),'Both ways out when the status is unknown');
+    workStatusFails=false;
     page.once('dialog',dialog=>dialog.accept());await signOut.click();
     assert(codexCalls.some(([path,id])=>path.endsWith('/logout') && id===work));
+    await signOut.waitFor({state:'hidden'});
     await team.getByRole('button',{name:'Sign in',exact:true}).click();
     await team.getByText('TEST',{exact:true}).waitFor();
     assert(codexCalls.some(([path,id])=>path.endsWith('/login') && id===work));
