@@ -857,8 +857,30 @@ function visibleActivityRun(run) {
   if(backgroundMonitor(run))return false;
   return !!delegationContext(run) || !run.chat_id || run.chat_id.startsWith('dm-') || visibleGroupWorkers([run]).length>0;
 }
+// A tool loop reports a new step every second or so: a command starts, its
+// result arrives, then the model is called again. Showing every hop makes the
+// status text and avatar flicker. A new step appears once it has lasted
+// STEP_SETTLE_MS, or once the step on screen has had STEP_HOLD_MS. Waiting
+// states, failures to connect and new runs still appear at once.
+const steadyActivities=new Map(),STEP_SETTLE_MS=1500,STEP_HOLD_MS=6000;
+function liveActivity(id) {
+  const raw=state.activities[id];
+  const flowing=raw?.status==='running'&&!raw.awaiting&&raw.local?.phase!=='awaiting_approval'&&raw.provider_retry?.phase!=='retrying'&&!raw.offline&&!raw.reconnecting;
+  if(!flowing){steadyActivities.delete(id);return raw;}
+  const now=Date.now(),step=JSON.stringify([raw.shape,raw.label,raw.model_progress_state]);
+  let held=steadyActivities.get(id);
+  if(!held||held.runId!==raw.run_id){
+    steadyActivities.set(id,{runId:raw.run_id,step,since:now,latest:step,latestSince:now,shown:raw});
+    return raw;
+  }
+  if(held.latest!==step){held.latest=step;held.latestSince=now;}
+  if(held.step!==step&&(now-held.latestSince>=STEP_SETTLE_MS||now-held.since>=STEP_HOLD_MS)){held.step=step;held.since=now;}
+  if(held.step===step){held.shown=raw;return raw;}
+  const {shape,label,model_progress_state}=held.shown;
+  return {...raw,shape,label,model_progress_state};
+}
 function botActivity(id) {
-  const activity=state.activities[id];
+  const activity=liveActivity(id);
   const run=state.allRuns.find(r=>r.id===activity?.run_id)||state.allRuns.find(r=>r.bot_id===id&&active(r));
   if(backgroundMonitor(run))return;
   return run&&!visibleActivityRun(run)?{...activity,status:'idle',shape:'idle',label:''}:activity;
@@ -1005,7 +1027,7 @@ function queuedWork(botId,chatId) {
 }
 const WORKING_STATUS='Working',THINKING_STATUS='Thinking it through';
 function updateWorkLabel(label) {
-  const a=state.activities[label.dataset.activityLabel]||{},r=reaction(label.dataset.activityLabel);
+  const a=liveActivity(label.dataset.activityLabel)||{},r=reaction(label.dataset.activityLabel);
   const age=state.activityReadAt?(Date.now()-state.activityReadAt)/1000:0,stale=age>15;
   const now=a.server_time?(a.server_time+(stale?0:age)):Date.now()/1000;
   const current=a.run_id===label.dataset.workRun || !a.run_id;
@@ -7304,7 +7326,7 @@ function scheduleProgressCompletion(group,requested){
 // status just because it belongs to the same bot.
 function updateTaskStatus(label){
   const runId=label.dataset.taskStatusRun,run=state.allRuns.find(r=>r.id===runId)||state.details.get(runId)?.run;
-  const activity=run&&state.activities[run.bot_id],current=activity?.run_id===runId;
+  const activity=run&&liveActivity(run.bot_id),current=activity?.run_id===runId;
   let text=label.dataset.taskStatusFixed||label.dataset.taskStatusFallback||'Working';
   if(!label.dataset.taskStatusFixed&&current){
     text=activity.label||text;
@@ -8657,7 +8679,7 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
   renderQueuedMessages(id,[...queued.values()].sort((a,b)=>a.seq-b.seq));
   if(chat.id.startsWith('dm-')&&!chat.shared)data.messages=orderedDirectMessages(data.messages,runs);
   const workers=prepareChatPresentation(entry,runs,data.messages,mode);
-  const groupWorkers=chat.shared?sharedConversationWorkers(chat,entry.sharedWorkers||[],state.allRuns):workers.map(r=>({...r,label:state.activities[r.bot_id]?.run_id===r.id?state.activities[r.bot_id].label:undefined,participant:r.bot_id,name:state.bots.find(b=>b.id===r.bot_id)?.name||'Bot'}));
+  const groupWorkers=chat.shared?sharedConversationWorkers(chat,entry.sharedWorkers||[],state.allRuns):workers.map(r=>({...r,label:state.activities[r.bot_id]?.run_id===r.id?liveActivity(r.bot_id).label:undefined,participant:r.bot_id,name:state.bots.find(b=>b.id===r.bot_id)?.name||'Bot'}));
   const keep=new Set(runs.map(r=>r.id));
   for(const [runId,detail] of state.details){if(state.details.size<=200)break;if(!keep.has(runId)&&!active(detail.run))state.details.delete(runId);}
   const pastIssues=new Set(data.messages.filter(m=>pastInterruption(m,runs.find(r=>r.id===m.run_id),data.messages)).filter(m=>{

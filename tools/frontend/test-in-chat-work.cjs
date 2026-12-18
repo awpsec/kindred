@@ -48,7 +48,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   assert(wave.peak.every((bar,i)=>bar.height>wave.rest[i].height&&Math.abs(bar.center-wave.rest[i].center)<.1));
   await p.locator('#prompt').fill('Preserve this draft');await refresh();
   assert(await p.evaluate(()=>originalWork===document.querySelector('.in-chat-work')&&originalSlot===originalWork.querySelector('.work-visual')&&originalAvatar===originalSlot.querySelector('.character')&&originalLabel===originalWork.querySelector('.work-label')),'Poll retains row, slot, avatar and label');
-  activity={...activity,shape:'read',label:'Checking the client records'};await refresh();await p.waitForTimeout(270);assert.equal(await phase(),'avatar');assert.match(await p.locator('.work-caption').innerText(),/Checking the client records/);
+  // A step within a running turn appears once it lasts, not on its first poll.
+  activity={...activity,shape:'read',label:'Checking the client records'};await refresh();await p.waitForTimeout(270);
+  assert.doesNotMatch(await p.locator('.work-caption').innerText(),/Checking the client records/,'A brand-new step is held briefly');
+  await p.locator('.work-caption',{hasText:'Checking the client records'}).waitFor({timeout:4000});await p.waitForTimeout(270);assert.equal(await phase(),'avatar');
   assert.equal(await p.locator('.work-phase-dots i').first().evaluate(n=>getComputedStyle(n).animationPlayState),'paused');
   // Transient speculative writing never flashes between tool steps.
   await p.evaluate(()=>{window.seenLabels=[];window.labelObserver=new MutationObserver(()=>seenLabels.push(document.querySelector('.work-caption')?.textContent));labelObserver.observe(document.querySelector('.work-label'),{childList:true,subtree:true,characterData:true});});
