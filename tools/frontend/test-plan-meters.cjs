@@ -94,8 +94,12 @@ const assert=require('node:assert/strict'),path=require('node:path'),fs=require(
       }
     };
     await page.goto(origin);await page.locator('#prompt').waitFor();
-    assert(!hits.some(x=>x.startsWith('/opencode/opencode-go/usage')),'No background plan requests');
-    await visit('Codex');await meters(detail,[72,46,71,10,0]);
+    // Limits are read once in the background so the menu can show them at once.
+    await page.waitForFunction(()=>{const saved=JSON.parse(localStorage.getItem('kindred-plan-limits')||'{}');return saved.codex&&saved['codex#work']&&saved['opencode-go'];});
+    assert(hits.filter(x=>x.startsWith('/opencode/opencode-go/usage')).length<=1,'At most one background plan request per account');
+    await page.evaluate(()=>{window.limitsLoading=false;new MutationObserver(()=>{if(/Loading limits/.test(document.querySelector('.provider-usage-list')?.textContent||''))window.limitsLoading=true;}).observe(document.body,{childList:true,subtree:true,characterData:true});});
+    await visit('Codex');assert(await detail.locator('[role=meter]').count()>0,'Saved limits show at once');await meters(detail,[72,46,71,10,0]);
+    assert.equal(await page.evaluate(()=>window.limitsLoading),false,'No loading placeholder once limits were read');
     assert(hits.includes('/codex/usage#work'));
     assert.equal(await detail.getByText('Spark',{exact:true}).count(),1);
     const resets=await detail.locator('.window-reset').allTextContents();assert.equal(resets.length,5);
@@ -109,7 +113,8 @@ const assert=require('node:assert/strict'),path=require('node:path'),fs=require(
     resetTest=true;await visit('OpenCode Go');
     await detail.getByText('0% remaining',{exact:true}).waitFor();
     await meters(detail,[70,0,50]);await detail.getByText('Monthly').waitFor();await close();
-    assert.equal(hits.filter(x=>x==='/opencode/opencode-go/usage').length,2,'Refresh a visible meter on reset');
+    // Background read, the refresh on opening, then the refresh at reset.
+    assert.equal(hits.filter(x=>x==='/opencode/opencode-go/usage').length,3,'Refresh a visible meter on reset');
     await settings();const c=row('codex');await c.locator(':scope>summary').click();
     await meters(c,[72,46,71,10,0]);
     assert.deepEqual(await c.locator('.window-reset').allTextContents(),resets);

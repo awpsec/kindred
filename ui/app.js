@@ -3785,8 +3785,14 @@ async function warmUsageCache(force=false) {
   usageWarmPending=(async()=>{
     const providers=await loadProviderAccounts();
     await Promise.allSettled(providers.map(async p=>{
-      if(p.kind==='subscription')await subscriptionStatus(p);
-      else if(p.connected||p.has_usage)await recordedProviderUsage(p);
+      if(p.kind==='subscription'){
+        const status=await subscriptionStatus(p);
+        if(status?.connected||p.accounts?.length>1)
+          await Promise.allSettled((p.accounts?.length?p.accounts:[{id:''}]).map(a=>readPlanLimits(p,a.id,PLAN_LIMITS_WARM_MS)));
+      }else if(p.connected||p.has_usage){
+        await recordedProviderUsage(p);
+        if(p.id==='opencode-go'&&p.connected)await readPlanLimits(p,'',PLAN_LIMITS_WARM_MS);
+      }
     }));
   })();
   try{await usageWarmPending;}catch{/* Keep the last known accounts while offline. */}finally{usageWarmPending=null;}
@@ -4027,7 +4033,7 @@ function usageWindow(w,compact){
   if(reset)row.append(node(compact?'small':'p','muted small window-reset',reset));
   return row;
 }
-function renderPlanMeters(root,provider,data,compact){
+function renderPlanMeters(root,provider,data,compact,now=0){
   root.replaceChildren();
   const tier=root.parentElement.querySelector('.subscription-tier');
   if(tier)tier.textContent='';
@@ -4042,7 +4048,7 @@ function renderPlanMeters(root,provider,data,compact){
     if(tier)tier.textContent=plan?title:'';
     else root.append(node('strong',compact?'usage-section-title':'usage-plan',title));
   }
-  const windows=subscriptionWindows(provider.id,data);
+  const windows=subscriptionWindows(provider.id,data).map(w=>now&&w.reset&&w.reset<now&&w.left!==null?{...w,left:100,reset:null}:w);
   if(data.usage_cached)root.append(node('p','muted small','Showing saved limits. Live limits are unavailable.'));
   let group;
   for(const w of windows){
@@ -4060,27 +4066,63 @@ function renderPlanMeters(root,provider,data,compact){
 }
 // Revalidate a visible panel at reset or after one minute. A closed panel
 // stops polling and checks freshness when it is opened again.
+// Plan limits keep their last reading, here and across launches, so a meter
+// appears at once and updates in place. Reading live limits can start a
+// provider session, so the background read is rare and requests in flight are shared.
+const PLAN_LIMITS_KEY='kindred-plan-limits',PLAN_LIMITS_WARM_MS=600000;
+const planLimits=(()=>{
+  try{return new Map(Object.entries(JSON.parse(localStorage.getItem(PLAN_LIMITS_KEY)||'{}')).filter(([,v])=>v?.data&&v.updated>0).map(([k,v])=>[k,{data:v.data,updated:v.updated}]));}
+  catch{return new Map();}
+})();
+function savePlanLimits(){
+  const saved={};
+  for(const [key,{data,updated}] of planLimits)if(data)saved[key]={updated,data:data.account?{...data,account:{type:data.account.type,planType:data.account.planType}}:data};
+  try{localStorage.setItem(PLAN_LIMITS_KEY,JSON.stringify(saved));}catch{}
+}
+function readPlanLimits(provider,id='',maxAge=0){
+  const key=accountCacheKey(provider.id,id),entry=planLimits.get(key)||{};
+  planLimits.set(key,entry);
+  if(entry.pending)return entry.pending;
+  if(entry.data&&Date.now()-entry.updated<maxAge)return Promise.resolve(entry.data);
+  entry.pending=(provider.id==='opencode-go'?api('/opencode/opencode-go/usage'):accountApi(provider.id,'usage',id))
+    .then(data=>{entry.data=data;entry.updated=Date.now();savePlanLimits();return data;})
+    .finally(()=>{entry.pending=null;});
+  return entry.pending;
+}
 function planMeters(root,provider,id='',compact=true){
   root.classList.add('plan-limits');
   if(compact)root.classList.add('subscription-meters');
-  let revision=0,due=0,expires=0,timer;
+  let revision=0,due=0,timer,shown=null;
+  const paint=(data,saved)=>{
+    shown=data;
+    // A window that reset since the saved reading has refilled.
+    const windows=renderPlanMeters(root,provider,data,compact,saved?Date.now()/1000:0);
+    return Math.min(...windows.filter(w=>w.reset).map(w=>w.reset*1000));
+  };
   async function refresh(force=false){
     if(!force&&Date.now()<due)return;
     clearTimeout(timer);
     const mine=++revision;
     due=Infinity;
-    if(force||Date.now()>=expires)root.textContent='Loading limits…';
+    const saved=planLimits.get(accountCacheKey(provider.id,id));
+    if(saved?.data&&saved.data!==shown)paint(saved.data,true);
+    else if(!shown)root.textContent='Loading limits…';
     try{
-      const data=provider.id==='opencode-go'?await api('/opencode/opencode-go/usage'):await accountApi(provider.id,'usage',id);
+      // Opening a meter always asks for a live reading; one already on its way is shared.
+      const data=await readPlanLimits(provider,id);
       if(mine!==revision||!root.isConnected)return;
-      const windows=renderPlanMeters(root,provider,data,compact);
-      expires=Math.min(...windows.filter(w=>w.reset).map(w=>w.reset*1000));
-      due=Math.min(Date.now()+60000,expires);
+      const expires=data===shown?Math.min(...subscriptionWindows(provider.id,data).filter(w=>w.reset).map(w=>w.reset*1000)):paint(data,false);
+      // A provider can report a reset that has already passed; don't spin on it.
+      due=Math.max(Date.now()+2000,Math.min(Date.now()+60000,expires));
     }catch{
       if(mine!==revision||!root.isConnected)return;
-      const tier=root.parentElement.querySelector('.subscription-tier');
-      if(tier)tier.textContent='';
-      root.textContent=compact?'Limits unavailable':'Account limits are temporarily unavailable.';
+      if(shown){
+        if(!root.querySelector('.plan-limits-stale'))root.append(node('p','muted small plan-limits-stale','Limits unavailable · showing the last reading'));
+      }else{
+        const tier=root.parentElement.querySelector('.subscription-tier');
+        if(tier)tier.textContent='';
+        root.textContent=compact?'Limits unavailable':'Account limits are temporarily unavailable.';
+      }
       due=Date.now()+15000;
     }
     timer=setTimeout(()=>{if(!document.hidden&&root.getClientRects().length)void refresh();},Math.max(0,due-Date.now()));
@@ -10363,19 +10405,20 @@ async function renderProviderUsage(root,provider) {
   root.replaceChildren();
   if(provider.id!=='codex'||provider.accounts?.length>1)root.append(node('strong','usage-plan',provider.name));
   if(provider.accounts?.length>1){
-    await Promise.all(provider.accounts.map(account=>{
+    // Each meter shows its saved reading at once and updates in place.
+    for(const account of provider.accounts){
       const row=node('section','usage-account'),meters=node('div');
       const heading=node('div','subscription-heading');
       heading.append(node('strong','',account.nickname),node('span','subscription-tier'));
       row.append(heading,meters);root.append(row);
-      return planMeters(meters,provider,account.id)();
-    }));
+      void planMeters(meters,provider,account.id)();
+    }
     return;
   }
   if(provider.kind==='subscription'||(provider.id==='opencode-go'&&provider.connected)){
     const account=node('section','usage-account');
     root.append(account);
-    await planMeters(account,provider,provider.accounts?.[0]?.id,false)();
+    void planMeters(account,provider,provider.accounts?.[0]?.id,false)();
     if(provider.id==='codex')return;
   }
   const cached=usageSnapshots.get(provider.id),history=node('section','usage-recorded');

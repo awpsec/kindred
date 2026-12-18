@@ -69,8 +69,10 @@ async function check(mobile,duo) {
       await page.locator('#identity-button').click();
       await page.getByRole('menuitem',{name:'Usage',exact:true}).hover();
       await page.locator('.provider-usage-list').getByRole('button',{name:'Codex',exact:true}).hover();
+      // The last reading stays on screen when a refresh fails.
       await detail.getByText('90% left',{exact:true}).waitFor();
       await detail.getByText('Limits unavailable',{exact:false}).first().waitFor();
+      await detail.getByText('0% left',{exact:true}).waitFor();
       assert.equal(await detail.getByText(/tokens recorded/).count(),0);
       workLimitsUnavailable=false;
       assert.equal(await detail.locator('button, a').count(),0);
