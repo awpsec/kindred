@@ -401,16 +401,16 @@ html[data-motion=off] .nametag-status-stop{transition:none}
 .email-quick-actions>button svg {flex:none;width:16px;height:16px}
 .email-quick-actions>.email-action-close{padding:0}
 /* Give large Dynamic Type labels room without enlarging icon-only controls. */
-.email-quick-actions>:is(.email-send-icon,.email-action-edit){height:max(34px,var(--every-target),1.4em)}
+.email-quick-actions>:is(.email-send-icon,.email-action-edit,.email-action-chat){height:max(34px,var(--every-target),1.4em)}
 .email-quick-actions>.email-send-icon{background:var(--user-bubble);color:var(--user-fg)}
 @container(max-width:295px){
-  .email-quick-actions>:is(.email-send-icon,.email-action-edit){padding-inline:6px}
-  .email-quick-actions>:is(.email-send-icon,.email-action-edit) svg {display:none}
+  .email-quick-actions>:is(.email-send-icon,.email-action-edit,.email-action-chat){padding-inline:6px}
+  .email-quick-actions>:is(.email-send-icon,.email-action-edit,.email-action-chat) svg {display:none}
 }
 @container (max-width:230px) or (max-width:11em){
-  .email-quick-actions>:is(.email-send-icon,.email-action-edit){padding-inline:0;height:max(34px,var(--every-target))}
-  .email-quick-actions>:is(.email-send-icon,.email-action-edit) span{display:none}
-  .email-quick-actions>:is(.email-send-icon,.email-action-edit) svg{display:block}
+  .email-quick-actions>:is(.email-send-icon,.email-action-edit,.email-action-chat){padding-inline:0;height:max(34px,var(--every-target))}
+  .email-quick-actions>:is(.email-send-icon,.email-action-edit,.email-action-chat) span{display:none}
+  .email-quick-actions>:is(.email-send-icon,.email-action-edit,.email-action-chat) svg{display:block}
 }
 @media(pointer:coarse){.queued-message .icon-button{height:44px;width:44px;padding:12px}.queued-message{padding-block:1px}}
 
@@ -1211,7 +1211,7 @@ html:not([data-kindred-ios]) #content :is(.routine-incident-content,.chat-connec
 :is(#content,#request-tray) :is(.task-card-actions,.secret-card-actions,.approval-card>.row-actions,.connector-card-actions,.email-quick-actions)>:is(.notice-primary,.primary){
   border:0;background:var(--button);color:var(--button-fg);
 }
-:is(#content,#request-tray) :is(.task-card-actions,.secret-card-actions,.approval-card>.row-actions,.connector-card-actions,.email-quick-actions)>:is(.outline-button,.email-action-edit){
+:is(#content,#request-tray) :is(.task-card-actions,.secret-card-actions,.approval-card>.row-actions,.connector-card-actions,.email-quick-actions)>:is(.outline-button,.email-action-edit,.email-action-chat){
   border:0;background:var(--request-back);color:var(--fg);
 }
 :is(#content,#request-tray) :is(.task-card-actions,.secret-card-actions,.approval-card>.row-actions,.connector-card-actions)>.subtle-button{
@@ -1264,14 +1264,16 @@ html:not([data-kindred-ios]) #content :is(.routine-incident-content,.chat-connec
 #content .email-quick-actions{margin:0;max-width:100%;flex-wrap:wrap}
 #content .email-review-final>.email-action-close{margin-left:auto;color:var(--soft);min-width:var(--request-tap)}
 #content .email-review-final>.email-action-close svg{display:none}
-#content .email-review-final .email-action-edit svg{display:none}
+#content .email-review-final :is(.email-action-edit,.email-action-chat) svg{display:none}
 @container request-email (max-width:380px){
   #content .email-review-final>.email-action-close{padding-inline:6px}
   #content .email-review-final .email-quick-actions>button{padding-inline:7px}
+  #content .email-review-final .email-action-chat span{display:none}
+  #content .email-review-final .email-action-chat svg{display:block}
 }
 @container request-email (max-width:258px){
-  #content .email-review-final :is(.email-action-edit,.email-action-close,.email-send-icon) span{display:none}
-  #content .email-review-final :is(.email-action-edit,.email-action-close,.email-send-icon) svg{display:block}
+  #content .email-review-final :is(.email-action-edit,.email-action-chat,.email-action-close,.email-send-icon) span{display:none}
+  #content .email-review-final :is(.email-action-edit,.email-action-chat,.email-action-close,.email-send-icon) svg{display:block}
 }
 /* Completed work stays inspectable without leaving a full form behind. */
 #content .decision-receipt{

@@ -11,7 +11,7 @@ import XCTest
 final class ComposerUIKitTests: XCTestCase, WebSessionHost {
     private static let fixtureMatches = """
         window.__sendSurfaceFixture?.['style.css']==='e29666667ffddbd7c5de7e14f6c313f326cd8786291b0042f727596f7c00679c' &&
-        window.__sendSurfaceFixture?.['shell-polish.css']==='5dd3174eb2d7b5e1c2447ad71a10753f14c2e615a71e20b81a367e507ab7b46c' &&
+        window.__sendSurfaceFixture?.['shell-polish.css']==='1974c33d5c026a8922c2512c9f72308adb64442b604cc254f3325ed7e318a293' &&
         window.__sendSurfaceFixture?.['app.js']==='30c9e05b793024bfb1c4597b10885c370df4f34071f18d4d120a60c42249f659' &&
         window.__sendSurfaceFixture?.['progress.css']==='aea4114658b07235f85211b4c0fe904208389bd9b9814fbbe9b269ec3cde5f21' &&
         window.__sendSurfaceFixture?.['commands.js']==='f396e4df7d346efbdb26405542cc4a179ebb42136416c65dc2d4489c498a4396' &&

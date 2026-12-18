@@ -338,10 +338,13 @@ export function connectorCard(card,{heading,button,api,onChange,onDiscuss,botNam
    const edit=byText('Edit draft');
    iconize(edit,'edit','Edit draft');edit?.append(el('span','','Edit'));const discard=byText('Decline');iconize(discard,'close','Discard draft');discard?.append(el('span','','Discard'));
    if(edit){const openEditor=edit.onclick;edit.onclick=event=>{model.open=true;paint(false);return openEditor(event);};}
+   const discuss=byText('Chat about this');iconize(discuss,'chat','Chat about this');discuss?.append(el('span','','Chat about this'));
    if(send){send.replaceChildren(glyph('send'),el('span','','Send'));send.classList.add('email-send-icon');send.setAttribute('aria-label','Send email');send.title='Send email';quick.prepend(send);}
   }
   const options=el('div','email-options-panel');options.popover='auto';options.id='email-options-'+card.id;options.setAttribute('role','group');options.setAttribute('aria-label','Email options');
-  for(const action of [...footer.children])if(action!==send&&!quick.contains(action))options.append(action);
+  // A menu holding one action is just a hidden button: show it directly.
+  const rest=[...footer.children].filter(action=>action!==send&&!quick.contains(action));
+  if(rest.length===1)quick.append(rest[0]);else options.append(...rest);
   const more=button('',()=>{
    if(options.matches(':popover-open')){options.hidePopover();return;}
    options.showPopover();

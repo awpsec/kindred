@@ -59,7 +59,7 @@ async function check(browser,origin,layout,width,theme){
   await page.evaluate(({layout,theme})=>{KindredChatLayout.set(layout);document.documentElement.dataset.theme=theme;},{layout,theme});
   await page.evaluate(()=>document.fonts.ready);await frames(page);
   const feedback=draft.getByLabel('What would you like changed?'),request=action('Request changes');
-  const discuss=async()=>{await action('More email options').click();await action('Chat about this').click();await feedback.waitFor();};
+  const discuss=async()=>{await action('Chat about this').click();await feedback.waitFor();};
   await discuss();
   assert(await draft.locator('.email-notice-preview').isVisible());
   assert(await request.isDisabled());await feedback.fill('   ');assert(await request.isDisabled());
