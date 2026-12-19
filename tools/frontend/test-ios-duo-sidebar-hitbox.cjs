@@ -15,7 +15,9 @@ const out=process.env.KINDRED_TEST_ARTIFACTS||'/tmp/kindred-duo-sidebar-hitbox';
    page.setDefaultTimeout(30000);page.on('pageerror',error=>{errors.push(error.message);console.error('pageerror',error.message);});
    await page.addInitScript(({token,profileID,css,js,open,rail})=>{
     sessionStorage.setItem('kindred-token',token);
-    localStorage.setItem('kindred-ios-sidebar-v1:'+profileID,JSON.stringify({width:rail?76:210,hidden:false}));
+    // The rail case uses an older saved preference with no portrait width:
+    // open portrait must still start as the avatar rail, landscape as the list.
+    localStorage.setItem('kindred-ios-sidebar-v1:'+profileID,JSON.stringify(rail?{width:210,hidden:false}:{width:210,portraitWidth:210,hidden:false}));
     Object.assign(window,{__KINDRED_MOBILE:true,__KINDRED_MOBILE_PLATFORM:'ios',__KINDRED_MOBILE_PROFILE:profileID,__KINDRED_NATIVE_SESSION_BOOTSTRAP:true});
     window.webkit={messageHandlers:{kindredAccounts:{postMessage:()=>{}},kindredNavigation:{postMessage:()=>{}},kindredSession:{postMessage:()=>{}}}};
     window.__KINDRED_IOS_TOOLBAR={x:180,y:30,width:272,height:52};
@@ -49,6 +51,22 @@ const out=process.env.KINDRED_TEST_ARTIFACTS||'/tmp/kindred-duo-sidebar-hitbox';
     if(getComputedStyle(link.querySelector('.bot-info')).display!=='none')points.push({x:r.right-20,y:r.top+r.height/2});
     return {top:r.top,bottom:r.bottom,points:points.map(point=>({...point,hit:document.elementFromPoint(point.x,point.y)?.closest('.bot-link')===link})),label:link.getAttribute('aria-label'),padding:getComputedStyle(document.querySelector('.sidebar')).paddingTop};
    });
+   // The first row and its selected fill rest inside the display contour:
+   // sample the row's rounded top-left corner and left edge against the
+   // same path that clips the list.
+   const corner=()=>page.evaluate(()=>{
+    const bots=document.querySelector('#bots'),link=document.querySelector('#bots .bot-link');
+    const d=bots.style.getPropertyValue('--ios-display-contour').match(/^path\("(.*)"\)$/)?.[1];
+    if(!d)return {ok:false,reason:'no contour'};
+    const path=new Path2D(d),ctx=document.createElement('canvas').getContext('2d'),b=bots.getBoundingClientRect(),r=link.getBoundingClientRect();
+    const radius=parseFloat(getComputedStyle(link).borderTopLeftRadius)||0,points=[];
+    for(let i=0;i<=12;i++){const a=Math.PI/2*i/12;points.push([r.left+radius-radius*Math.cos(a)+.5,r.top+radius-radius*Math.sin(a)+.5]);}
+    for(let y=r.top+radius;y<r.bottom;y+=2)points.push([r.left+.5,y]);
+    const outside=points.filter(([x,y])=>!ctx.isPointInPath(path,x-b.left,y-b.top));
+    return {ok:!outside.length,outside,top:r.top,left:r.left};
+   });
+   const listTop=()=>page.evaluate(()=>({rail:document.documentElement.dataset.iosNativeSidebarRail,
+     recent:[...document.querySelectorAll('#bots .recent-heading')].some(node=>node.getClientRects().length)}));
    const chrome=await page.evaluate(()=>{
     const frost=document.querySelector('.chat-top-frost'),history=document.querySelector('#content');
     const rect=frost.getBoundingClientRect();
@@ -70,7 +88,14 @@ const out=process.env.KINDRED_TEST_ARTIFACTS||'/tmp/kindred-duo-sidebar-hitbox';
    const before=await proof();
    fs.writeFileSync(path.join(out,`portrait-${rail?'rail':'list'}.json`),JSON.stringify(before,null,2));
    await page.screenshot({path:path.join(out,`portrait-${rail?'rail':'list'}.png`)});
-   assert(before.top>=82,'first bot must be below the native horizontal toolbar: '+JSON.stringify(before));
+   const state=await listTop();
+   assert.equal(state.rail,String(rail),'open portrait starts as the avatar rail unless a portrait width was saved');
+   assert(!state.recent,'the open display has no "Recent" heading');
+   // A list that reaches under the horizontal toolbar starts below it; the
+   // thin rail beside the toolbar starts level with the status-bar clock.
+   if(rail)assert(before.top>=50&&before.top<=52,'first rail avatar aligns with the clock beside the toolbar: '+JSON.stringify(before));
+   else assert(before.top>=82,'first bot must be below the native horizontal toolbar: '+JSON.stringify(before));
+   const clear=await corner();assert(clear.ok,'the first row clears the rounded display corner: '+JSON.stringify(clear));
    assert(before.points.every(point=>point.hit),'the first avatar has an unobstructed 44-point touch target');
    const selected=await first.getAttribute('aria-label'),point=before.points[0];
    await page.touchscreen.tap(point.x,point.y);
@@ -96,13 +121,16 @@ const out=process.env.KINDRED_TEST_ARTIFACTS||'/tmp/kindred-duo-sidebar-hitbox';
     },{portrait,width,height,open});
     await settled();
     const current=await proof();
-    assert.equal(current.padding,portrait?'82px':'0px','rotation must release the top inset when the toolbar moves to the side');
+    assert.equal(current.padding,portrait?(rail?'50px':'82px'):'34px','rotation moves the list between the toolbar and the clock line');
+    assert.equal((await listTop()).rail,String(portrait&&rail),'only open portrait uses the default rail');
+    const clear=await corner();assert(clear.ok,'rotation keeps the first row clear of the display corner: '+JSON.stringify(clear));
     if(portrait)assert(current.points.every(point=>point.hit),'rotation restores the complete first-row target');
    }
    // Keyboard height changes do not move the window's portrait toolbar.
    await page.setViewportSize({width:669,height:520});
    await page.evaluate(()=>{Object.assign(__KINDRED_IOS_LAYOUT,{keyboardVisible:true,viewportHeight:520});dispatchEvent(new CustomEvent('kindred-ios-layout',{detail:__KINDRED_IOS_LAYOUT}));});
-   await settled();assert.equal((await proof()).padding,'82px');
+   await settled();assert.equal((await proof()).padding,rail?'50px':'82px');
+   assert.equal((await listTop()).rail,String(rail),'a keyboard-shortened viewport keeps the portrait list mode');
    assert.equal(await page.evaluate(()=>__KINDRED_DUO_FIXTURE.snapshot().loadID),loadID,'the retained page is not reloaded');
    assert.deepEqual(errors,[]);reports.push({rail,firstBot:selected,portraitHitbox:true,touchSelects:true,rotation:true,keyboard:true});await page.close();
   }

@@ -27,7 +27,10 @@ const cases=require('./fixtures/duo-display-contours.json'),bundle=path.resolve(
     for(const state of ['', 'active', 'active has-unread']) {link.className=saved+' '+state;hits.push(document.elementFromPoint(point.x,point.y)?.closest('.nav-entry')===link.parentElement);}
     link.className=saved;return {point,hits,clip:getComputedStyle(scroll).clipPath,radius:getComputedStyle(link).borderTopLeftRadius};
    });
-   assert(proof.hits.every(hit=>hit===(geometry.displayCorners.topLeft===8)),pose+': ordinary/selected/unread fills follow the physical corner: '+JSON.stringify(proof));
+   // The open display moves its resting first row in from the rounded corner,
+   // so that row's fills are whole; the contour still clips rows scrolled into
+   // the corner. The cover list keeps its row in the corner and clips it there.
+   assert(proof.hits.every(hit=>hit===(inner||geometry.displayCorners.topLeft===8)),pose+(inner?': the resting first row clears the rounded corner: ':': ordinary/selected/unread fills follow the physical corner: ')+JSON.stringify(proof));
    assert.notEqual(proof.radius,'48px','no independent large row radius distorts the native contour');
    await page.locator('#bots').evaluate(scroll=>{scroll.prepend(scroll.lastElementChild);scroll.scrollTop=20;});
    const after=await page.locator('#bots').evaluate(n=>getComputedStyle(n).clipPath);assert.equal(after,proof.clip,'the physical contour does not move with keyed rows or scrolling');
