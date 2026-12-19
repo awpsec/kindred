@@ -566,7 +566,16 @@ html[data-kindred-ios][data-ios-duo=true] .computer-panel { box-sizing:border-bo
 html[data-kindred-ios][data-ios-duo=true] .sidebar>.search { width:auto; margin-left:calc(12px + var(--ios-list-left,0px)); margin-right:calc(12px + var(--ios-list-right,0px)); }
 html[data-kindred-ios][data-ios-duo=true] .sidebar #bots :is(.nav-entry,.pinned-entry,.pinned-heading,.recent-heading,.bot-chat-section>summary) { box-sizing:border-box; width:calc(100% - var(--ios-list-left,0px) - var(--ios-list-right,0px)); margin-left:var(--ios-list-left,0px); }
 html[data-kindred-ios][data-ios-duo=true] .sidebar #bots :is(.pinned-heading,.recent-heading) { padding-left:9px; margin-right:0; }
-html[data-kindred-ios][data-ios-native-sidebar-rail=true] .sidebar #bots :is(.nav-entry,.pinned-entry) { width:60px; margin-inline:auto; }
+/* Centre rail tiles (the Duo row rule above is more specific through its
+   summary selector, so match its attributes), then add any corner inset. */
+html[data-kindred-ios][data-ios-duo=true][data-ios-native-sidebar-rail=true] .sidebar #bots :is(.nav-entry,.pinned-entry) { width:60px; margin-left:calc((100% - 60px) / 2 + var(--ios-list-left,0px)); margin-right:auto; }
+/* The open display's list has no section title: the shared "Recent" heading
+   would sit in the rounded top corner beside the clock. The first row starts
+   level with the status-bar clock instead (measured by MobileLayout.js), and
+   moves in from the display contour rather than being clipped by it. */
+html[data-kindred-ios][data-ios-duo=true][data-ios-duo-inner=true] .sidebar .recent-heading { display:none; }
+html[data-kindred-ios][data-ios-duo=true][data-ios-duo-inner=true][data-ios-native-sidebar=true][data-ios-list-top] .shell>.sidebar { box-sizing:border-box; padding-top:var(--ios-list-top,0px); }
+html[data-kindred-ios][data-ios-duo=true][data-ios-duo-inner=true][data-ios-native-sidebar=true][data-ios-list-top] .sidebar>.search { margin-top:0; }
 /* One native continuous contour follows the actual display's independent
    corners through folding/rotation. Cards retain their ordinary corner radius;
    selected/unread fills share the same viewport contour while scrolling. */

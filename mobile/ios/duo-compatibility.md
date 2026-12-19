@@ -27,6 +27,12 @@ restriction while typing on a remote computer remain in place.
   The Everyday chat list starts at 260 points, capped at 28% of the available
   width or 25% with the computer visible. The existing 76-point avatar rail and
   saved widths still work. Older horizontal pin lists keep their 210-point default.
+  Open portrait keeps its own saved width and starts as the 76-point avatar
+  rail (unread and selected states stay on the avatars); Search widens it only
+  while searching. The open display drops the shared "Recent" heading. Its
+  first row starts level with the status-bar clock, below the horizontal
+  toolbar only when the list reaches under it, and moves in from the rounded
+  display corner instead of being clipped by the contour.
   In book pose the identity stays on one leaf. The input spans the conversation
   and clears hardware occlusions.
 - The name and status use scaled 17- and 13-point text. A pending review takes

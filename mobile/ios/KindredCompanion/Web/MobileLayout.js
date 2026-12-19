@@ -1085,14 +1085,27 @@
   const everydayList = !!sidebar?.querySelector("#bots #pinned-bots");
   const defaultSidebarWidth = everydayList ? 260 : 210;
   let nativeSidebarWidth = defaultSidebarWidth, nativeComputerWidth = 240, nativeSidebarHidden = false, nativeSidebarDrag = null, nativeSidebarStamp = '';
+  // The open portrait display keeps its own list width. It starts as the
+  // avatar rail; landscape keeps the named list. `nativeSidebarWidth` is always
+  // the width for the current orientation, so drags, keys and Search edit it.
+  const portraitRailWidth = 76;
+  let landscapeSidebarWidth = defaultSidebarWidth, portraitSidebarWidth = portraitRailWidth, nativeSidebarPortrait = false, searchRestore = null;
   try {
     const saved = JSON.parse(localStorage.getItem(nativeSidebarKey) || 'null');
     if (saved && Number.isFinite(saved.width) && saved.width >= 76 && saved.width <= 600 && typeof saved.hidden === 'boolean') {
-      nativeSidebarWidth = saved.width; nativeSidebarHidden = saved.hidden;
+      nativeSidebarWidth = landscapeSidebarWidth = saved.width; nativeSidebarHidden = saved.hidden;
       if (Number.isFinite(saved.computerWidth) && saved.computerWidth >= 240 && saved.computerWidth <= 800) nativeComputerWidth = saved.computerWidth;
+      if (Number.isFinite(saved.portraitWidth) && saved.portraitWidth >= 76 && saved.portraitWidth <= 600) portraitSidebarWidth = saved.portraitWidth;
     }
   } catch {}
-  const saveNativeSidebar = () => { try { localStorage.setItem(nativeSidebarKey,JSON.stringify({width:nativeSidebarWidth,computerWidth:nativeComputerWidth,hidden:nativeSidebarHidden})); } catch {} };
+  const saveNativeSidebar = () => {
+    // A list widened only for Search returns to its rail; never persist that.
+    const current = searchRestore ? searchRestore.width : nativeSidebarWidth;
+    if (nativeSidebarPortrait) portraitSidebarWidth = current; else landscapeSidebarWidth = current;
+    try { localStorage.setItem(nativeSidebarKey,JSON.stringify({width:landscapeSidebarWidth,portraitWidth:portraitSidebarWidth,computerWidth:nativeComputerWidth,hidden:searchRestore ? searchRestore.hidden : nativeSidebarHidden})); } catch {}
+  };
+  // Window pose, never a keyboard-shortened viewport, picks the open portrait list.
+  const nativeSidebarIsPortrait = () => nativeDuo && html.dataset.iosDuoInner === 'true' && nativePortrait === true;
   const nativeSidebarOwnsLayout = () => html.dataset.iosDuoInner === 'true' && html.dataset.iosLayout === 'regular' && !shell.hidden && !document.querySelector('.artifact-studio') && (computer?.hidden || (html.dataset.iosComputer === 'side' && !computer.classList.contains('expanded')));
   const nativeSidebarActive = () => nativeSidebarOwnsLayout() && document.querySelector('#details-panel')?.hidden !== false;
   const nativeComputerActive = () => !botCenter() && html.dataset.iosDuoInner === 'true' && !computer?.hidden && !computer.classList.contains('expanded') && html.dataset.iosComputer === 'side' && !(window.__KINDRED_NATIVE_GEOMETRY?.reservedRegions || []).some(region => region.active !== false && region.kind === 'division' && region.width > 0 && region.height > 0 && region.x < innerWidth && region.x+region.width > 0 && region.y < (nativeHeight||innerHeight) && region.y+region.height > 0);
@@ -1109,6 +1122,14 @@
       if ((nativeHeight||innerHeight) >= 480 && available-(nativeSidebarHidden?0:Math.max(76,Math.min(nativeSidebarWidth,available/4-nativeSidebarLeading()))+nativeSidebarLeading())-(botCenter()?0:nativeComputerWidth) >= 300*scale && html.dataset.iosLayout !== 'regular') html.dataset.iosLayout = 'regular';
     }
     if (nativeSidebarDrag && (!(nativeSidebarDrag.kind === 'computer' ? nativeComputerActive() : nativeSidebarActive()) || nativeSidebarBlocked() || nativeSidebarDrag.geometry !== nativeSidebarGeometry())) nativeSidebarDrag.cancel();
+    const portrait = nativeSidebarIsPortrait();
+    if (portrait !== nativeSidebarPortrait && !nativeSidebarDrag) {
+      if (searchRestore) { nativeSidebarWidth = searchRestore.width; nativeSidebarHidden = searchRestore.hidden; searchRestore = null; }
+      if (nativeSidebarPortrait) portraitSidebarWidth = nativeSidebarWidth; else landscapeSidebarWidth = nativeSidebarWidth;
+      nativeSidebarPortrait = portrait;
+      nativeSidebarWidth = portrait ? portraitSidebarWidth : landscapeSidebarWidth;
+    }
+    html.toggleAttribute('data-ios-native-sidebar-portrait',portrait);
     const active = nativeSidebarOwnsLayout();
     const style = getComputedStyle(shell), contentLeft = shell.getBoundingClientRect().left + (parseFloat(style.paddingLeft) || 0);
     const width = shell.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
@@ -1160,6 +1181,7 @@
   }
   window.__kindredNativeSidebar = {active:nativeSidebarActive,cancel() { nativeSidebarDrag?.cancel(); },toggle() {
     if (!nativeSidebarActive() || document.querySelector('dialog[open]') || nativeSidebarDrag) return;
+    if (searchRestore) { nativeSidebarWidth = searchRestore.width; searchRestore = null; }
     nativeSidebarHidden = !nativeSidebarHidden; saveNativeSidebar(); syncNativeSidebar(true);
   }};
   document.addEventListener('pointerdown',event => {
@@ -1177,7 +1199,7 @@
       if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
       shield.remove(); html.classList.remove('pane-resizing');
       if (!commit) { if(isComputer) nativeComputerWidth=before; else nativeSidebarWidth=before; }
-      else { if (!isComputer && nativeSidebarWidth < 128) nativeSidebarWidth = 76; saveNativeSidebar(); }
+      else { if (!isComputer) { searchRestore = null; if (nativeSidebarWidth < 128) nativeSidebarWidth = 76; } saveNativeSidebar(); }
       syncNativeSidebar();
       // Keep remote input gated until the shared controller verifies the final
       // canvas transform, including a cancelled drag that changed no width.
@@ -1194,7 +1216,7 @@
     const maximum = Number(event.target.getAttribute('aria-valuemax'));
     const minimum = isComputer?240:76,previous = isComputer?nativeComputerWidth:nativeSidebarWidth;
     const value = event.key === 'Home' ? minimum : event.key === 'End' ? maximum : Math.max(minimum,Math.min(maximum,previous+(event.key === 'ArrowLeft' ? -16 : 16)*(isComputer?-1:1)));
-    if(isComputer) nativeComputerWidth=value; else nativeSidebarWidth=value;
+    if(isComputer) nativeComputerWidth=value; else { nativeSidebarWidth=value; searchRestore=null; }
     saveNativeSidebar(); syncNativeSidebar(true);
   },true);
   for (const type of ['pointerdown','pointermove','pointerup','click','keydown','keyup','touchstart','touchmove','touchend']) document.addEventListener(type,event => {
@@ -1202,9 +1224,17 @@
   },{capture:true,passive:false});
   document.addEventListener('click',event => {
     if (event.target.closest?.('#ios-search') && nativeSidebarActive() && (nativeSidebarHidden || nativeSidebarWidth < 128)) {
+      // The portrait rail stays a rail for the search sheet. An inline list
+      // search widens it only until that search closes.
+      if (nativeSidebarPortrait && document.querySelector('#search-trigger')) return;
+      if (nativeSidebarPortrait && !searchRestore && !sidebar.classList.contains('ios-searching')) searchRestore = {width:nativeSidebarWidth,hidden:nativeSidebarHidden};
       nativeSidebarHidden = false; nativeSidebarWidth = Math.max(defaultSidebarWidth,nativeSidebarWidth); saveNativeSidebar(); syncNativeSidebar(true);
     }
   },true);
+  observeUI(() => {
+    if (!searchRestore || sidebar.classList.contains('ios-searching') || nativeSidebarDrag) return;
+    ({width:nativeSidebarWidth,hidden:nativeSidebarHidden} = searchRestore); searchRestore = null; saveNativeSidebar(); syncNativeSidebar(true);
+  }).observe(sidebar,{attributes:true,attributeFilter:['class']});
   observeUI(() => syncNativeSidebar()).observe(html,{attributes:true,attributeFilter:['style','data-ios-layout','data-ios-duo-inner']});
   observeUI(() => syncNativeSidebar()).observe(sidebar,{childList:true});
   // The deployed desktop slide also animates a flex reservation. Native pane
@@ -1528,6 +1558,42 @@
     }
     return `path("${path.join(' ')}")`;
   };
+  // Extra left inset for a rounded box at (left, top) so that it stays inside
+  // the left side of the native display contour, with 1pt of breathing room.
+  const displayCornerClearance = (top,left,height,radius) => {
+    const commands = window.__KINDRED_NATIVE_GEOMETRY?.displayContour, lengths=[3,3,5,7,1];
+    if (!Array.isArray(commands) || !commands.length || commands.length > 128 || ![top,left,height,radius].every(Number.isFinite)) return 0;
+    const points = []; let start = null;
+    for (const command of commands) {
+      if (!Array.isArray(command) || command.length !== lengths[command[0]] || !command.every(Number.isFinite)) return 0;
+      const last = points[points.length-1], [kind,...v] = command;
+      if (kind === 0) points.push(start = [v[0],v[1]]);
+      else if (kind === 1) points.push([v[0],v[1]]);
+      else if (kind === 4) { if (start) points.push(start); }
+      else if (last) for (let step = 1; step <= 16; step++) {
+        const t = step/16, u = 1-t;
+        points.push(kind === 2 ? [u*u*last[0]+2*u*t*v[0]+t*t*v[2],u*u*last[1]+2*u*t*v[1]+t*t*v[3]]
+          : [u**3*last[0]+3*u*u*t*v[0]+3*u*t*t*v[2]+t**3*v[4],u**3*last[1]+3*u*u*t*v[1]+3*u*t*t*v[3]+t**3*v[5]]);
+      }
+    }
+    const xs = points.map(point => point[0]), middle = (Math.min(...xs)+Math.max(...xs))/2;
+    const edgeAt = y => {
+      let edge = -Infinity;
+      for (let index = 0; index+1 < points.length; index++) {
+        const [a,b] = [points[index],points[index+1]];
+        if (a[1] === b[1] || (a[1]-y)*(b[1]-y) > 0) continue;
+        const x = a[0]+(b[0]-a[0])*(y-a[1])/(b[1]-a[1]);
+        if (x < middle) edge = Math.max(edge,x);
+      }
+      return edge;
+    };
+    let need = 0;
+    for (let dy = 0; dy <= height; dy += 0.5) {
+      const edge = edgeAt(top+dy), curve = dy < radius ? radius-Math.sqrt(radius*radius-(radius-dy)**2) : 0;
+      if (Number.isFinite(edge)) need = Math.max(need,edge-(left+curve));
+    }
+    return need > 0.01 ? Math.ceil(need+1) : 0;
+  };
   // Shared dialogs retain their forms, selection and close handlers. Only
   // their presentation belongs to the installed app's current safe rectangle.
   const sheetSelector = 'dialog.navigation-search,dialog.bot-dialog,dialog.chat-dialog,dialog.server-chat-dialog,dialog#settings-dialog,dialog.voice-call-options';
@@ -1631,6 +1697,24 @@
       group.toggleAttribute('data-ios-user-message',user);
     }
     if (!sidebar) return;
+    // The open display's list starts level with the status-bar clock on the
+    // other side, instead of below an unrelated toolbar or the clock's own
+    // reserved column. A horizontal toolbar over the list still pushes it down.
+    const sidebarRect = readingRect(sidebar);
+    let listTop = null;
+    if (nativeDuo && value.isDuoInner === true && html.dataset.iosNativeSidebar === 'true') {
+      const horizontalToolbar = toolbar && [toolbar.x,toolbar.y,toolbar.width,toolbar.height].every(Number.isFinite) && toolbar.width >= toolbar.height;
+      if (side === 'none') {
+        // The clock is vertically centred with the top toolbar row; align the
+        // first row with the clock's cap height (17pt text, about 12pt tall).
+        if (horizontalToolbar && !(toolbar.x < sidebarRect.right && toolbar.x+toolbar.width > sidebarRect.left)) listTop = toolbar.y+toolbar.height/2-6;
+      } else {
+        // Vertical status column: the clock's cap top sits 10pt below the safe top.
+        listTop = Math.max(0,Number(value.topInset)||0)+10;
+      }
+    }
+    html.toggleAttribute('data-ios-list-top',listTop !== null);
+    if (listTop !== null) setContentInset(html,'--ios-list-top',listTop);
     const base = readingRect(sidebar), sidebarStyle = getComputedStyle(sidebar);
     const contentLeft = base.left+(parseFloat(sidebarStyle.paddingLeft)||0), contentRight = base.right-(parseFloat(sidebarStyle.paddingRight)||0);
     const inset = insetFor({left:contentLeft,right:contentRight,width:contentRight-contentLeft});
@@ -1639,10 +1723,23 @@
     const contour = nativeDuo && viewport.width > 0 && viewport.height > 0 ? displayContour(viewport) : null;
     if (contour && scroll.style.getPropertyValue('--ios-display-contour') !== contour) scroll.style.setProperty('--ios-display-contour',contour);
     if (!contour) scroll?.style.removeProperty('--ios-display-contour');
+    // Move the resting first row (and its selected fill) in from the rounded
+    // display corner rather than letting the contour clip it.
+    let cornerLeft = 0;
+    if (listTop !== null && scroll) {
+      const first = [...rows].find(row => row.getClientRects().length && row.matches('.nav-entry,.pinned-entry'));
+      if (first) {
+        const rect = readingRect(first,sidebar), applied = parseFloat(first.style.getPropertyValue('--ios-list-left')) || 0;
+        const link = first.querySelector('.bot-link,.pinned-bot') || first;
+        const radius = Math.min(rect.height/2,parseFloat(getComputedStyle(link).borderTopLeftRadius) || 0);
+        // Use the row's resting position, not wherever the list is scrolled.
+        cornerLeft = displayCornerClearance(rect.top+scroll.scrollTop,rect.left-applied,rect.height,radius);
+      }
+    }
     // All chat-list rows use the same rail-safe width, regardless of scroll
     // position, ordering, or whether search is open.
     for (const row of rows) {
-      setContentInset(row,'--ios-list-left',inset.left);
+      setContentInset(row,'--ios-list-left',Math.max(inset.left,cornerLeft));
       setContentInset(row,'--ios-list-right',inset.right);
     }
     const search = sidebar.querySelector(':scope>.search');
