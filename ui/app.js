@@ -1555,7 +1555,7 @@ function renderSidebar() {
   }
   if(recents.length){
     recents.sort((a,b)=>b.when-a.when);
-    list.append(node('h2','recent-heading','Recent'),...recents.map(r=>r.entry));
+    list.append(...recents.map(r=>r.entry));
   }
   if(coordinationBody.childElementCount){
     if(q)coordination.open=true;

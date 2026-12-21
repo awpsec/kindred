@@ -569,11 +569,12 @@ html[data-kindred-ios][data-ios-duo=true] .sidebar #bots :is(.pinned-heading,.re
 /* Centre rail tiles (the Duo row rule above is more specific through its
    summary selector, so match its attributes), then add any corner inset. */
 html[data-kindred-ios][data-ios-duo=true][data-ios-native-sidebar-rail=true] .sidebar #bots :is(.nav-entry,.pinned-entry) { width:60px; margin-left:calc((100% - 60px) / 2 + var(--ios-list-left,0px)); margin-right:auto; }
-/* The open display's list has no section title: the shared "Recent" heading
-   would sit in the rounded top corner beside the clock. The first row starts
-   level with the status-bar clock instead (measured by MobileLayout.js), and
-   moves in from the display contour rather than being clipped by it. */
-html[data-kindred-ios][data-ios-duo=true][data-ios-duo-inner=true] .sidebar .recent-heading { display:none; }
+/* The list has no "Recent" section title. Current servers no longer render
+   it; this hides it from older servers too, on every iOS layout. On the open
+   Duo display the first row starts level with the status-bar clock instead
+   (measured by MobileLayout.js), and moves in from the display contour rather
+   than being clipped by it. */
+html[data-kindred-ios] .sidebar .recent-heading { display:none; }
 html[data-kindred-ios][data-ios-duo=true][data-ios-duo-inner=true][data-ios-native-sidebar=true][data-ios-list-top] .shell>.sidebar { box-sizing:border-box; padding-top:var(--ios-list-top,0px); }
 html[data-kindred-ios][data-ios-duo=true][data-ios-duo-inner=true][data-ios-native-sidebar=true][data-ios-list-top] .sidebar>.search { margin-top:0; }
 /* One native continuous contour follows the actual display's independent

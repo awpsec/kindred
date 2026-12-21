@@ -97,6 +97,7 @@ details.bot-center-preferences > summary::before {top:calc(50% - 7px);}
 #bots>* {flex:none}
 #bots:has(.bot-chat-section[open]) {scroll-padding-bottom:6px}
 .pinned-bots {display:flex;flex-direction:column}
+.pinned-bots:not([hidden]) {margin-bottom:10px}
 .pinned-bot {touch-action:pan-y}
 .pinned-heading,.recent-heading {margin:14px 9px 5px;display:flex;align-items:center;gap:6px;color:var(--muted);font-size:var(--every-label);line-height:1.5;font-weight:550;letter-spacing:.012em}
 .pinned-heading svg {transform:rotate(38deg);width:15px;height:15px}
