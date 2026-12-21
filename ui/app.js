@@ -1559,7 +1559,7 @@ function renderSidebar() {
   }
   if(coordinationBody.childElementCount){
     if(q)coordination.open=true;
-    summary.append(node('span','bot-chat-count',String(Math.min(99,coordinationBody.childElementCount))));
+    const count=coordinationBody.childElementCount;summary.append(node('span','bot-chat-count',String(Math.min(99,count))));summary.dataset.railLabel='Bot conversations · '+count;
     list.append(coordination);
     // An expanded team list joins normal flow. Keep the summary and first
     // conversation together when opening it below a long list of recent chats.
@@ -10966,6 +10966,7 @@ function railControl(target){
 function railLabel(control){
   if(control.matches('.search'))return 'Search';
   if(control.id==='identity-button')return $('identity-name').textContent||'Account';
+  if(control.dataset.railLabel)return control.dataset.railLabel;
   const label=(control.getAttribute('aria-label')||control.textContent||control.title||'').trim(),presence=control.querySelector(':scope>.character.has-presence')?.title;
   return presence?label+' · '+presence:label;
 }

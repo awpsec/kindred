@@ -28,6 +28,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
  await uploaded;await p.locator('.composer-file').waitFor();assert.equal(uploads[0].chat_id,'team-general');assert.equal(uploads[0].data,'aGVsbG8=');assert.equal(await p.locator('.file-drag-over').count(),0);
  await p.screenshot({path:out+'/attached.png'});
  await p.evaluate(()=>{const data=new DataTransfer();data.setData('text/plain','not a file');document.querySelector('#content').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:data}));});assert.equal(uploads.length,1);
+ // Collapsed rail: the section is a centred icon tile with its count, not a bare chevron box.
+ await p.locator('#sidebar-toggle').click();await p.waitForFunction(()=>document.querySelector('#app').classList.contains('sidebar-rail'));await p.waitForTimeout(400);
+ const rail=await p.evaluate(()=>{const s=document.querySelector('.bot-chat-section>summary'),r=s.getBoundingClientRect(),side=document.querySelector('.sidebar').getBoundingClientRect(),svg=s.querySelector('svg').getBoundingClientRect(),count=s.querySelector('.bot-chat-count');
+  return {offset:Math.abs((r.left+r.right)/2-(side.left+side.right)/2),width:r.width,height:r.height,icon:svg.width>0,count:getComputedStyle(count).display!=='none'&&count.textContent,chevron:getComputedStyle(s,'::before').display,label:s.dataset.railLabel};});
+ assert(rail.offset<=2&&rail.width===46&&rail.height===46&&rail.icon&&rail.count==='1'&&rail.chevron==='none'&&rail.label==='Bot conversations · 1',JSON.stringify(rail));
+ await p.locator('.bot-chat-section>summary').hover();await p.locator('.rail-tooltip',{hasText:'Bot conversations · 1'}).waitFor();
+ await p.screenshot({path:out+'/bot-conversations-rail.png'});
+ await p.locator('#sidebar-toggle').click();await p.waitForFunction(()=>!document.querySelector('#app').classList.contains('sidebar-rail'));
  await p.locator('#identity-button').click();await p.getByRole('menuitem',{name:'Settings',exact:true}).click();await p.getByRole('switch',{name:'Separate bot conversations',exact:true}).uncheck();await p.waitForFunction(()=>!document.querySelector('.bot-chat-section'));assert.equal(settings.separate_bot_chats,false);
  assert.deepEqual(errors,[]);console.log('Drop upload queue, file bytes, chat scope, bot-only avatars, sidebar section and preference passed');
  }finally{await browser.close();}

@@ -111,7 +111,17 @@ details.bot-chat-section>summary{display:flex;gap:8px;align-items:center;min-hei
 details.bot-chat-section>summary::before{left:auto;right:4px}
 .bot-chat-count{display:flex;flex:none;align-items:center;gap:9px;margin-left:auto;white-space:nowrap;font-size:var(--every-time);font-variant-numeric:tabular-nums}
 .bot-chat-section:has(.has-unread) .bot-chat-count::before {content:"";width:6px;height:6px;border-radius:50%;background:var(--every-unread)}
-.sidebar-rail:not(.sidebar-peek)>.sidebar .bot-chat-section>summary>*{display:none}
+/* Collapsed rail: the same section as a centred icon tile with its count, still pinned to the bottom. */
+.sidebar-rail:not(.sidebar-peek)>.sidebar .bot-chat-section{margin:auto 0 0;padding:8px 0 6px;border:0;background:linear-gradient(var(--line),var(--line)) top center/calc(100% - 24px) 1px no-repeat var(--sidebar)}
+.sidebar-rail:not(.sidebar-peek)>.sidebar details.bot-chat-section>summary{position:relative;justify-content:center;width:46px;height:46px;min-height:0;margin:0 auto;padding:0;gap:0;border-radius:11px;color:var(--muted)}
+.sidebar-rail:not(.sidebar-peek)>.sidebar details.bot-chat-section>summary::before{display:none}
+.sidebar-rail:not(.sidebar-peek)>.sidebar .bot-chat-section>summary:is(:hover,:focus-visible),.sidebar-rail:not(.sidebar-peek)>.sidebar .bot-chat-section[open]>summary{color:var(--fg);background:var(--hover)}
+.sidebar-rail:not(.sidebar-peek)>.sidebar .bot-chat-section>summary>svg{width:21px;height:21px}
+.sidebar-rail:not(.sidebar-peek)>.sidebar .bot-chat-section>summary>span:first-of-type{display:none}
+.sidebar-rail:not(.sidebar-peek)>.sidebar .bot-chat-section>summary>.bot-chat-count{position:absolute;top:3px;right:1px;justify-content:center;min-width:17px;height:17px;margin:0;padding:0 4px;box-sizing:border-box;border-radius:9px;background:var(--panel,var(--sidebar));box-shadow:0 0 0 2px var(--sidebar);color:var(--soft);font-size:10px;font-weight:600;line-height:1}
+.sidebar-rail:not(.sidebar-peek)>.sidebar .bot-chat-section:has(.has-unread)>summary>.bot-chat-count{background:var(--every-unread);color:#111}
+.sidebar-rail:not(.sidebar-peek)>.sidebar .bot-chat-section:has(.has-unread)>summary>.bot-chat-count::before{display:none}
+.sidebar-rail:not(.sidebar-peek)>.sidebar .bot-chat-list{align-items:center;padding-top:4px}
 .sidebar :is(.nav-entry,.pinned-entry):is(:hover,:focus-within) .bot-preview{padding-right:23px}
 .sidebar :is(.nav-entry,.pinned-entry):is(:hover,:focus-within) .bot-time{opacity:0}
 .sidebar .bot-link {border-radius:13px;padding:8px 9px 8px 5px;gap:6px;margin:1px 0;min-height:60px;line-height:1.35}
