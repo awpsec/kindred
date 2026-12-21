@@ -12530,7 +12530,8 @@ function initDesktopChrome() {
   const computerDrag=node('div','computer-window-drag');computerDrag.setAttribute('aria-hidden','true');
   $('computer-panel').querySelector('.panel-header').firstElementChild.after(computerDrag);
   // Delegate so headers mounted after startup (such as Artifacts) also work.
-  const dragSelector=mac||linux?'.desktop-titlebar,.sidebar-chrome,.sidebar-top,.conversation-header,.artifact-workbench-header,.artifact-library-brand-row':'.desktop-titlebar,.conversation-header,.artifact-workbench-header,.artifact-library-brand-row';
+  // An enlarged file preview covers the chat header, so its own header must drag too.
+  const dragSelector=mac||linux?'.desktop-titlebar,.sidebar-chrome,.sidebar-top,.conversation-header,.artifact-workbench-header,.artifact-library-brand-row,.document-review-header':'.desktop-titlebar,.conversation-header,.artifact-workbench-header,.artifact-library-brand-row,.document-review-header';
   const computerDragSelector='#computer-panel.expanded > .panel-header';
   const draggable=event=>{
     if(event.target.closest?.('button,a,input,textarea,select,label,[contenteditable],[role="button"],[role="link"]'))return false;

@@ -54,6 +54,19 @@ const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../.
    return {dragged,controlDragged,width};
   });
   assert(dragResult.dragged&&!dragResult.controlDragged&&dragResult.width>=48,JSON.stringify(dragResult));
+  // An enlarged file preview covers the chat header; its own header must move the window.
+  const reviewDrag=await p.evaluate(()=>{
+   const conversation=document.querySelector('.conversation'),pane=conversation.querySelector('.document-review');
+   conversation.classList.add('has-document-review','document-review-full');pane.hidden=false;pane.inert=false;
+   const r=pane.querySelector('.document-review-header').getBoundingClientRect(),hit=document.elementFromPoint(r.x+40,r.y+r.height/2);
+   const before=nativeCalls.length;hit.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0,detail:1}));
+   const dragged=nativeCalls.slice(before).some(c=>c.command==='window_action'&&c.args.action==='drag');
+   const controlsBefore=nativeCalls.length;pane.querySelector('.document-review-header button').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0,detail:1}));
+   const controlDragged=nativeCalls.slice(controlsBefore).some(c=>c.command==='window_action'&&c.args.action==='drag');
+   conversation.classList.remove('has-document-review','document-review-full');pane.hidden=true;pane.inert=true;
+   return {inHeader:!!hit?.closest('.document-review-header'),top:r.y,dragged,controlDragged};
+  });
+  assert(reviewDrag.inHeader&&reviewDrag.top<=48&&reviewDrag.dragged&&!reviewDrag.controlDragged,JSON.stringify(reviewDrag));
 
   await p.getByRole('button',{name:'Open image: Website screenshot',exact:true}).click();
   const downloaded=p.waitForEvent('download');await screenshotControl.click();
