@@ -6,7 +6,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  const artifacts=process.env.KINDRED_TEST_ARTIFACTS||path.resolve(__dirname,'../../test-results');fs.mkdirSync(artifacts,{recursive:true});
  try{
   const context=await browser.newContext({viewport:{width:1320,height:980}}),p=await context.newPage(),errors=[],writes=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(12000);
-  let connected=false,attempt='fixture-1',phase='idle',badURL=false;
+  let connected=false,attempt='fixture-1',phase='idle',badURL=false,expired=false;
   const state=()=>({state:phase,attempt,connected:phase==='connected',message:phase==='waiting'?'Finish signing in in your browser.':phase==='connected'?'Claude is connected for this profile’s bots.':phase==='cancelled'?'Sign-in cancelled.':'Claude is verifying your sign-in…',...(phase==='waiting'?{url:attempt==='fixture-2'?'https://claude.ai/oauth/authorize?z-'+'X'.repeat(43):(badURL?'https://evil.example':'https://claude.com')+'/cai/oauth/authorize?client_id=fixture&response_type=code&state=fixture&code_challenge=fixture'}:{})});
   await context.route(/^https:\/\/claude\.(com|ai)\//,r=>r.fulfill({contentType:'text/html',body:'<h1>Official browser flow fixture</h1><p>Return to Kindred with your code.</p>'}));
   await context.route('https://evil.example/**',()=>{throw Error('Unexpected provider URL was opened');});
@@ -14,7 +14,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    const request=route.request(),name=new URL(request.url()).pathname.slice(4),body=request.method()==='GET'?null:request.postDataJSON(),send=json=>route.fulfill({json});
    if(name==='/providers')return send({providers:[{id:'claude-code',name:'Claude Code',kind:'subscription'}]});
    if(name==='/composio')return send({configured:false,apps:[]});
-   if(name==='/provider-cli/claude-code/account')return send({installed:true,connected,message:connected?'Claude subscription connected for this profile.':'Sign in with Claude in your browser to connect this profile’s bots.'});
+   if(name==='/provider-cli/claude-code/account')return send({installed:true,connected,expired,message:connected?'Claude subscription connected for this profile.':expired?'Your Claude sign-in expired. Reconnect to keep using this account. Your bots and settings stay as they are.':'Sign in with Claude in your browser to connect this profile’s bots.'});
    if(name==='/provider-cli/claude-code/login'){assert.deepEqual(body,{});writes.push({name,body});phase='waiting';await new Promise(r=>setTimeout(r,100));return send(state());}
    if(name==='/provider-cli/claude-code/login-status')return send(state());
    if(name==='/provider-cli/claude-code/login-complete'){writes.push({name,body});assert.equal(body.attempt,attempt);assert.equal(body.code,'fixture-return-code');phase='verifying';return send(state());}
@@ -33,6 +33,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   connected=true;phase='connected';await card.getByText('Claude subscription connected for this profile.',{exact:true}).waitFor();await p.waitForFunction(()=>!document.querySelector('.claude-login-code:not([hidden])'));if(!popup.isClosed())await popup.close();
   connected=false;await card.getByRole('button',{name:'Check connection',exact:true}).click();attempt='fixture-2';const secondPopup=context.waitForEvent('page');await card.getByRole('button',{name:'Sign in',exact:true}).click();popup=await secondPopup;await popup.waitForURL('https://claude.ai/oauth/authorize?**');await card.getByRole('button',{name:'Cancel sign-in',exact:true}).click();await card.getByText('Sign-in cancelled.',{exact:true}).waitFor();if(!popup.isClosed())await popup.close();assert.equal(writes.filter(w=>w.name.endsWith('/login-complete')).length,1);
   badURL=true;attempt='fixture-3';const rejectedPopup=context.waitForEvent('page');await card.getByRole('button',{name:'Sign in',exact:true}).click();popup=await rejectedPopup;await p.getByText('Claude returned an unexpected sign-in address.',{exact:true}).first().waitFor();if(!popup.isClosed())await popup.close();
-  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,engine,localOAuthPopup:true,noBotDisplayRequired:true,returnCodeCleared:true,verifiedCompletion:true,cancel:true,unexpectedURLRejected:true}));
+  // An expired sign-in is the same account: it asks to reconnect, not to set up again.
+  expired=true;await card.getByRole('button',{name:'Check connection',exact:true}).click();
+  await card.getByText('Your Claude sign-in expired. Reconnect to keep using this account. Your bots and settings stay as they are.',{exact:true}).waitFor();
+  await card.getByRole('button',{name:'Reconnect',exact:true}).waitFor();assert.equal(await card.getByRole('button',{name:'Sign in',exact:true}).count(),0);
+  assert.equal(await card.locator(':scope > summary .account-state').innerText(),'Reconnect needed');assert(await card.getByRole('button',{name:'Sign out',exact:true}).isVisible());
+  attempt='fixture-4';badURL=false;const reconnectPopup=context.waitForEvent('page');await card.getByRole('button',{name:'Reconnect',exact:true}).click();popup=await reconnectPopup;await popup.waitForURL('https://claude.*/**');
+  await card.getByText('Reconnect Claude in your browser. Your bots, settings and history stay as they are.',{exact:true}).waitFor();if(!popup.isClosed())await popup.close();
+  await p.screenshot({path:path.join(artifacts,engine+'-claude-reconnect.png')});
+  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,reconnect:true,engine,localOAuthPopup:true,noBotDisplayRequired:true,returnCodeCleared:true,verifiedCompletion:true,cancel:true,unexpectedURLRejected:true}));
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});

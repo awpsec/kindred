@@ -3923,10 +3923,10 @@ async function subscriptionStatus(provider,force=false,id='') {
   })();
   try{return await cached.pending;}finally{cached.pending=null;}
 }
-async function claudeBrowserSignIn(row,message,check,id='') {
+async function claudeBrowserSignIn(row,message,check,id='',reconnect=false) {
   const popup=authPopup();let attempt='',opened='',stopped=false,timer=null,phase='starting',revision=0;
   row.body.querySelector('.claude-login')?.remove();
-  const root=node('div','claude-login'),help=node('p','muted small','Authorize Claude in your browser. Bots assigned to this account use this sign-in.');
+  const root=node('div','claude-login'),help=node('p','muted small',reconnect?'Reconnect Claude in your browser. Your bots, settings and history stay as they are.':'Authorize Claude in your browser. Bots assigned to this account use this sign-in.');
   const link=node('a','outline-button oauth-link','Open Claude sign-in');link.target='_blank';link.rel='noopener noreferrer';link.hidden=true;
   const form=node('form','claude-login-code'),code=field('Claude authorization code','','input',{type:'password',autocomplete:'off',spellcheck:'false',placeholder:'Paste the code Claude shows after sign-in'});
   const hint=node('p','muted small','If Claude shows a code after you authorize, paste it here to finish. If it completes automatically, no code is needed.');form.hidden=true;
@@ -3942,7 +3942,7 @@ async function claudeBrowserSignIn(row,message,check,id='') {
   form.append(code.label,hint,submit);
   const cancel=button('Cancel sign-in',async()=>{revision++;await paint(await accountApi('claude-code','login-cancel',id,{attempt}));closePendingPopup();});cancel.hidden=true;
   root.append(help,link,form,cancel);row.body.append(root);
-  message.textContent='Preparing Claude sign-in. First computer setup can take several minutes…';
+  message.textContent=reconnect?'Preparing to reconnect Claude…':'Preparing Claude sign-in. First computer setup can take several minutes…';
   // Once handed to Claude, the browser owns this window. Closing a disowned
   // cross-origin popup is rejected by WebKit and some enterprise browser policies.
   function closePendingPopup(){if(!opened)popup?.close();}
@@ -4141,8 +4141,9 @@ function subscriptionAccounts(row,provider) {
   const refreshers=[];
   const count=()=>{
     const n=provider.accounts.length;
-    const connected=provider.accounts.some(a=>accountStatuses.get(accountCacheKey(provider.id,a.id))?.data?.connected);
-    row.status(connected,n+' '+(n===1?'account':'accounts'));
+    const statuses=provider.accounts.map(a=>accountStatuses.get(accountCacheKey(provider.id,a.id))?.data);
+    const connected=statuses.some(data=>data?.connected),expired=statuses.some(data=>data&&!data.connected&&data.expired===true);
+    row.status(connected,expired&&!connected?'Reconnect needed':n+' '+(n===1?'account':'accounts'));
   };
   function edit(target,account,accepted) {
     if(target.childElementCount){target.replaceChildren();return;}
@@ -4194,7 +4195,7 @@ function subscriptionControls(row,provider,account,refreshUsage) {
   const id=account?.id || '';
   const message=node('p','muted small subscription-status'), actions=node('div','row-actions subscription-actions');
   message.setAttribute('role','status');row.body.append(message,actions);
-  let revision=0,signingIn=false;
+  let revision=0,signingIn=false,expired=false;
   const check=async(force=true)=>{
     if(signingIn)return;
     const started=++revision;
@@ -4202,10 +4203,13 @@ function subscriptionControls(row,provider,account,refreshUsage) {
     try{
       const data=await subscriptionStatus(provider,force,id);
       if(!row.card.isConnected||started!==revision)return;
-      row.status(data.connected,data.preparing?'Setting up':data.setup==='failed'?'Setup failed':undefined);
+      // An expired sign-in is still this account: it needs a reconnect, not a new setup.
+      expired=!data.connected&&data.expired===true;
+      row.status(data.connected,data.preparing?'Setting up':data.setup==='failed'?'Setup failed':expired?'Reconnect needed':undefined);
+      signIn.querySelector('span').textContent=expired?'Reconnect':'Sign in';signIn.classList.toggle('outline-button',expired);
       // Sign out stays available for any saved sign-in, even one that is not
       // usable (expired, another account type), so it can be cleared and redone.
-      signIn.hidden=!!data.connected;signOut.hidden=!data.connected&&!data.account&&!data.email;
+      signIn.hidden=!!data.connected;signOut.hidden=!data.connected&&!data.account&&!data.email&&!expired;
       if(data.connected)row.body.querySelector('.login-info')?.remove();
       // Keep setup failures and provider diagnostics. The sign-in button already explains the idle state.
       const detail=data.message || '';
@@ -4225,7 +4229,7 @@ function subscriptionControls(row,provider,account,refreshUsage) {
     for(const control of actions.children)control.disabled=true;
     row.body.querySelectorAll('.login-info').forEach(info=>info.remove());
     try{
-    if(provider.id==='claude-code')return await claudeBrowserSignIn(row,message,async force=>{signingIn=false;return check(force);},id);
+    if(provider.id==='claude-code')return await claudeBrowserSignIn(row,message,async force=>{signingIn=false;return check(force);},id,expired);
     message.textContent='Starting your computer. First setup can take several minutes…';
     if(provider.id==='codex') {
       const result=await accountApi(provider.id,'login',id),info=node('div','login-info');message.textContent='Complete the official sign-in, then check connection.';
