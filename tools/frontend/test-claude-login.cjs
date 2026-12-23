@@ -41,6 +41,19 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   attempt='fixture-4';badURL=false;const reconnectPopup=context.waitForEvent('page');await card.getByRole('button',{name:'Reconnect',exact:true}).click();popup=await reconnectPopup;await popup.waitForURL('https://claude.*/**');
   await card.getByText('Reconnect Claude in your browser. Your bots, settings and history stay as they are.',{exact:true}).waitFor();if(!popup.isClosed())await popup.close();
   await p.screenshot({path:path.join(artifacts,engine+'-claude-reconnect.png')});
-  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,reconnect:true,engine,localOAuthPopup:true,noBotDisplayRequired:true,returnCodeCleared:true,verifiedCompletion:true,cancel:true,unexpectedURLRejected:true}));
+  // The desktop app opens the link through its own command: a webview may drop a
+  // window.open that follows a request, which left sign-in with no visible page.
+  for(const fails of [false,true]){
+   const d=await context.newPage();d.setDefaultTimeout(12000);d.on('pageerror',e=>errors.push(e.message));phase='idle';attempt='fixture-2';
+   await d.addInitScript(fails=>{window.__KINDRED_DESKTOP_VERSION='0.0.0';window.__KINDRED_EXTERNAL_LINKS=true;window.__opened=[];window.__popups=0;window.open=()=>{window.__popups++;return null;};
+    window.__TAURI__={core:{invoke:async(command,args)=>{if(command!=='open_external_url')return null;window.__opened.push(args.url);if(fails)throw 'No browser';return null;}},event:{listen:async()=>()=>{}}};},fails);
+   await d.goto(origin);await d.locator('#identity-button').click();await d.getByRole('menuitem',{name:'Settings',exact:true}).click();await d.locator('#settings-dialog').getByRole('button',{name:'Connections',exact:true}).click();
+   const row=d.locator('.ai-account').filter({has:d.locator('.ai-account-summary strong',{hasText:'Claude Code'})});await row.locator(':scope > summary').click();await row.getByRole('button',{name:'Reconnect',exact:true}).click();
+   await d.waitForFunction(()=>window.__opened.length>0);await row.getByRole('link',{name:'Open Claude sign-in',exact:true}).waitFor();
+   if(fails)await row.getByText('Your browser did not open. Choose Open Claude sign-in to continue.',{exact:true}).waitFor();
+   await d.waitForTimeout(1800);
+   assert.deepEqual(await d.evaluate(()=>window.__opened),['https://claude.ai/oauth/authorize?z-'+'X'.repeat(43)]);assert.equal(await d.evaluate(()=>window.__popups),0);await d.close();
+  }
+  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,reconnect:true,engine,localOAuthPopup:true,noBotDisplayRequired:true,returnCodeCleared:true,verifiedCompletion:true,cancel:true,unexpectedURLRejected:true,desktopBrowserCommand:true}));
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});

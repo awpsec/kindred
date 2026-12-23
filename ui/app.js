@@ -3960,7 +3960,7 @@ async function claudeBrowserSignIn(row,message,check,id='',reconnect=false) {
       const oauth=params.get('response_type')==='code'&&['client_id','state','code_challenge'].every(k=>params.get(k));
       if(url.protocol!=='https:'||url.username||url.password||url.port||url.hash||!official||!(compact||oauth))throw new Error('Claude returned an unexpected sign-in address.');
       link.href=url.href;link.hidden=false;form.hidden=false;
-      if(opened!==url.href){opened=url.href;if(popup&&!popup.closed)popup.location.replace(url.href);else if(window.__KINDRED_DESKTOP_VERSION)window.open(url.href,'_blank','noopener,noreferrer');}
+      if(opened!==url.href){opened=url.href;if(popup&&!popup.closed)popup.location.replace(url.href);else if(window.__KINDRED_DESKTOP_VERSION)openSignInBrowser(url.href).catch(()=>{help.textContent='Your browser did not open. Choose Open Claude sign-in to continue.';});}
     }
     submit.disabled=result.state!=='waiting';cancel.hidden=!attempt;
   }
@@ -10029,11 +10029,17 @@ function authPopup() {
   if(popup){popup.opener=null;popup.document.title='Connect account';popup.document.body.textContent='Preparing sign-in…';}
   return popup;
 }
+// The link arrives after a request, so a webview may silently drop window.open
+// as an unrequested pop-up. Ask the desktop app to open the browser directly.
+async function openSignInBrowser(url) {
+  if(window.__KINDRED_EXTERNAL_LINKS)await nativeInvoke('open_external_url',{url});
+  else window.open(url,'_blank','noopener,noreferrer');
+}
 function openAuthLink(url,popup) {
   const u=new URL(url);
   if(u.protocol!=='https:'||u.username||u.password||u.port||!(u.hostname==='composio.dev'||u.hostname.endsWith('.composio.dev')))throw new Error('The provider returned an unexpected sign-in address.');
   if(popup&&!popup.closed)popup.location.replace(u.href);
-  else window.open(u.href,'_blank','noopener,noreferrer');
+  else void perform(()=>openSignInBrowser(u.href));
   return u.href;
 }
 async function onboardApp(app, existing=null, onboarding={}) {
