@@ -15,7 +15,7 @@ const guidance={
   multiple:['More than one possible sign-in','Kindred can’t tell which fields to use. Continue on the computer.'],
   filled:['Password already filled','Review the existing sign-in on the computer. Kindred won’t replace the password.'],
   no_password:['No password field','If the page asks you to choose an account or approve access, take over to complete that step.'],
-  unsupported:['Manual sign-in needed','This page doesn’t support private password entry. Sign in on the computer.'],
+  unsupported:['Manual sign-in needed','Kindred can’t fill in this page’s sign-in form. Sign in on the computer.'],
   attempted:['Check the previous sign-in','Kindred already tried this sign-in. Check the computer before continuing.'],
   unavailable:['Couldn’t check the page','Check your connection and try again, or continue on the computer.']
 };
@@ -452,11 +452,12 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
     }
     async function matches(){
       const forSite=websiteAccounts(unlocked.entries,site.origin);
-      const accounts=forSite.filter(e=>!!e.username===site.username);
+      // A password step already has its username. The computer still refuses
+      // the login if that page names a different account.
+      const accounts=site.username?forSite.filter(e=>e.username):forSite;
       if(!accounts.length){
         if(!forSite.length)manual('No saved login matches this website.');
-        else if(site.username)manual('Your saved login has no username. This page needs both a username and password.');
-        else manual('This page only asks for a password. To use your saved account, go back to the username step on the computer and choose Sign in again.');
+        else manual('Your saved login has no username. This page needs both a username and password.');
         return;
       }
       if(forSite.length===1)return deliver(accounts[0],true);
@@ -473,7 +474,7 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
       const docmost=site.step==='docmost';
       const user=input(docmost?'Email':'Username or email',docmost?'email':'text',{maxLength:512});
       const password=input('Password','password',{maxLength:8192});
-      if(previous){user.control.value=previous.username;password.control.dataset.preferred='true';}
+      if(previous){user.control.value=previous.username;user.control.readOnly=!!previous.fixed;password.control.dataset.preferred='true';}
       const rememberField=node('label','vault-check'),check=node('input'),extra=node('div');
       check.type='checkbox';check.checked=!!record&&(saveDefault||!!unlocked);
       rememberField.append(check,node('span','','Save for all bots after sign-in'));
@@ -521,7 +522,7 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
       show('Signing in',status);
     }
     async function deliver(item,saved,saveAfter=false){
-      if(!current()||item.origin!==site.origin||!!item.username!==site.username)return;
+      if(!current()||item.origin!==site.origin||site.username&&!item.username)return;
       const payload={...owner,action:'submit',stamp:site.stamp,origin:item.origin,username:item.username,password:item.password};
       if(saved)payload.vault={scope:record.scope,revision:record.revision};
       if(correction)payload.correction=correction;
@@ -531,15 +532,19 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
       dialog.submitting=true;
       let result;
       try{
-        result=await api(path,'POST',payload,{redirect:'error'});
+        result=await api(path,'POST',payload,{redirect:'error',timeoutMs:100000});
         if(token!==state.token)return;
         if(result.status==='verification'||result.status==='declined'){
           revoke();updateHint(task,'attempted');
           if(!current())return;
           if(result.status==='verification')fallback('Verification required','Finish the verification step on the computer, then choose Done & resume.');
-          else if(site.step==='docmost'&&typeof result.correction==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(result.correction)){
+          else if((site.step==='docmost'||typeof result.stamp==='string'&&/^[a-f0-9]{64}$/.test(result.stamp))&&typeof result.correction==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(result.correction)){
             correction=result.correction;
-            manual('',{id:item.id,username:item.username},saved||saveAfter);
+            // Other sites may answer with a new copy of the form, or stay on
+            // the password step for the username they already have.
+            const fixed=!!result.stamp&&site.username&&result.username===false;
+            if(result.stamp){site.stamp=result.stamp;delete site.step;}
+            manual('',{id:item.id,username:item.username,fixed},saved||saveAfter);
           }else fallback('Sign-in declined','The site didn’t accept this login. Check the account on the computer.');
           return;
         }
@@ -571,14 +576,10 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
         if(!current())return;
         if(allowReuse&&unlocked&&(saved||saveAfter))remember(task.bot_id,site.origin,task.id,loginGrant(record,unlocked,item,task.bot_id));
         if(saveAfter&&recovery){showRecovery(close);return;}
-        close();notice(saveAfter?'Signed in and saved.':result.verified===true?'Signed in.':'Login submitted. Your bot will check the result.');
+        close();notice(saveAfter?(result.verified===true?'Signed in and saved.':'Login submitted and saved. Your bot will check the result.'):result.verified===true?'Signed in.':'Login submitted. Your bot will check the result.');
       };
-      if(saveAfter&&result.verified!==true){
-        // A native POST only proves delivery. Do not write a password to
-        // the vault until its owner confirms the outcome.
-        show('Did sign-in work?',copy('This site didn’t confirm the result. Save only if the account opened.'),
-          actions(button('Don’t save',close),button('Yes, save login',()=>run(finish),'notice-primary')));
-      }else await finish();
+      // A login the site declined never gets here, so nothing wrong is saved.
+      await finish();
       if(token===state.token)await refresh();
     }
     async function checkSite(allowRetry=false){

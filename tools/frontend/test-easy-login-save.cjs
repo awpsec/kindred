@@ -13,7 +13,7 @@ const out=process.env.KINDRED_TEST_ARTIFACTS;if(out)fs.mkdirSync(out,{recursive:
   const task={id:'web',created:now-5,outcome:'',bot_id:run.bot_id,run_id:run.id,status:'pending',title:'File share sign-in needs a hand',
     instructions:'Blocked on the email step (login.files.example, main tenant). I’m uploading agent.conf afterwards and will email person@mail.example nothing.',authentication:{method:'signin',service:'Files'}};
   const secret='synthetic-password-739',email='person@example.test',site='https://login.files.example';
-  let record={scope:'5f5c0c9a-7dab-407d-88f9-ac68d9825319',revision:0,envelope:null},reason='identifier',seen='',inspectGate=null;
+  let record={scope:'5f5c0c9a-7dab-407d-88f9-ac68d9825319',revision:0,envelope:null},reason='identifier',seen='',inspectGate=null,decline=null;
   const logins=[],errors=[],leaks=[],vaultPosts=[];
   try{
     const context=await browser.newContext({viewport:{width:1000,height:860}}),page=await context.newPage();
@@ -39,7 +39,7 @@ const out=process.env.KINDRED_TEST_ARTIFACTS;if(out)fs.mkdirSync(out,{recursive:
         const payload=request.postDataJSON();
         if(payload.action==='check')return send(reason?{status:'unavailable',reason}:{status:'available'});
         if(payload.action==='inspect'){if(inspectGate)await inspectGate;return send(reason?{status:'unavailable',reason,...(seen?{origin:seen}:{})}:{origin:site,stamp:'a'.repeat(64),username:true});}
-        logins.push(payload);return send({status:'ready',verified:true});
+        logins.push(payload);if(decline){const reply=decline;decline=null;return send(reply);}return send({status:'ready',verified:false});
       }
       return route.continue();
     });
@@ -75,6 +75,14 @@ const out=process.env.KINDRED_TEST_ARTIFACTS;if(out)fs.mkdirSync(out,{recursive:
     // After a restart, one click on Sign in uses the saved login.
     reason='';await page.reload();await sign.click();await dialog.waitFor({state:'detached'});
     assert.equal(logins.length,1);assert.deepEqual([logins[0].origin,logins[0].username,logins[0].password],[site,email,secret]);
+    // A password the site declines can be corrected in place, on the password step it returned, and replaces the saved one.
+    const correction='7b0b6f0e-2f0f-4d0c-9d0f-0a4a4b1f2c3d',before=record.revision;decline={status:'declined',correction,stamp:'b'.repeat(64),username:false};
+    await sign.click();await dialog.getByRole('alert').getByText(/didn’t accept/).waitFor();
+    assert.equal(await dialog.getByLabel('Username or email',{exact:true}).inputValue(),email);
+    assert.equal(await dialog.getByLabel('Username or email',{exact:true}).evaluate(i=>i.readOnly),true);
+    await fill('Password',secret+'-new');await click('Sign in & save');await dialog.waitFor({state:'detached'});
+    assert.deepEqual([logins.at(-1).stamp,logins.at(-1).correction,logins.at(-1).username,logins.at(-1).vault],['b'.repeat(64),correction,email,undefined]);
+    assert.equal(record.revision,before+1);await page.reload();await sign.click();await dialog.waitFor({state:'detached'});assert.equal(logins.at(-1).password,secret+'-new');
     // Locking this device asks for the passphrase again; the generated one opens the vault.
     await page.locator('#identity-button').click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
     await page.getByRole('button',{name:'Connections',exact:true}).click();const settings=page.locator('.vault-settings');

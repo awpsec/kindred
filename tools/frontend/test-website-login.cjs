@@ -104,9 +104,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
     await dialog.getByRole('alert').getByText(/different from the website/).waitFor();
     assert.equal(record.revision,0);assert.equal(logins.length,0);
     await fill('New vault passphrase',pass);await fill('Confirm vault passphrase',pass);await click('Sign in & save');
-    await dialog.getByText('Did sign-in work?').waitFor();
-    assert.equal(record.revision,0,'Submission is not proof of a successful login');
-    await click('Yes, save login');await dialog.waitFor({state:'detached'});
+    await dialog.waitFor({state:'detached'});
     assert.equal(record.revision,1);assert.equal(logins.length,1);
     assert.deepEqual(logins[0],{action:'submit',run_id:run.id,bot_id:run.bot_id,origin:site,stamp:'a'.repeat(64),
       username:email,password:secret});
@@ -260,13 +258,12 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
       await click('Close');await dialog.waitFor({state:'detached'});
     }
     assert.equal(controls.length,2);assert.equal(completions,0);
-    // A password-only page cannot identify which saved account it belongs to.
+    // A page that already has the username still takes the saved login. The
+    // computer refuses it if that page names a different account.
     step=undefined;wantsUsername=false;submitStatus='ready';
     await page.reload();await sign.click();await fill('Vault passphrase',pass);await click('Unlock & sign in');
-    await dialog.getByText(/only asks for a password/).waitFor();
-    assert.equal(await dialog.getByRole('radio').count(),0);
-    assert.equal(await dialog.getByText(email).count(),0);
-    await click('Close');await dialog.waitFor({state:'detached'});
+    await dialog.waitFor({state:'detached'});
+    assert.equal(logins.at(-1).username,email);assert.equal(logins.at(-1).password,secret);assert.equal(logins.at(-1).vault.revision,7);
     // The visible card may recover from a slow initial render by itself.
     const saveOnly=card.getByRole('button',{name:'Save login',exact:true});
     const previousChecks=checks,previousReads=vaultReads,previousLogins=logins.length;
