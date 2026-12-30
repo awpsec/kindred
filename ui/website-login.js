@@ -1,4 +1,4 @@
-import {unlockVault, sealVault, loginGrant, sharedLogin, websiteAccounts} from './login-vault.js';
+import {unlockVault, sealVault, loginGrant, sharedLogin, websiteAccounts, newPassphrase} from './login-vault.js';
 
 // Only display Kindred-owned explanations. The guest never supplies copy.
 const guidance={
@@ -33,11 +33,39 @@ function websiteOrigin(value){
   return '';
 }
 
+// A bot often names the site it is stuck on. Use it only to fill in the visible
+// website field, and only when the request names a single site.
+const notSites=/\.(?:conf|cfg|ini|json|md|txt|pdf|csv|docx?|xlsx?|pptx?|zip|tar|gz|js|ts|py|sh|rs|log|ya?ml|toml|html?|xml|png|jpe?g|gif|svg|exe|local|internal)$/i;
+function namedWebsite(task){
+  const found=new Set(),text=[task?.title,task?.instructions].filter(Boolean).join(' ');
+  for(const [match] of text.matchAll(/(?<![@\w.\/-])(?:https:\/\/)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}(?::\d{2,5})?(?![\w@-])/gi)){
+    if(notSites.test(match))continue;
+    const origin=websiteOrigin(match);
+    if(origin)found.add(origin);
+  }
+  return found.size===1?[...found][0]:'';
+}
+
+// The key that keeps this vault open on the owner's own device. It sits beside
+// the device's saved session, never goes to the server, and can't be used
+// without signing in to the profile that holds the encrypted list.
+const deviceKeys={
+  name:scope=>'kindred-vault-key:'+scope,
+  read(record){
+    try{
+      const saved=JSON.parse(localStorage.getItem(this.name(record.scope))||'null');
+      return typeof saved?.key==='string'&&saved.salt===record.envelope?.salt?saved:null;
+    }catch{return null;}
+  },
+  write(scope,key){try{localStorage.setItem(this.name(scope),JSON.stringify(key));return true;}catch{return false;}},
+  forget(scope){try{localStorage.removeItem(this.name(scope));}catch{}}
+};
+
 const ownerOf=task=>({bot_id:task.bot_id,run_id:task.run_id});
 
 // Decrypted entries live in a single owner dialog, never the app state,
 // chat, private drafts, storage or an input on a bot-authored card.
-export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal,notice,refresh,takeOver}) {
+export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal,notice,refresh,takeOver,ownDevice,copyText}) {
   let active,grant,grantTimer;
   function revoke(){
     clearTimeout(grantTimer);grant=null;
@@ -139,6 +167,8 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
     feedback.setAttribute('role','alert');
     dialog.append(body,feedback);
     let record,unlocked,site,busy=false,timer,expiry,correction,allowReuse=false;
+    // Held only until the vault it belongs to is saved or opened.
+    let pendingKey,recovery;
     const current=()=>active===dialog&&dialog.open&&token===state.token&&!document.hidden&&Date.now()<expiry;
     // close fires asynchronously in Chromium. Clear private data before
     // the document can be frozen in the back-forward cache.
@@ -158,7 +188,7 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
       feedback.textContent='';
     }
     function cleanup(){
-      clearTimeout(timer);wipe();unlocked=record=site=null;
+      clearTimeout(timer);wipe();unlocked=record=site=pendingKey=recovery=null;
       if(active===dialog)active=null;
     }
     dialog.addEventListener('close',cleanup,{once:true});
@@ -212,16 +242,47 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
       field.append(node('span','',label),control);
       return {field,control};
     }
+    // On the owner's own device a new vault gets a strong passphrase by itself.
+    // It is shown once, after the first login is safely stored.
+    function automaticPassphrase(){
+      const group=node('div','vault-passphrase');
+      let own=null;
+      group.append(button('Choose my own vault passphrase',()=>{own=passphrase(true);group.replaceChildren(own.group);own.group.querySelector('input').focus();},'subtle-button vault-own'));
+      return {group,unlock:async (source,websitePassword)=>{
+        if(own)return own.unlock(source,websitePassword);
+        const generated=newPassphrase();
+        const result=await unlockVault(source,generated,{keep:key=>{pendingKey=key;}});
+        recovery=generated;
+        return result;
+      }};
+    }
+    const newVault=()=>ownDevice()?automaticPassphrase():passphrase(true);
+    function keepUnlocked(){
+      if(pendingKey&&record){deviceKeys.write(record.scope,pendingKey);}
+      pendingKey=null;
+    }
+    function showRecovery(done){
+      const phrase=recovery,code=node('code','vault-recovery',phrase);recovery=null;
+      code.dir='ltr';
+      show('Login saved',copy('This device stays unlocked, so you won’t be asked for a passphrase here. On another device you’ll need this one:'),code,
+        copy('Keep it in your password manager. Kindred can’t recover it, but you can set a new one from this device in Settings.'),
+        actions(button('Copy passphrase',()=>run(async()=>{await copyText(phrase);notice('Vault passphrase copied.');}),'outline-button','copy'),button('Done',done,'notice-primary')));
+    }
     function passphrase(create){
       const password=input(create?'New vault passphrase':'Vault passphrase','password',{maxLength:1024});
       const group=node('div','vault-passphrase');group.append(password.field);
       const repeat=create&&input('Confirm vault passphrase','password',{maxLength:1024});
       if(create)group.append(repeat.field,copy('Use at least 14 characters. Keep this passphrase safe. Kindred can’t recover it.'));
+      let stay=null;
+      if(ownDevice()){
+        const label=node('label','vault-check');stay=node('input');stay.type='checkbox';stay.checked=true;
+        label.append(stay,node('span','','Keep unlocked on this device'));group.append(label);
+      }
       return {group,unlock:async (source,websitePassword)=>{
         if(websitePassword&&password.control.value===websitePassword)
           throw Error('Use a vault passphrase that’s different from the website password.');
         if(create&&password.control.value!==repeat.control.value)throw Error('Vault passphrases don’t match.');
-        const result=unlockVault(source,password.control.value);
+        const result=unlockVault(source,password.control.value,stay?.checked?{keep:key=>{pendingKey=key;}}:{});
         password.control.value='';if(create)repeat.control.value='';
         return result;
       }};
@@ -237,6 +298,8 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
       if(next.scope!==scope||next.revision!==revision+1)throw Error('Reopen saved logins to check this change.');
       record={scope,revision:next.revision,envelope};
       key.entries=entries;unlocked=key;
+      // A changed passphrase retires the key this device kept.
+      if(pendingKey)keepUnlocked();else if(!deviceKeys.read(record))deviceKeys.forget(scope);
     }
     function unlock(change=false){
       const create=change||!record.envelope;
@@ -246,7 +309,7 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
         const key=await pw.unlock(source);
         if(!current())return;
         if(create)await save(change?unlocked.entries:[],key,source);
-        else unlocked=key;
+        else{unlocked=key;keepUnlocked();}
         if(!current())return;
         if(task)await matches();
         else if(saveFor)edit();
@@ -270,6 +333,7 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
         const {scope,revision}=record;
         try{await api('/login-vault','POST',{scope,revision,envelope:null});}
         catch{throw Error('Couldn’t confirm deletion. Reopen saved logins to check.');}
+        deviceKeys.forget(scope);
         if(current()){close();notice('Saved logins deleted.');}
       },button('Back',()=>unlock()));
       primary.classList.add('vault-destructive');
@@ -291,7 +355,11 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
       }
       if(!list.childElementCount)list.append(heading('No saved logins','Add one here or save it the next time a bot asks you to sign in.'));
       show('Saved logins',copy('All your bots can use these logins on the exact website shown. Only you can open the vault.'),list,
-        actions(button('Change passphrase',()=>unlock(true)),button('Lock',close,'outline-button','lock'),button('Add login',()=>edit(),'notice-primary','plus')));
+        actions(button('Change passphrase',()=>unlock(true)),deviceKeys.read(record)?button('Lock',forgetDevice,'outline-button','lock'):button('Lock',close,'outline-button','lock'),button('Add login',()=>edit(),'notice-primary','plus')));
+    }
+    function forgetDevice(){
+      show('Lock on this device?',copy('You’ll need your vault passphrase to use saved logins here again. If you don’t have it, choose Change passphrase first.'),
+        actions(button('Cancel',manage),button('Change passphrase',()=>unlock(true),'outline-button'),button('Lock',()=>{deviceKeys.forget(record.scope);close();notice('Saved logins locked on this device.');},'notice-primary','lock')));
     }
     function remove(item){
       show('Delete login?',heading(item.origin,accountLabel(item,unlocked.entries)),
@@ -308,16 +376,28 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
       siteInput.control.oninput=()=>{
         feedback.textContent='';
         const origin=websiteOrigin(siteInput.control.value);
-        destination.textContent=origin?'Only for '+origin:'';
+        destination.textContent=origin&&origin!==siteInput.control.value.trim()?'Only for '+origin:'';
       };
       siteInput.control.onblur=()=>{
         const origin=websiteOrigin(siteInput.control.value);
         if(origin){siteInput.control.value=origin;destination.textContent='';}
       };
-      const create=saveFor&&!record.envelope?passphrase(true):null;
+      if(saveFor&&!item){
+        // Start from the site the bot names, then prefer the one its browser has open.
+        const fill=origin=>{siteInput.control.value=origin;siteInput.control.oninput();};
+        const named=saveFor.origin||namedWebsite(saveFor);
+        if(named)fill(named);
+        if(!saveFor.origin&&saveFor.id)void openWebsite(saveFor).then(origin=>{
+          // Never swap the site under a login the owner has started typing.
+          if(named&&(user.control.value||password.control.value))return;
+          if(origin&&current()&&siteInput.control.isConnected&&siteInput.control.value===named)fill(origin);
+        });
+      }
+      const create=saveFor&&!record.envelope?newVault():null;
       const user=input('Username or email','text',{required:false,placeholder:'Optional for password-only forms',maxLength:512});
       const password=input(item?'New password':'Password','password',{maxLength:8192,required:!item,placeholder:item?'Leave blank to keep the current password':''});
       if(item)user.control.value=item.username;
+      else if(siteInput.control.value)user.control.dataset.preferred='true';
       const {form:editor}=form(item?'Save changes':'Save login',async()=>{
         const origin=item?.origin||websiteOrigin(siteInput.control.value);
         if(!origin)throw Error('Enter the exact HTTPS website, such as https://login.example.com.');
@@ -329,7 +409,8 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
           throw Error('This account is already saved for this website.');
         await save(item?key.entries.map(e=>e===item?next:e):[...key.entries,next],key);
         if(!current())return;
-        if(saveFor){close();notice('Login saved. Nothing was sent to the website.');}
+        if(saveFor&&recovery)showRecovery(close);
+        else if(saveFor){close();notice('Login saved. Nothing was sent to the website.');}
         else manage();
       },button('Cancel',saveFor?close:manage));
       const fields=item?[heading(item.origin,'All bots in this profile')]:[
@@ -337,9 +418,13 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
       editor.prepend(...fields,user.field,password.field,...(create?[create.group]:[]));
       show(item?'Edit login':saveFor?'Save login':'Add login',editor);
     }
+    async function openWebsite(request){
+      const result=await api(taskPath(request),'POST',{...ownerOf(request),action:'inspect'},{redirect:'error'}).catch(()=>null);
+      return typeof result?.origin==='string'&&websiteOrigin(result.origin)===result.origin?result.origin:'';
+    }
     const path=task&&taskPath(task);
     const owner=task&&ownerOf(task);
-    function fallback(title,message,retry=false,reason){
+    function fallback(title,message,retry=false,reason,origin=''){
       if(!current())return;
       unlocked=null;site=null;
       const preferCheck=retry&&retryable(reason);
@@ -347,7 +432,7 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
       const check=retry&&button('Check again',()=>run(checkSite),preferCheck?'notice-primary':'outline-button','refresh');
 
       if(retry&&!['verification','new_password'].includes(reason)){
-        options.unshift(button('Save login',()=>{close();open(null,task.bot_id);},'subtle-button','key'));
+        options.unshift(button('Save login',()=>{close();open(null,{...task,origin});},'subtle-button','key'));
       }
       const manualControl=button('Take over',async()=>{
         if(!current())return;
@@ -414,7 +499,7 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
         primary.textContent=check.checked?'Sign in & save':'Sign in';
         extra.replaceChildren();pw=null;
         if(check.checked&&!unlocked){
-          pw=passphrase(!record.envelope);extra.append(pw.group);
+          pw=record.envelope?passphrase(false):newVault();extra.append(pw.group);
         }
         if(check.checked)extra.append(reuseOption());
       };
@@ -485,6 +570,7 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
         }
         if(!current())return;
         if(allowReuse&&unlocked&&(saved||saveAfter))remember(task.bot_id,site.origin,task.id,loginGrant(record,unlocked,item,task.bot_id));
+        if(saveAfter&&recovery){showRecovery(close);return;}
         close();notice(saveAfter?'Signed in and saved.':result.verified===true?'Signed in.':'Login submitted. Your bot will check the result.');
       };
       if(saveAfter&&result.verified!==true){
@@ -520,7 +606,7 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
         if(result?.status==='unavailable'){
           const reason=reasonFor(result);
           updateHint(task,reason);
-          fallback(...guidance[reason],reason!=='attempted',reason);
+          fallback(...guidance[reason],reason!=='attempted',reason,websiteOrigin(typeof result?.origin==='string'?result.origin:''));
           return;
         }
         let url;
@@ -549,6 +635,18 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
         automatic.taskId=task.id;
         return deliver(item,true);
       }
+      const kept=record.envelope&&ownDevice()&&deviceKeys.read(record);
+      if(kept){
+        const key=await unlockVault(record,'',{key:kept}).catch(()=>null);
+        if(!current())return;
+        if(key){
+          unlocked=key;
+          if(task)return matches();
+          if(saveFor)edit();else manage();
+          return;
+        }
+        deviceKeys.forget(record.scope);
+      }
       if(saveFor&&!record.envelope)edit();
       else if(task&&!record.envelope)manual();
       else unlock();
@@ -560,6 +658,6 @@ export function createWebsiteLogins({state,api,node,button,iconButton,icon,modal
     if(active?.taskId&&!active.submitting&&!pending(active.taskId))lock();
     for(const id of checks.keys())if(!pending(id))checks.delete(id);
   }
-  return {available,lock,settingsRow,open,reconcile,cardHint,clearHint,retryable,saveFor:bot=>open(null,bot),
+  return {available,lock,settingsRow,open,reconcile,cardHint,clearHint,retryable,saveFor:request=>open(null,request),
     checking:task=>checks.get(task.id)?.pending,hintText:reason=>guidance[reason]?.[1]};
 }

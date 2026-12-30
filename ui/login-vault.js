@@ -62,23 +62,41 @@ function algorithm(scope,revision,iv){
   return {name:'AES-GCM',iv,additionalData,tagLength:128};
 }
 
+const importKey=raw=>crypto.subtle.importKey('raw',raw,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+
 async function deriveKey(passphrase,salt){
   const bytes=encoder.encode(passphrase);
   let material;
-  try{material=await crypto.subtle.importKey('raw',bytes,'PBKDF2',false,['deriveKey']);}
+  try{material=await crypto.subtle.importKey('raw',bytes,'PBKDF2',false,['deriveBits']);}
   finally{bytes.fill(0);}
-  return crypto.subtle.deriveKey(
-    {name:'PBKDF2',hash:'SHA-256',iterations:600000,salt},
-    material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']
-  );
+  return new Uint8Array(await crypto.subtle.deriveBits(
+    {name:'PBKDF2',hash:'SHA-256',iterations:600000,salt},material,256
+  ));
 }
 
-export async function unlockVault(record,passphrase){
+// About 119 random bits, in characters that can't be mistaken for each other.
+export function newPassphrase(){
+  const letters='abcdefghjkmnpqrstuvwxyz23456789';
+  const picks=[];
+  while(picks.length<24){
+    // Reject the one value past the end so every character stays equally likely.
+    for(const value of crypto.getRandomValues(new Uint8Array(48)))
+      if((value&31)<31&&picks.length<24)picks.push(letters[value&31]);
+  }
+  return picks.join('').match(/.{4}/g).join('-');
+}
+
+// `device.keep` receives the derived key only when the owner's own device may
+// stay unlocked. `device.key` is that same value, read back later.
+export async function unlockVault(record,passphrase,device={}){
   if(!globalThis.crypto?.subtle)throw Error('Open Kindred over HTTPS or in the desktop app to use saved logins.');
+  if(device.key&&(!record?.envelope||record.envelope.salt!==device.key.salt))
+    throw Error('The vault has changed. Unlock it again.');
+  if(device.key)passphrase='';
   if(!validText(passphrase,1024))throw Error('Use a single-line vault passphrase of up to 1,024 UTF-8 bytes.');
-  if(record?.envelope===null&&(!passphrase.trim()||[...passphrase].length<14))
+  if(!device.key&&record?.envelope===null&&(!passphrase.trim()||[...passphrase].length<14))
     throw Error('Use at least 14 characters for your vault passphrase.');
-  let plaintext;
+  let plaintext,raw;
   try{
     const {scope,revision,envelope}=record;
     const create=envelope===null;
@@ -88,7 +106,8 @@ export async function unlockVault(record,passphrase){
     const saltBytes=create?crypto.getRandomValues(new Uint8Array(16)):decode(envelope.salt,16);
     const params=create?null:algorithm(scope,revision,decode(envelope.iv,12));
     const ciphertext=create?null:decode(envelope.ciphertext,16,MAX_BYTES);
-    const key=await deriveKey(passphrase,saltBytes);
+    raw=device.key?decode(device.key.key,32):await deriveKey(passphrase,saltBytes);
+    const key=await importKey(raw);
     let entries=[];
     if(!create){
       plaintext=new Uint8Array(await crypto.subtle.decrypt(params,key,ciphertext));
@@ -97,11 +116,12 @@ export async function unlockVault(record,passphrase){
     }
     const salt=base64(saltBytes),unlocked={key,salt,entries};
     Object.defineProperty(unlocked,binding,{value:{scope,salt,key,createdAt:create?revision:null}});
+    device.keep?.({salt,key:base64(raw)});
     return unlocked;
   }catch{
     // Crypto and parse errors must never surface input or decrypted fragments.
     throw Error('Couldn’t unlock saved logins. Check your vault passphrase or reload the vault.');
-  }finally{plaintext?.fill(0);}
+  }finally{plaintext?.fill(0);raw?.fill(0);}
 }
 
 export async function sealVault(record,unlocked,entries){

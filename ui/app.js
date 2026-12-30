@@ -106,7 +106,7 @@ const state = {
 const serverChatsUI=createServerChatsUI({api,state,node,button,field,select,modal,icon,buddy,notice,refresh:()=>refresh(true),chooseChat,chooseBot});
 const workspaceUI = createWorkspaceImportUI({api,node,button,field,select,modal,notice,getBots:()=>state.bots,refresh:()=>{commandsUI?.invalidate();return refresh(true);},openBot:async id=>{const bot=state.bots.find(b=>b.id===id);if(bot){$("settings-dialog").close();await chooseBot(bot);}}});
 const privateDrafts=new Map(),pendingPrivateActions=new Map();
-const websiteLogins=createWebsiteLogins({state,api,node,button,iconButton,icon,modal,notice,refresh:()=>refresh(true),takeOver:t=>openHumanComputer(t,true)});
+const websiteLogins=createWebsiteLogins({state,api,node,button,iconButton,icon,modal,notice,refresh:()=>refresh(true),takeOver:t=>openHumanComputer(t,true),ownDevice:()=>$('remember-device').checked,copyText});
 const websiteLoginAvailable=websiteLogins.available,openWebsiteLogin=websiteLogins.open;
 const profilesUI = createProfileUI({
   getServerVersion:()=>state.status.version,
@@ -12165,7 +12165,7 @@ function taskCards(run) {
         if(canSave&&(local||(hint&&!['checking','verification','new_password','attempted'].includes(hint)))){
           const save=node('div','human-task-note login-hint login-save');
           save.append(node('span','','Take over doesn’t save logins.'),
-            button('Save login',()=>websiteLogins.saveFor(t.bot_id),'subtle-button','key'));
+            button('Save login',()=>websiteLogins.saveFor(t),'subtle-button','key'));
           box.append(save);
         }else if(auth?.method==='signin'&&!canSave&&state.status?.login_vault){
           box.append(node('p','human-task-note login-hint','Open Kindred in the desktop app or over HTTPS to use saved logins.'));

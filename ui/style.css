@@ -7270,6 +7270,8 @@ html[data-kindred-ios] .artifact-studio:not([data-ios-artifact-compact=true]) .a
 .vault-dialog .vault-choice:hover {background:var(--hover)}
 .vault-dialog .vault-passphrase {border-radius:10px}
 .vault-form>div:empty,.vault-feedback:empty {display:none}
+.vault-recovery {display:block;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font-size:calc(14px * var(--text-scale,1));line-height:1.6;text-align:center;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
+.vault-dialog .vault-own {align-self:flex-start;padding-inline:0;font-size:calc(12.5px * var(--text-scale,1))}
 .vault-dialog .vault-actions {display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin-top:3px}
 .vault-dialog .vault-form>.vault-actions {position:sticky;bottom:0;padding-block:8px;margin-block:0 -8px;background:var(--panel);box-shadow:0 16px var(--panel)}
 .vault-dialog:has(.vault-feedback:not(:empty)) .vault-form>.vault-actions {position:static;box-shadow:none}
