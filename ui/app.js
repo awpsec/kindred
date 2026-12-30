@@ -8856,7 +8856,7 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
   const trackerAnchors=new Map(),anchoredTasks=new Set();
   for(const m of transcript){const key=m.progress?.group_id;if(!anchoredTasks.has(key)&&summaries.get(key)?.includes(m)){trackerAnchors.set(m.seq,taskTrackers.get(key));anchoredTasks.add(key);}}
 
-  for (const m of transcript) {
+  for (const m of transcript) try {
     if(m.kind==='voice_call'){const receipt=node('div','voice-call-receipt');receipt.dataset.message=String(m.seq);receipt.append(icon('phone',14),node('span','',m.text));area.append(receipt);previousSender=null;continue;}
     if(m.kind==='shared_attachment'){
       const {file,run,created}=m.attachment,group=node('article','message-group shared-attachment-message');
@@ -9093,6 +9093,13 @@ async function renderPreparedSharedChat(chat, force, mode='sync', signal) {
       }
     }
     area.append(group);
+  } catch(error) {
+    // One message that cannot be drawn must not keep the whole chat from opening.
+    console.error('Message '+m.seq+' could not be displayed',error);
+    for(const partial of area.querySelectorAll('[data-message="'+CSS.escape(String(m.seq))+'"]'))partial.remove();
+    const group=node('article','message-group message-unavailable');group.dataset.message=String(m.seq);
+    group.append(labelledStatusNotice('This message can’t be displayed',typeof m.text==='string'?m.text:''));
+    area.append(group);previousSender=null;sequenceAvatar=null;
   }
 
   if(chat.shared&&!entry.hasAfter)for(const run of state.allRuns.filter(r=>r.chat_id===id&&active(r)&&!workers.some(worker=>worker.id===r.id))){const cards=taskCards(run);if(cards.children.length)area.append(cards);}
@@ -9836,6 +9843,9 @@ function chatStatusNotice(label,text) {
   if(text==='Connection issue - 5 retries failed.'){
     const status=node('div','provider-retry-notice',text);status.prepend(icon('alertCircle',16));status.setAttribute('role','status');return status;
   }
+  return labelledStatusNotice(label,text);
+}
+function labelledStatusNotice(label,text) {
   const notice=node('div','chat-status-notice');
   notice.append(node('span','chat-status-label',label),node('span','chat-status-copy',text));
   return notice;
@@ -11108,7 +11118,8 @@ function routineIncidentCard(incident,run){
   const unclassified='This routine did not classify its result. Review task details and retry the check; no successful all-clear was recorded.';
   const reason=incident.error===unclassified?'The check ended without a result.':incident.error;
   const detail=(count>1?count+' consecutive failed checks. ':'')+(incident.auto_paused?'Paused to prevent more failed checks. ':'')+(reason||'The check did not complete.');
-  const notice=chatStatusNotice(incident.name,detail),status=node('span','routine-outcome',incident.enabled?'Failed':'Paused');
+  // The card needs the routine's name even when the reason has its own compact notice.
+  const notice=labelledStatusNotice(incident.name,detail),status=node('span','routine-outcome',incident.enabled?'Failed':'Paused');
   status.prepend(icon('alertCircle',14));notice.querySelector('.chat-status-label').append(status);
   const mark=node('span','routine-mark');mark.append(icon('alarm',22));card.append(mark,notice);
   const actions=node('div','routine-incident-actions');

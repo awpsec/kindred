@@ -31,6 +31,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await p.evaluate(()=>{__unreadQA.theme('dark');const shell=document.querySelector('.shell');shell.classList.add('sidebar-rail');shell.style.setProperty('--sidebar-width','76px');});await p.waitForTimeout(250);
   assert.equal(await p.locator('.sidebar .has-unread>.unread-dot:visible').count(),5);await p.locator('.sidebar').screenshot({path:path.join(artifacts,engine+'-unread-rail.png')});
   attention.chats['dm-piper'].read_cursor=2;attention.chats['dm-piper'].unread=false;await p.evaluate(()=>__unreadQA.refresh());
+  // A refresh already in flight only queues this one, so wait for the result.
+  await p.waitForFunction(()=>!document.querySelector('.sidebar [aria-label="Piper"].has-unread'),null,{timeout:10000});
   assert.equal(await p.locator('.sidebar [aria-label="Piper"].has-unread').count(),0);assert.equal(await p.locator('.sidebar [aria-label="Piper"] .unread-dot').count(),0);assert.equal(await p.locator('.sidebar [aria-label="Mira"].has-unread').count(),1);
   assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,engine,visibleUnreadDots:true,pinnedBot:true,pinnedGroup:true,adaptiveMonochrome:true,compactRail:true,readClearsDot:true}));
  }finally{await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
